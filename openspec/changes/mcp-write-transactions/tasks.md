@@ -34,7 +34,7 @@
 
 ## 7. End-to-end check
 
-- [ ] 7.1 In the running app (run-reconciled skill), create a read & write token and, with an MCP client (official `mcp` Python SDK, not the user's Claude Code config), add a transaction, categorize it unconfirmed with a reason, split another, and unsplit it. Check the ledger shows them (AI guess style on the unconfirmed ones, including a part) and the Review page lists the guesses with the reason; check a read-only token sees only reading tools and is refused on a write. Run backend `python manage.py test` and the frontend checks.
+- [x] 7.1 In the running app (run-reconciled skill), create a read & write token and, with an MCP client (official `mcp` Python SDK, not the user's Claude Code config), add a transaction, categorize it unconfirmed with a reason, split another, and unsplit it. Check the ledger shows them (AI guess style on the unconfirmed ones, including a part) and the Review page lists the guesses with the reason; check a read-only token sees only reading tools and is refused on a write. Run backend `python manage.py test` and the frontend checks.
 
 ## Workflow follow-up
 
