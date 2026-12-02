@@ -13,7 +13,7 @@ from households.models import Household, Membership
 from . import registry
 from .models import AccessToken
 from .registry import Arg, ToolError
-from .server import PROTOCOL_VERSIONS
+from .server import PROTOCOL_VERSIONS, READ_INSTRUCTIONS, READ_ONLY_REFUSAL, WRITE_INSTRUCTIONS
 from .tests_tokens import member, signed_in
 
 
@@ -102,6 +102,71 @@ class MethodTests(Base):
         response = self.rpc("ping", HTTP_MCP_PROTOCOL_VERSION="1999-01-01")
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.rpc("ping", HTTP_MCP_PROTOCOL_VERSION=PROTOCOL_VERSIONS[0]).status_code, 200)
+
+
+class WriteAccessTests(Base):
+    """Read-only tokens never see or run write tools; a write is all or
+    nothing. See openspec/specs/mcp-server."""
+
+    def setUp(self):
+        super().setUp()
+
+        def rename(name, fail=False):
+            Household.objects.create(name=name)
+            if fail:
+                raise ToolError("Changed my mind.")
+            return {"created": name}
+
+        registry.tool(
+            "add_household",
+            "Add household",
+            "Writes something.",
+            [Arg("name", "string", "A name.", required=True), Arg("fail", "boolean", "Fail after writing.")],
+            writes=True,
+            destructive=False,
+            idempotent=False,
+        )(rename)
+        self.writer, self.writer_secret = AccessToken.issue(self.ann, self.peeters, "Helper", can_write=True)
+
+    def names(self, secret):
+        return [t["name"] for t in self.rpc("tools/list", secret=secret).json()["result"]["tools"]]
+
+    def test_a_read_only_token_sees_only_reading_tools(self):
+        self.assertEqual(self.names(self.secret), ["echo"])
+
+    def test_a_read_and_write_token_sees_both(self):
+        tools = {t["name"]: t for t in self.rpc("tools/list", secret=self.writer_secret).json()["result"]["tools"]}
+        self.assertEqual(sorted(tools), ["add_household", "echo"])
+        self.assertTrue(tools["echo"]["annotations"]["readOnlyHint"])
+        hints = tools["add_household"]["annotations"]
+        self.assertEqual((hints["readOnlyHint"], hints["destructiveHint"], hints["idempotentHint"]), (False, False, False))
+
+    def test_a_read_only_token_cant_write(self):
+        # Refused before the arguments are even looked at.
+        result = self.call("add_household", {"bogus": 1})["result"]
+        self.assertEqual((result["isError"], result["content"][0]["text"]), (True, READ_ONLY_REFUSAL))
+        self.assertFalse(Household.objects.filter(name="Sneaky").exists())
+
+    def test_a_write(self):
+        response = self.rpc("tools/call", {"name": "add_household", "arguments": {"name": "New"}}, secret=self.writer_secret)
+        self.assertFalse(response.json()["result"]["isError"])
+        self.assertTrue(Household.objects.filter(name="New").exists())
+
+    def test_an_error_after_writing_rolls_back(self):
+        arguments = {"name": "Half", "fail": True}
+        result = self.rpc("tools/call", {"name": "add_household", "arguments": arguments}, secret=self.writer_secret)
+        self.assertEqual(result.json()["result"]["content"][0]["text"], "Changed my mind.")
+        self.assertFalse(Household.objects.filter(name="Half").exists())
+
+    def test_instructions_follow_the_token(self):
+        def instructions(secret):
+            return self.rpc("initialize", {"protocolVersion": PROTOCOL_VERSIONS[0]}, secret=secret).json()["result"][
+                "instructions"
+            ]
+
+        self.assertEqual(instructions(self.secret), READ_INSTRUCTIONS)
+        self.assertIn("Nothing can be changed", READ_INSTRUCTIONS)
+        self.assertEqual(instructions(self.writer_secret), WRITE_INSTRUCTIONS)
 
 
 class ToolCallTests(Base):
