@@ -12,7 +12,7 @@
 
 ## 3. Shared category assignment
 
-- [ ] 3.1 Add `transactions.categorize.assign_category(txn, category, *, confirmed=True, reason="")` (unlink a transfer, set category, `manual` + empty reason when confirmed, `ai` + reason trimmed to 200 when not). Give `SplitLine` `confirmed=True`/`reason=""` and `unsplit` `confirmed`/`reason` keyword arguments that `_set_target`/`unsplit` honor. Unit tests in `tests_categorize.py`/`tests_splits.py` cover both flags, including an unconfirmed part; verify the existing `tests_split_api.py`, `tests_transfer_api.py` and `tests.py` still pass unchanged.
+- [x] 3.1 Add `transactions.categorize.assign_category(txn, category, *, confirmed=True, reason="")` (unlink a transfer, set category, `manual` + empty reason when confirmed, `ai` + reason trimmed to 200 when not). Give `SplitLine` `confirmed=True`/`reason=""` and `unsplit` `confirmed`/`reason` keyword arguments that `_set_target`/`unsplit` honor. Unit tests in `tests_categorize.py`/`tests_splits.py` cover both flags, including an unconfirmed part; verify the existing `tests_split_api.py`, `tests_transfer_api.py` and `tests.py` still pass unchanged.
 
 ## 4. Write tools
 
