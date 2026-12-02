@@ -182,7 +182,38 @@ describe("splits in the ledger", () => {
 });
 
 describe("the split editor", () => {
-  it("replaces the part rows while open", async () => {
+  it("marks a part an assistant left unconfirmed, and confirms it when re-picked", async () => {
+    transactionsApi.updateTransaction.mockResolvedValue({});
+    renderPage([
+      splitDinner([
+        part(11, -3000, {
+          category: 1,
+          notes: "my half",
+          category_confirmed: false,
+          category_source: "ai",
+          category_reason: "Receipt lists pizza",
+        }),
+        part(12, -3000, { category: 2, notes: "Tom" }),
+      ]),
+    ]);
+    await findTable();
+
+    const guessed = within(rowOf("my half")).getByRole("button", { name: /Category of part/ });
+    expect(guessed).toHaveAttribute("data-suggestion", "ai");
+    expect(within(rowOf("Tom")).getByRole("button", { name: /Category of part/ })).not.toHaveAttribute(
+      "data-suggestion",
+    );
+
+    guessed.focus();
+    await userEvent.keyboard("{Enter}{Enter}");
+
+    expect(transactionsApi.updateTransaction).toHaveBeenCalledWith(11, { category: 1 });
+    expect(within(rowOf("my half")).getByRole("button", { name: /Category of part/ })).not.toHaveAttribute(
+      "data-suggestion",
+    );
+  });
+
+    it("replaces the part rows while open", async () => {
     renderPage();
     await findTable();
 

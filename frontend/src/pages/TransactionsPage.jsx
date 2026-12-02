@@ -665,6 +665,8 @@ export function TransactionsPage() {
                           transferAccountName={part.transfer?.account_name}
                           direction={part.amount_cents < 0 ? "out" : "in"}
                           onSelectTransfer={(targetId) => handleInlineTransferSelect(part.id, targetId)}
+                          suggestion={part.category_confirmed === false ? part.category_source : null}
+                          suggestionReason={part.category_reason}
                           aria-label={`Category of part ${part.notes || formatMoney(part.amount_cents)}`}
                         />
                       </TableCell>

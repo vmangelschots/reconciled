@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from django.db import transaction as db_transaction
 
 from . import transfers
+from .categorize import category_fields
 from .models import Transaction
 
 
@@ -28,13 +29,17 @@ class SplitError(ValueError):
 @dataclass
 class SplitLine:
     """One part as the user asked for it. `id` is an existing part to keep;
-    at most one of `category` and `transfer_account` is set."""
+    at most one of `category` and `transfer_account` is set. `confirmed`
+    and `reason` are for an assistant leaving its category as a guess; the
+    app always confirms."""
 
     amount_cents: int
     category: object = None
     transfer_account: object = None
     notes: str = ""
     id: int | None = None
+    confirmed: bool = True
+    reason: str = ""
 
 
 def _locked(pk):
@@ -75,7 +80,12 @@ def _clear_category(txn):
     txn.category_reason = ""
 
 
-def _set_target(part, category, transfer_account):
+def _set_category(txn, category, confirmed=True, reason=""):
+    for name, value in category_fields(category, confirmed=confirmed, reason=reason).items():
+        setattr(txn, name, value)
+
+
+def _set_target(part, category, transfer_account, confirmed=True, reason=""):
     """Give a part its category, transfer or neither, the same way the
     ledger does for a whole transaction."""
     if transfer_account is not None:
@@ -83,8 +93,7 @@ def _set_target(part, category, transfer_account):
         return
     transfers.unlink_transfer(part)
     part = _locked(part.pk)
-    _clear_category(part)
-    part.category = category
+    _set_category(part, category, confirmed, reason)
     part.save(
         update_fields=["category", "category_confirmed", "category_source", "category_reason", "updated_at"]
     )
@@ -125,7 +134,7 @@ def save_split(txn, lines):
             if amount_changed:
                 transfers.mirror_edit(part)
         try:
-            _set_target(part, line.category, line.transfer_account)
+            _set_target(part, line.category, line.transfer_account, line.confirmed, line.reason)
         except transfers.TransferError as e:
             raise SplitError(str(e), line=index) from e
 
@@ -133,9 +142,10 @@ def save_split(txn, lines):
 
 
 @db_transaction.atomic
-def unsplit(txn, category=None, transfer_account=None):
+def unsplit(txn, category=None, transfer_account=None, confirmed=True, reason=""):
     """Remove `txn`'s parts (unlinking transfer parts) and give it the
-    category or transfer the user chose to keep, or none. Returns `txn`
+    category or transfer the user chose to keep, or none - confirmed unless
+    an assistant left it as a guess. Returns `txn`
     refreshed. Raises SplitError if it isn't split, TransferError if the
     kept transfer isn't allowed."""
     txn = _locked(txn.pk)
@@ -145,8 +155,7 @@ def unsplit(txn, category=None, transfer_account=None):
     # and never the counterpart of a part that is about to disappear.
     for part in txn.parts.all():
         transfers.delete_transaction(part)
-    _clear_category(txn)
-    txn.category = category
+    _set_category(txn, category, confirmed, reason)
     txn.save(update_fields=["category", "category_confirmed", "category_source", "category_reason", "updated_at"])
     if transfer_account is not None:
         transfers.link_transfer(txn, transfer_account)

@@ -273,3 +273,33 @@ class SplitServiceTests(TestCase):
             self.assertEqual((part.date, part.payee), (date(2026, 3, 4), "Pizzeria Napoli"))
         counterpart = self.parts(dinner)[1].transfer_counterpart
         self.assertEqual(counterpart.date, date(2026, 3, 4))
+
+    # --- an assistant's unconfirmed categories ---
+
+    def test_an_unconfirmed_part(self):
+        dinner = save_split(
+            self.dinner,
+            [
+                SplitLine(-3000, category=self.restaurants, confirmed=False, reason="Restaurant receipt"),
+                SplitLine(-3000, category=self.gifts),
+            ],
+        )
+        guessed, confirmed = self.parts(dinner)
+        self.assertEqual(
+            (guessed.category, guessed.category_confirmed, guessed.category_source, guessed.category_reason),
+            (self.restaurants, False, Transaction.CategorySource.AI, "Restaurant receipt"),
+        )
+        self.assertEqual((confirmed.category_confirmed, confirmed.category_source), (True, Transaction.CategorySource.MANUAL))
+
+    def test_unsplit_left_unconfirmed(self):
+        self.split_in_two()
+        dinner = unsplit(self.dinner, category=self.restaurants, confirmed=False, reason="Mostly food")
+        self.assertEqual(
+            (dinner.category, dinner.category_confirmed, dinner.category_source, dinner.category_reason),
+            (self.restaurants, False, Transaction.CategorySource.AI, "Mostly food"),
+        )
+
+    def test_unsplit_confirms_by_default(self):
+        self.split_in_two()
+        dinner = unsplit(self.dinner, category=self.restaurants)
+        self.assertEqual((dinner.category_confirmed, dinner.category_source), (True, Transaction.CategorySource.MANUAL))

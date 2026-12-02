@@ -29,12 +29,22 @@ log = logging.getLogger(__name__)
 PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"]
 
 SERVER_NAME = "reconciled"
-INSTRUCTIONS = (
+READ_INSTRUCTIONS = (
     "Read-only access to one household's budget in Reconciled: accounts, categories, monthly and yearly "
     "budgets, transactions, the overview, spending report, forecast, year plan, net worth, loans and tabs. "
     "Amounts are euro strings such as '-42.50 EUR', where a minus means money going out. Months are YYYY-MM "
     "and default to the current month. Nothing can be changed through these tools."
 )
+WRITE_INSTRUCTIONS = (
+    "Access to one household's budget in Reconciled: accounts, categories, monthly and yearly budgets, "
+    "transactions, the overview, spending report, forecast, year plan, net worth, loans and tabs. "
+    "Amounts are euro strings such as '-42.50 EUR', where a minus means money going out. Months are YYYY-MM "
+    "and default to the current month. This token can also add transactions, categorize them, split them and "
+    "unsplit them. Categories you set stay unconfirmed - shown to the user as guesses to review - unless you "
+    "pass confirmed true, which you should only do when the user asked for the category to be final. Nothing "
+    "can be edited or deleted otherwise."
+)
+READ_ONLY_REFUSAL = "This token can only read. Create a read & write token in Settings to make changes."
 
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
@@ -73,13 +83,13 @@ def _bearer(request):
     return secret.strip() if scheme.lower() == "bearer" else None
 
 
-def _initialize(params):
+def _initialize(params, token):
     wanted = params.get("protocolVersion") if isinstance(params, dict) else None
     return {
         "protocolVersion": wanted if wanted in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
         "capabilities": {"tools": {"listChanged": False}},
         "serverInfo": {"name": SERVER_NAME, "title": "Reconciled", "version": version_info()["version"]},
-        "instructions": INSTRUCTIONS,
+        "instructions": WRITE_INSTRUCTIONS if token.can_write else READ_INSTRUCTIONS,
     }
 
 
@@ -93,31 +103,47 @@ def _text_result(payload, is_error=False):
     }
 
 
-def _call_tool(message_id, params):
+def _visible_tools(token):
+    """A read-only token never sees the write tools."""
+    return [t for t in TOOLS.values() if token.can_write or not t.writes]
+
+
+def _call_tool(message_id, params, token):
     if not isinstance(params, dict) or not isinstance(params.get("name"), str):
         return _error(message_id, INVALID_PARAMS, "tools/call needs a tool name.")
     tool = TOOLS.get(params["name"])
     if tool is None:
         return _error(message_id, INVALID_PARAMS, f"Unknown tool: {params['name']}")
+    if tool.writes and not token.can_write:
+        # Not "unknown tool": say why, and what the user can do about it.
+        return _result(message_id, _text_result(READ_ONLY_REFUSAL, is_error=True))
     try:
         arguments = tool.parse(params.get("arguments"))
     except ToolError as e:
         return _result(message_id, _text_result(str(e), is_error=True))
     try:
         # The catch-up every page load does, so tools and pages agree - see
-        # design.md D4. Then the read itself.
+        # design.md D4 of mcp-read-access. Then the tool itself; a write is
+        # one atomic block, so an error halfway leaves nothing changed.
         with transaction.atomic():
             sync_loans(utils.today())
-        payload = tool.handler(**arguments)
+        if tool.writes:
+            with transaction.atomic():
+                payload = tool.handler(**arguments)
+        else:
+            payload = tool.handler(**arguments)
     except ToolError as e:
         return _result(message_id, _text_result(str(e), is_error=True))
     except Exception:
         log.exception("MCP tool %s failed", tool.name)
-        return _result(message_id, _text_result("Something went wrong reading this. Try again.", is_error=True))
+        failed = "Something went wrong saving this. Nothing was changed." if tool.writes else (
+            "Something went wrong reading this. Try again."
+        )
+        return _result(message_id, _text_result(failed, is_error=True))
     return _result(message_id, _text_result(payload))
 
 
-def _handle(message):
+def _handle(message, token):
     if not isinstance(message, dict) or message.get("jsonrpc") != "2.0" or not isinstance(message.get("method"), str):
         return _error(message.get("id") if isinstance(message, dict) else None, INVALID_REQUEST, "Not a JSON-RPC 2.0 request.", 400)
     method = message["method"]
@@ -127,13 +153,13 @@ def _handle(message):
     message_id = message["id"]
     params = message.get("params") or {}
     if method == "initialize":
-        return _result(message_id, _initialize(params))
+        return _result(message_id, _initialize(params, token))
     if method == "ping":
         return _result(message_id, {})
     if method == "tools/list":
-        return _result(message_id, {"tools": [t.listing() for t in TOOLS.values()]})
+        return _result(message_id, {"tools": [t.listing() for t in _visible_tools(token)]})
     if method == "tools/call":
-        return _call_tool(message_id, params)
+        return _call_tool(message_id, params, token)
     return _error(message_id, METHOD_NOT_FOUND, f"Method not found: {method}")
 
 
@@ -166,4 +192,4 @@ def mcp(request):
 
     mark_used(token, timezone.now())
     with household_context(token.household):
-        return _handle(message)
+        return _handle(message, token)

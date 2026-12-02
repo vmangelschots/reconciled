@@ -17,6 +17,7 @@ def _token_row(token):
         "shown": token.shown,
         "created_at": token.created_at,
         "last_used_at": token.last_used_at,
+        "can_write": token.can_write,
     }
 
 
@@ -35,7 +36,10 @@ class TokensView(APIView):
             return Response({"name": ["Give the token a name."]}, status=400)
         if len(name) > AccessToken._meta.get_field("name").max_length:
             return Response({"name": ["Keep the name under 100 characters."]}, status=400)
-        token, secret = AccessToken.issue(request.user, current_household(), name)
+        can_write = request.data.get("can_write", False)
+        if not isinstance(can_write, bool):
+            return Response({"can_write": ["Choose read only or read & write."]}, status=400)
+        token, secret = AccessToken.issue(request.user, current_household(), name, can_write=can_write)
         return Response({**_token_row(token), "token": secret}, status=201)
 
 

@@ -17,10 +17,12 @@ import time
 from dataclasses import dataclass
 
 from django.conf import settings
+from django.db import transaction as db_transaction
 from django.utils import timezone
 
 from budgets.models import Category
 
+from . import transfers
 from .ai import NOTES_MAX, PayeeQuestion, get_guesser
 from .models import Transaction
 
@@ -214,6 +216,42 @@ def categorize(transactions):
         ["category", "category_confirmed", "category_source", "category_reason", "updated_at"],
     )
     return result
+
+
+REASON_MAX = 200
+
+
+def category_fields(category, *, confirmed=True, reason=""):
+    """The category columns for a category someone chose. Confirmed is what
+    the user picking it in the app gives; unconfirmed is how an assistant
+    leaves its choice for the user to review: an AI guess with its reason
+    (see openspec/specs/mcp-server). No category is always confirmed."""
+    if category is None or confirmed:
+        return {
+            "category": category,
+            "category_confirmed": True,
+            "category_source": Transaction.CategorySource.MANUAL,
+            "category_reason": "",
+        }
+    return {
+        "category": category,
+        "category_confirmed": False,
+        "category_source": Transaction.CategorySource.AI,
+        "category_reason": (reason or "").strip()[:REASON_MAX],
+    }
+
+
+@db_transaction.atomic
+def assign_category(txn, category, *, confirmed=True, reason=""):
+    """Give `txn` (a whole transaction or a part) `category`, unlinking it
+    first if it is a transfer, as choosing a category in the ledger does.
+    Returns it refreshed. Callers refuse splits and value adjustments."""
+    if txn.transfer_counterpart_id is not None:
+        transfers.unlink_transfer(txn)
+    Transaction.objects.filter(pk=txn.pk).update(
+        **category_fields(category, confirmed=confirmed, reason=reason), updated_at=timezone.now()
+    )
+    return Transaction.objects.get(pk=txn.pk)
 
 
 def needs_review():

@@ -9,7 +9,7 @@ from accounts.models import Account
 from budgets.models import Category
 
 from .ai import Guess, PayeeQuestion
-from .categorize import categorize, normalize_payee, uncategorized
+from .categorize import assign_category, categorize, needs_review, normalize_payee, uncategorized
 from .models import Transaction
 from .splits import SplitLine, save_split
 from .transfers import link_transfer
@@ -371,3 +371,53 @@ class AICategorizeTests(TestCase):
         self.assertEqual(len(question.notes), 200)
         self.assertNotIn("Checking", repr(question))
         self.assertNotIn("2026", repr(question))
+
+
+class AssignCategoryTests(TestCase):
+    """A category someone chose: confirmed, or left as a guess by an
+    assistant. See openspec/specs/mcp-server and auto-categorization."""
+
+    def setUp(self):
+        self.checking = Account.objects.create(name="Checking", account_type="checking", starting_balance_cents=0)
+        self.savings = Account.objects.create(name="Savings", account_type="savings", starting_balance_cents=0)
+        self.restaurants = Category.objects.create(name="Restaurants")
+        self.txn = Transaction.objects.create(
+            account=self.checking, date=date(2026, 3, 3), amount_cents=-6000, payee="Pizzeria"
+        )
+
+    def test_confirmed(self):
+        txn = assign_category(self.txn, self.restaurants)
+        self.assertEqual(
+            (txn.category, txn.category_confirmed, txn.category_source, txn.category_reason),
+            (self.restaurants, True, Transaction.CategorySource.MANUAL, ""),
+        )
+        self.assertFalse(needs_review().filter(pk=txn.pk).exists())
+
+    def test_unconfirmed_is_an_ai_guess_with_its_reason(self):
+        txn = assign_category(self.txn, self.restaurants, confirmed=False, reason="  Payee is a pizzeria " + "x" * 300)
+        self.assertEqual(
+            (txn.category, txn.category_confirmed, txn.category_source),
+            (self.restaurants, False, Transaction.CategorySource.AI),
+        )
+        self.assertTrue(txn.category_reason.startswith("Payee is a pizzeria"))
+        self.assertEqual(len(txn.category_reason), 200)
+        self.assertTrue(needs_review().filter(pk=txn.pk).exists())
+
+    def test_no_category_is_always_confirmed(self):
+        txn = assign_category(self.txn, None, confirmed=False, reason="Unsure")
+        self.assertEqual((txn.category, txn.category_confirmed, txn.category_reason), (None, True, ""))
+
+    def test_a_transfer_is_unlinked(self):
+        txn, counterpart = link_transfer(self.txn, self.savings)
+        txn = assign_category(txn, self.restaurants)
+        self.assertIsNone(txn.transfer_counterpart_id)
+        self.assertEqual(txn.category, self.restaurants)
+        # The app made the counterpart, so it goes with the link.
+        self.assertFalse(Transaction.objects.filter(pk=counterpart.pk).exists())
+
+    def test_an_unconfirmed_guess_isnt_history(self):
+        assign_category(self.txn, self.restaurants, confirmed=False)
+        later = Transaction.objects.create(account=self.checking, date=date(2026, 3, 9), amount_cents=-2000, payee="Pizzeria")
+        categorize([later])
+        later.refresh_from_db()
+        self.assertIsNone(later.category)

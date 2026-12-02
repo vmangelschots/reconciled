@@ -29,16 +29,19 @@ class AccessToken(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
+    # Chosen at creation and never changed: a token already pasted into a
+    # client must not gain write access later. See access-tokens.
+    can_write = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["-created_at", "-id"]
 
     @classmethod
-    def issue(cls, user, household, name):
+    def issue(cls, user, household, name, can_write=False):
         """A new token and its secret, which exists only here."""
         secret = TOKEN_PREFIX + secrets.token_urlsafe(32)
         token = cls.objects.create(
-            user=user, household=household, name=name, token_hash=token_hash(secret), shown=secret[:SHOWN_CHARS]
+            user=user, household=household, name=name, can_write=can_write, token_hash=token_hash(secret), shown=secret[:SHOWN_CHARS]
         )
         return token, secret
 
