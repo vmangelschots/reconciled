@@ -6,9 +6,13 @@ export function listTokens() {
   return apiFetch("/api/mcp-tokens/");
 }
 
-/** The new token, with its full `token` - the only time it's returned. */
-export function createToken(name) {
-  return apiFetch("/api/mcp-tokens/", { method: "POST", body: { name } });
+/**
+ * The new token, with its full `token` - the only time it's returned.
+ * `canWrite` lets it add, categorize and split transactions; it can't be
+ * changed later.
+ */
+export function createToken(name, canWrite = false) {
+  return apiFetch("/api/mcp-tokens/", { method: "POST", body: { name, can_write: canWrite } });
 }
 
 export function revokeToken(id) {

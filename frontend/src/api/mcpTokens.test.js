@@ -25,7 +25,7 @@ describe("MCP token API", () => {
     await api.createToken("Laptop");
     expect(fetchMock.mock.calls[0][0]).toBe("/api/mcp-tokens/");
     expect(fetchMock.mock.calls[0][1].method).toBe("POST");
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: "Laptop" });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ name: "Laptop", can_write: false });
 
     fetchMock.mockResolvedValue(new Response("[]", { status: 200 }));
     await api.listTokens();
@@ -35,6 +35,10 @@ describe("MCP token API", () => {
     await api.revokeToken(3);
     expect(fetchMock.mock.calls[2][0]).toBe("/api/mcp-tokens/3/");
     expect(fetchMock.mock.calls[2][1].method).toBe("DELETE");
+
+    fetchMock.mockResolvedValue(new Response('{"id": 4, "token": "rcn_y"}', { status: 201 }));
+    await api.createToken("Helper", true);
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({ name: "Helper", can_write: true });
   });
 
   it("names the endpoint on this page's origin when the API is same-origin", async () => {

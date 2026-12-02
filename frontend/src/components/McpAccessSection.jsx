@@ -1,4 +1,4 @@
-import { Check, Copy, KeyRound, Loader2, Plus, Trash2 } from "lucide-react";
+import { Check, Copy, Eye, KeyRound, Loader2, PencilLine, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createToken, listTokens, mcpEndpoint, revokeToken } from "../api/mcpTokens";
 import { clientSnippet, created, lastUsed } from "../lib/mcp";
@@ -9,7 +9,14 @@ import { Input } from "./ui/Input";
 import { Label } from "./ui/Label";
 import { ListRow } from "./ui/ListRow";
 import { Panel } from "./ui/Panel";
+import { SegmentedControl } from "./ui/SegmentedControl";
+import { StatusBadge } from "./ui/StatusBadge";
 import { useToast } from "./ui/Toast";
+
+const ACCESS_OPTIONS = [
+  { value: false, label: "Read only", icon: Eye },
+  { value: true, label: "Read & write", icon: PencilLine },
+];
 
 /** A multi-line value, such as a config snippet, with a copy button. */
 function CopyBlock({ value, label }) {
@@ -48,12 +55,14 @@ function CopyBlock({ value, label }) {
   );
 }
 
-// Tokens that let an AI assistant read this household. See specs/access-tokens.
+// Tokens that let an AI assistant read this household, and with write access
+// add, categorize and split transactions. See specs/access-tokens.
 export function McpAccessSection() {
   const toast = useToast();
   const toastRef = useRef(toast);
   const [tokens, setTokens] = useState(null);
   const [name, setName] = useState("");
+  const [canWrite, setCanWrite] = useState(false);
   const [nameError, setNameError] = useState(null);
   const [creating, setCreating] = useState(false);
   // The token just created, the only time its secret is known here.
@@ -83,8 +92,9 @@ export function McpAccessSection() {
     }
     setCreating(true);
     try {
-      setFresh(await createToken(name.trim()));
+      setFresh(await createToken(name.trim(), canWrite));
       setName("");
+      setCanWrite(false);
       setNameError(null);
       await load();
     } catch (e) {
@@ -113,7 +123,8 @@ export function McpAccessSection() {
           <div className="flex flex-col gap-1 px-5 pb-4">
             <p className="text-sm text-ink-secondary">
               Let an AI assistant such as Claude Code or Claude Desktop read this household's budget, transactions and
-              reports. It can't change anything.
+              reports. A read-only token can't change anything; a read &amp; write token can also add, categorize and
+              split transactions.
             </p>
             <p className="text-sm text-ink-secondary">
               With a token, an assistant can read all of this household's data, and passes what it reads on to its
@@ -127,8 +138,13 @@ export function McpAccessSection() {
                 <ListRow
                   key={token.id}
                   icon={<KeyRound className="h-4 w-4" />}
-                  primary={token.name}
-                  secondary={`${token.shown}… · ${created(token.created_at)} · ${lastUsed(token.last_used_at)}`}
+                  primary={
+                    <span className="flex items-center gap-2">
+                      <span className="truncate">{token.name}</span>
+                      {token.can_write && <StatusBadge tone="warning">Read &amp; write</StatusBadge>}
+                    </span>
+                  }
+                  secondary={`${token.can_write ? "" : "Read only · "}${token.shown}… · ${created(token.created_at)} · ${lastUsed(token.last_used_at)}`}
                   end={
                     <Button variant="ghost" size="sm" onClick={() => setRevoking(token)}>
                       <Trash2 className="h-4 w-4" />
@@ -145,6 +161,7 @@ export function McpAccessSection() {
               <div className="flex flex-col gap-1.5">
                 <p className="text-sm text-ink-secondary">
                   Copy “{fresh.name}” now. It won't be shown again.
+                  {fresh.can_write && " It can add, categorize and split transactions."}
                 </p>
                 <CopyField value={fresh.token} label="access token" />
               </div>
@@ -152,7 +169,7 @@ export function McpAccessSection() {
 
             <form onSubmit={create} noValidate className="flex flex-col gap-1.5">
               <Label htmlFor="mcp-token-name">New token</Label>
-              <div className="flex max-w-md flex-wrap gap-2">
+              <div className="flex max-w-2xl flex-wrap gap-2">
                 <Input
                   id="mcp-token-name"
                   placeholder="e.g. Laptop Claude Code"
@@ -164,7 +181,14 @@ export function McpAccessSection() {
                     setName(e.target.value);
                     if (nameError) setNameError(null);
                   }}
-                  className="min-w-0 flex-1"
+                  className="min-w-48 flex-1"
+                />
+                <SegmentedControl
+                  label="Access"
+                  options={ACCESS_OPTIONS}
+                  value={canWrite}
+                  onChange={setCanWrite}
+                  className="h-9 rounded-lg [&>button]:h-full"
                 />
                 <Button type="submit" variant="outline" disabled={creating}>
                   {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
@@ -174,6 +198,12 @@ export function McpAccessSection() {
               {nameError && (
                 <p id="mcp-token-name-error" className="text-xs text-critical">
                   {nameError}
+                </p>
+              )}
+              {canWrite && (
+                <p className="text-xs text-ink-muted">
+                  Categories it sets wait on the Review page as guesses, unless you ask it to make them final. Access
+                  can't be changed after the token is created.
                 </p>
               )}
             </form>

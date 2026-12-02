@@ -7,7 +7,15 @@ import { ToastProvider } from "./ui/Toast";
 
 vi.mock("../api/mcpTokens");
 
-const LAPTOP = { id: 1, name: "Laptop Claude Code", shown: "rcn_a1b2c3", created_at: "2026-11-01T10:00:00Z", last_used_at: null };
+const LAPTOP = {
+  id: 1,
+  name: "Laptop Claude Code",
+  shown: "rcn_a1b2c3",
+  created_at: "2026-11-01T10:00:00Z",
+  last_used_at: null,
+  can_write: false,
+};
+const HELPER = { ...LAPTOP, id: 3, name: "Budget helper", shown: "rcn_z9y8x7", can_write: true };
 
 function renderIt() {
   return render(
@@ -44,11 +52,37 @@ describe("McpAccessSection", () => {
     renderIt();
     await userEvent.type(await screen.findByLabelText("New token"), "  Desktop ");
     await userEvent.click(screen.getByRole("button", { name: "Create token" }));
-    expect(api.createToken).toHaveBeenCalledWith("Desktop");
+    expect(api.createToken).toHaveBeenCalledWith("Desktop", false);
     expect(await screen.findByRole("textbox", { name: "access token" })).toHaveValue("rcn_secret");
     expect(screen.getByText(/It won't be shown again/)).toBeInTheDocument();
     expect(screen.getByLabelText("client configuration")).toHaveTextContent("Bearer rcn_secret");
     expect(screen.getByLabelText("New token")).toHaveValue("");
+  });
+
+  it("creates a read & write token when chosen, then goes back to read only", async () => {
+    api.createToken.mockResolvedValue({ ...HELPER, token: "rcn_writer" });
+    renderIt();
+    await userEvent.type(await screen.findByLabelText("New token"), "Budget helper");
+    const access = screen.getByRole("group", { name: "Access" });
+    expect(within(access).getByRole("button", { name: "Read only" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(within(access).getByRole("button", { name: "Read & write" }));
+    expect(screen.getByText(/wait on the Review page as guesses/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Create token" }));
+    expect(api.createToken).toHaveBeenCalledWith("Budget helper", true);
+    expect(await screen.findByText(/It can add, categorize and split transactions/)).toBeInTheDocument();
+    expect(within(access).getByRole("button", { name: "Read only" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows each token's access, and offers no way to change it", async () => {
+    api.listTokens.mockResolvedValue([LAPTOP, HELPER]);
+    renderIt();
+    const helperRow = (await screen.findByText("Budget helper")).closest("li");
+    expect(within(helperRow).getByText("Read & write")).toBeInTheDocument();
+    const laptopRow = screen.getByText("Laptop Claude Code").closest("li");
+    expect(within(laptopRow).getByText(/^Read only · rcn_a1b2c3…/)).toBeInTheDocument();
+    for (const row of [helperRow, laptopRow]) {
+      expect(within(row).getAllByRole("button").map((b) => b.textContent)).toEqual(["Revoke"]);
+    }
   });
 
   it("needs a name", async () => {

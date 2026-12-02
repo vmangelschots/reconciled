@@ -25,12 +25,12 @@
 
 ## 5. Ledger shows guesses on parts
 
-- [ ] 5.1 In `TransactionsPage.jsx`, pass `suggestion`/`suggestionReason` to a part row's `CategoryCombobox` as for whole rows, so an unconfirmed part shows the AI guess style and picking a category confirms it. Add a test in the page's test file; verify `npm test` and `npm run lint` pass.
+- [x] 5.1 In `TransactionsPage.jsx`, pass `suggestion`/`suggestionReason` to a part row's `CategoryCombobox` as for whole rows, so an unconfirmed part shows the AI guess style and picking a category confirms it. Add a test in the page's test file; verify `npm test` and `npm run lint` pass.
 
 ## 6. Settings: choose access
 
-- [ ] 6.1 `createToken(name, canWrite)` in `api/mcpTokens.js` sends `can_write`; update `mcpTokens.test.js`.
-- [ ] 6.2 In `McpAccessSection.jsx`, add a "Read only" / "Read & write" choice (read only selected) next to the name, update the intro copy (read-only tokens can't change anything; read & write tokens can also add, categorize and split transactions), show each row's access with "Read & write" as a badge that stands out, and mention the access in the fresh-token note. Component tests cover creating each kind, the badge, and that no row offers to change access. Verify `npm test`, `npm run lint` and `npm run build` pass.
+- [x] 6.1 `createToken(name, canWrite)` in `api/mcpTokens.js` sends `can_write`; update `mcpTokens.test.js`.
+- [x] 6.2 In `McpAccessSection.jsx`, add a "Read only" / "Read & write" choice (read only selected) next to the name, update the intro copy (read-only tokens can't change anything; read & write tokens can also add, categorize and split transactions), show each row's access with "Read & write" as a badge that stands out, and mention the access in the fresh-token note. Component tests cover creating each kind, the badge, and that no row offers to change access. Verify `npm test`, `npm run lint` and `npm run build` pass.
 
 ## 7. End-to-end check
 
