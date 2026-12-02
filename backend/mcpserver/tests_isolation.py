@@ -5,8 +5,10 @@ everything by households.tests_isolation."""
 import json
 
 from django.contrib.auth import get_user_model
+from django.core import serializers
 
-from households.tests_isolation import MARKER, Case
+from households.context import household_context
+from households.tests_isolation import MARKER, Case, scoped_models
 
 from .models import AccessToken
 from .registry import TOOLS
@@ -29,11 +31,48 @@ ARGUMENTS = {
 }
 
 
+# The write tools, each called with household B's ids wherever it takes one.
+# Built per test from (mine, theirs) seeds. A new write tool must be added here.
+def write_calls(mine, theirs):
+    my_txn, their_txn = mine["txn"].pk, theirs["txn"].pk
+    my_account, their_account = mine["account"].pk, theirs["account"].pk
+    their_category = theirs["category"].pk
+    add = {"date": "2026-12-01", "amount": "-1.00", "payee": "x"}
+    return {
+        "add_transaction": [
+            {**add, "account_id": their_account},
+            {**add, "account_id": my_account, "category_id": their_category},
+            {**add, "account_id": my_account, "transfer_account_id": their_account},
+        ],
+        "categorize_transactions": [
+            {"transaction_ids": [their_txn], "category_id": mine["category"].pk},
+            {"transaction_ids": [my_txn], "category_id": their_category},
+            {"transaction_ids": [my_txn], "transfer_account_id": their_account},
+        ],
+        "split_transaction": [
+            {"id": their_txn, "parts": [{"amount": "-2.50"}, {"amount": "-2.50"}]},
+            {"id": my_txn, "parts": [{"amount": "-2.50", "category_id": their_category}, {"amount": "-2.50"}]},
+            {"id": my_txn, "parts": [{"amount": "-2.50", "transfer_account_id": their_account}, {"amount": "-2.50"}]},
+        ],
+        "unsplit_transaction": [
+            {"id": their_txn},
+            {"id": my_txn, "category_id": their_category},
+        ],
+    }
+
+
+class _Row:
+    pk = 0
+
+
+WRITE_TOOLS = set(write_calls(*[{"txn": _Row, "account": _Row, "category": _Row}] * 2))
+
+
 class ToolIsolationTests(Case):
     def setUp(self):
         super().setUp()
         user = get_user_model().objects.get(username="attacker")
-        _, self.secret = AccessToken.issue(user, self.a, "Attacker")
+        _, self.secret = AccessToken.issue(user, self.a, "Attacker", can_write=True)
 
     def call(self, name, arguments):
         message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
@@ -44,7 +83,27 @@ class ToolIsolationTests(Case):
         return response.content.decode()
 
     def test_every_tool_is_covered(self):
-        self.assertEqual(set(TOOLS), set(ARGUMENTS), "Add the new tool to ARGUMENTS")
+        self.assertEqual(set(TOOLS), set(ARGUMENTS) | WRITE_TOOLS, "Add the new tool to ARGUMENTS or write_calls")
+        self.assertEqual({t.name for t in TOOLS.values() if t.writes}, WRITE_TOOLS)
+
+    def snapshot_a(self):
+        with household_context(self.a):
+            return {
+                model._meta.label: serializers.serialize("json", model.objects.order_by("pk"))
+                for model in scoped_models()
+            }
+
+    def test_no_write_reaches_the_other_household(self):
+        ours = self.snapshot_a()
+        for name, calls in write_calls(self.mine, self.theirs).items():
+            for arguments in calls:
+                with self.subTest(tool=name, arguments=arguments):
+                    body = json.loads(self.call(name, arguments))["result"]
+                    self.assertTrue(body["isError"], body)
+                    self.assertRegex(body["content"][0]["text"], r"There is no (transaction|account|category) with id")
+                    self.assertNotIn(MARKER, body["content"][0]["text"])
+        self.assertUntouched("MCP write tools")
+        self.assertEqual(self.snapshot_a(), ours, "a refused write changed our own household")
 
     def test_no_tool_shows_the_other_household(self):
         for name, arguments in ARGUMENTS.items():

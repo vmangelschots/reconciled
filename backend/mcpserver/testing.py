@@ -12,10 +12,15 @@ from .models import AccessToken
 
 
 class ToolTestCase(TestCase):
+    # Set to True to call the write tools.
+    can_write = False
+
     def setUp(self):
         super().setUp()
         self.user = get_user_model().objects.create_user("ann", password="correct horse battery")
-        self.token, self.secret = AccessToken.issue(self.user, self.default_household, "Tests")
+        self.token, self.secret = AccessToken.issue(
+            self.user, self.default_household, "Tests", can_write=self.can_write
+        )
         self.api = APIClient()
         self.api.force_login(self.user)
 

@@ -224,6 +224,12 @@ def get_transaction(id):
     txn = _ledger().filter(pk=id).first()
     if txn is None:
         raise ToolError(f"There is no transaction with id {id}.")
+    return _detail(txn)
+
+
+def _detail(txn):
+    """One transaction as get_transaction returns it; the write tools return
+    what they changed the same way. `txn` comes from _ledger()."""
     counterpart = txn.transfer_counterpart
     return {
         **_row(txn),
@@ -240,6 +246,7 @@ def get_transaction(id):
                 "notes": p.notes,
                 "transfer_account": p.transfer_counterpart.account.name if p.transfer_counterpart_id else None,
             }
-            for p in txn.parts.all()
+            # In the order they were made, as the ledger lists them.
+            for p in sorted(txn.parts.all(), key=lambda p: p.pk)
         ],
     }
