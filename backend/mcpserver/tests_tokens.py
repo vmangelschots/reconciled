@@ -48,6 +48,13 @@ class IssueTests(Base):
         stored = AccessToken.objects.filter(pk=token.pk).values().get()
         self.assertNotIn(secret, [str(v) for v in stored.values()])
 
+    def test_read_only_by_default(self):
+        # What every token made before access could be chosen becomes.
+        token, _ = AccessToken.issue(self.ann, self.peeters, "Old")
+        self.assertFalse(token.can_write)
+        token, _ = AccessToken.issue(self.ann, self.peeters, "New", can_write=True)
+        self.assertTrue(AccessToken.objects.get(pk=token.pk).can_write)
+
     def test_each_token_is_different(self):
         _, one = AccessToken.issue(self.ann, self.peeters, "One")
         _, two = AccessToken.issue(self.ann, self.peeters, "Two")
@@ -123,6 +130,21 @@ class TokenApiTests(Base):
         self.assertNotIn("token", listed[0])
         self.assertTrue(body["token"].startswith(listed[0]["shown"]))
         self.assertIsNone(listed[0]["last_used_at"])
+
+    def test_read_only_unless_asked(self):
+        body = self.api.post("/api/mcp-tokens/", {"name": "Reader"}, format="json").json()
+        self.assertFalse(body["can_write"])
+        body = self.api.post("/api/mcp-tokens/", {"name": "Helper", "can_write": True}, format="json").json()
+        self.assertTrue(body["can_write"])
+        listed = {t["name"]: t["can_write"] for t in self.api.get("/api/mcp-tokens/").json()}
+        self.assertEqual(listed, {"Reader": False, "Helper": True})
+
+    def test_access_must_be_a_boolean(self):
+        for value in ["yes", 1, None]:
+            response = self.api.post("/api/mcp-tokens/", {"name": "Helper", "can_write": value}, format="json")
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("can_write", response.json())
+        self.assertFalse(AccessToken.objects.exists())
 
     def test_a_name_is_required(self):
         for name in ["", "   ", None]:

@@ -2,8 +2,8 @@
 
 ## 1. Token access level
 
-- [ ] 1.1 Add `can_write = BooleanField(default=False)` to `AccessToken` with a migration; `AccessToken.issue` takes `can_write=False`. Verify `python manage.py makemigrations --check` is clean and a test shows a token created before the field reads as read-only.
-- [ ] 1.2 `TokensView.post` accepts an optional boolean `can_write` (anything else is a 400 on `can_write`), and `_token_row` returns it. Extend `mcpserver/tests_tokens.py`: default is read-only, `can_write: true` creates a read & write token, a non-boolean is refused, and the list returns each token's access.
+- [x] 1.1 Add `can_write = BooleanField(default=False)` to `AccessToken` with a migration; `AccessToken.issue` takes `can_write=False`. Verify `python manage.py makemigrations --check` is clean and a test shows a token created before the field reads as read-only.
+- [x] 1.2 `TokensView.post` accepts an optional boolean `can_write` (anything else is a 400 on `can_write`), and `_token_row` returns it. Extend `mcpserver/tests_tokens.py`: default is read-only, `can_write: true` creates a read & write token, a non-boolean is refused, and the list returns each token's access.
 
 ## 2. Registry and server gate writes by token
 
