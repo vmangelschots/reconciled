@@ -1,0 +1,266 @@
+# Design
+
+## Context
+
+See proposal.md for why. Today's budget figures come from limits:
+`budgets/summary.py` (`monthly_limits`, `budget_rows`, `budget_totals`),
+`yearly.py` (yearly rows, pace, target states) and `attention.py`. These are
+combined by `month.py` (`month_budget`), which feeds the Budgets page and the
+MCP `get_budget` tool. `reports/overview.py` builds the Overview tile from
+the same rows, and `forecasting/forecast.py` reads `monthly_limits` and the
+yearly rows. Rule amounts already have the storage they need:
+`CategoryLimit`, with default history and month overrides, `YearlyBudget`,
+`Bill`, loan lines from `loan_bills.py`, and plans in `plans.py` and
+`apply.py`. Nothing stores money set aside.
+
+Several households share one instance in shared tables, all scoped by
+`HouseholdScoped` and `HouseholdOwned`, so the model switch applies to every
+household at once.
+
+## Goals / Non-Goals
+
+**Goals:**
+- One calculation for a month's envelopes, shared by Budgets, the Overview
+  and MCP, as `month_budget` is today.
+- Store only what the user decides: fills and rules. Work out balances, To
+  assign and the shortfall from fills and transactions, so they can never
+  drift.
+- Reuse the existing rule storage (limits with history, yearly amounts,
+  bills, loans, plans) instead of new rule tables.
+
+**Non-Goals:**
+- Snapshots or caching of balances. The households are small, and aggregate
+  queries per request are enough.
+- Keeping limit-based budgeting as an option next to envelopes.
+- The liquidity report and conditional rules (see proposal.md, out of
+  scope).
+
+## Decisions
+
+### 1. Fills are the only new data: `PotFill(category, month, amount_cents)`
+
+One row per pot per month, unique on (category, month). A missing row means
+0. Setting a fill writes the row, and setting it to 0 deletes it. Move,
+Autofill and Fill all are only ways of writing fills, each in one
+`transaction.atomic()`. Fill all returns the previous values of the fills it
+changed. Undo sends them back through a batch endpoint, so the server keeps
+no undo state.
+
+*Alternatives:* an assignment ledger, one row per action, would keep the
+history of who moved what. It was rejected because the user edits a cell,
+not a journal, and a ledger needs collapsing to show a month's Filled.
+Stored balances were rejected because every change to a transaction would
+have to update them.
+
+### 2. To assign is worked out, not booked
+
+```
+budget money  = balance of Everyday + Savings accounts (archived included)
+pot(M)        = sum(fills, start..M) - net outflow(pot's categories, start..end of M)
+waiting       = net flow of uncategorized rows in budget accounts since start
+                (no internal transfers, no split parents, no value adjustments)
+to_assign     = budget money - sum(pot balance incl. all later fills) - waiting
+```
+
+Everything not in a pot and not waiting lands in To assign by
+construction. That covers income, spending in categories without a pot,
+external transfers without a category, value adjustments on budget accounts,
+tab rows in budget accounts, and all money from before the start month. So
+the first To assign is the whole liquid balance, which is what the user puts
+into pots on day one.
+
+For the shortfall at a past month's end, To assign is taken at that date:
+budget money at the end of M, minus pot balances with fills through M only,
+minus waiting at the end of M. Today's To assign also subtracts fills of later
+months, so filling January early lowers it straight away (see the
+"Filling next month early" spec scenario).
+
+*Alternative:* booking income into To assign through income categories. It
+was rejected because it needs every income category marked, and any row
+that is not classified breaks the balance. Here the balance holds by
+definition.
+
+### 3. Pot membership and the `none` kind
+
+`Category.budget_kind` gets the values `none` (the new default), `top_up`,
+`add_monthly`, `yearly`, `target` (By date), `save_up`, `bills` and
+`manual`. A category has a pot when its kind is not `none`. A loan's payment
+category stays `bills`, with its lines from the loans, as today. One helper
+maps each category to the pot it spends from: its own pot, else its parent's,
+else none. The category serializer enforces the parent-or-subcategories
+rule.
+
+*Alternative:* keeping "monthly without a limit" as "no budget", as today.
+That was rejected because a Manual pot has no amount either and must still
+be a pot. An explicit `none` removes the ambiguity.
+
+### 4. Rule amounts reuse the existing tables
+
+- Top up to, Add each month and Save up to use `CategoryLimit`: default
+  history with `from_month`, plus month overrides, unchanged. A nullable
+  `cap_cents` on default rows holds Save up to's maximum, so the maximum has
+  the same history as the amount.
+- Yearly and By date use `YearlyBudget`, unchanged. Lowering a yearly
+  amount through Move writes the viewed year's row, the same path as
+  editing the amount ("applies to that year and later").
+- Bills use `Bill`, and loans use `loan_bills.loan_lines`, unchanged.
+
+### 5. Proposals are pure functions in `budgets/rules.py`
+
+`proposal(kind, month, amounts, carry, filled_before_in_year, payments)`.
+`carry` is the pot's balance at the end of the previous month, 0 in the
+start month. The formulas are in the `fill-rules` spec. Divisions round up
+to the cent, so a yearly amount is reached exactly, and the last month
+recalculates the rest. They are pure, so the scenarios in the specs become
+table tests.
+
+### 6. One month calculation: `budgets/envelopes.py`
+
+`envelope_month(month, today)` returns the rows (pot, rule summary, Filled,
+Spent, Available, carry, proposal, below-proposal flag, bill states for
+Bills pots), the groups and No pot rows, the headline (To assign, shortfall,
+waiting, totals, verdict) and the attention items (shortfall, below zero,
+By date short, missed bills). It runs a fixed set of grouped queries:
+
+1. fills by category through the month;
+2. fills by category in the month's year before the month;
+3. net outflow by category from the start month to the end of the previous
+   month, and in the month;
+4. budget account balances now and at the last two month-ends;
+5. waiting at those dates.
+
+Bill rows keep using `bills.bill_rows`. `month.py` becomes a thin wrapper,
+so the MCP tool and the view keep their entry point. `reports/overview.py`
+reads the headline and attention from it. `summary.py`'s limit totals,
+`attention_categories`, `attention_yearly`, the pace code and target states
+in `yearly.py` are deleted.
+
+### 7. External transfers
+
+A transfer is external when exactly one side is a budget account. The
+category rules in `transactions` change in two ways. Setting a category on
+the budget side of an external transfer keeps `transfer_counterpart`.
+Setting one on the other side is rejected. Envelope spending sums every row
+with a category, so a categorized external transfer counts in its pot
+without further changes. The spending report keeps excluding transfers, as
+its spec says, so investing is not reported as spending. The category picker
+offers categories as well as accounts on an external transfer's budget side.
+
+### 8. API
+
+Under `/api/budgets/`:
+
+- `GET envelopes?month=` returns the month calculation;
+- `PUT fills/<category>/<month>` takes `{amount_cents}`;
+- `POST fills/<category>/<month>/autofill`;
+- `POST fill-all` takes `{month}` and returns `{changed: [{category, month,
+  before, after}]}`;
+- `PUT fills` takes a batch, for Undo;
+- `POST move` takes `{month, from, to | null, amount_cents,
+  lower_yearly}`;
+- `GET/PUT settings` keeps `start_month`, with moving it and the switch-over
+  (`POST switch-over` with the start month and Top up to or Add each month
+  per monthly category).
+
+Each write returns the month's fresh headline, so the client updates To
+assign without a second request.
+
+### 9. Frontend
+
+- The month view of `BudgetsPage` is rebuilt as an `EnvelopeTable`. It has
+  a headline Panel (To assign big, shortfall, waiting, Filled and Spent,
+  Fill all, verdict), Needs a look, and rows with name and rule caption, a
+  `FillCell` (inline number input: Enter or blur saves, Escape cancels, Tab
+  goes to the next cell), Spent, Available and a `PotMenu` (Autofill with
+  its amount, Move).
+- `MoveDialog` holds the destination combobox (pots and To assign), the
+  amount, and the yearly box only for Yearly sources.
+- `SwitchOver` is shown while there is no start month.
+- Saves update the cell and headline from the response, with no
+  full-page reload.
+- `BudgetEditor` and `BudgetSheet` get the rule kinds as a segmented choice
+  and Save up to's maximum. Their wording changes from limit to rule.
+- On phones, rows stack as in the spec, and the fill field uses
+  `inputMode="decimal"`.
+- The Year view keeps its structure. It gets the new kinds in
+  `PlanBudgetEditor`, "planned fills" wording and a Filled column.
+
+### 10. Forecast
+
+`forecast.py`'s budget items become:
+
+- Top up to and Add each month: spread Available today over the rest of the
+  month, then the rule's amount per later month;
+- Yearly: unchanged, spreading what is left of the year's amount;
+- By date: the amount minus what was spent since the previous due date, on
+  the due date;
+- Save up to and Manual: nothing.
+
+The cap-inside-a-parent and Bills-under-a-parent exclusions are deleted.
+Without a start month, Available today is taken as the rule amount minus
+the month's spending, so the forecast behaves as before the switch-over.
+
+### 11. Year plans
+
+`PlanBudget.kind` takes the new values, and `cap_cents` is added. In
+`plans.py`, `_year_cents` covers `add_monthly` and `save_up` (twelve
+months, like monthly) and `manual` (nothing), and drops the cap counting.
+The actuals add filled-in-year per pot. In `apply.py`, the cap is written.
+"Expenses" wording becomes "planned fills".
+
+## Risks / Trade-offs
+
+- [Editing an old transaction or fill changes past month figures,
+  including past shortfalls.] → This is intended: the figures always follow
+  the ledger. The two-month-end warning reads past month-ends live, so fixing
+  history can make it go away.
+- [Removing a pot deletes its fills, so past months of that pot disappear
+  and their money shows in To assign's history.] → The confirmation dialog
+  says the fills are removed. This is rare, and simpler than tracking when a
+  pot existed.
+- [All households switch at once, and a household that does not want
+  envelopes loses limit budgeting.] → The instance has a few invited
+  households. Nothing is lost: rules keep every amount, and the switch-over
+  asks before anything starts. The user agreed to this.
+- [The derived To assign includes the whole liquid balance, savings
+  included, so it starts large.] → This is intended (the buffer becomes a
+  pot). The switch-over says that To assign starts with all the money in
+  Everyday and Savings.
+- [The calculation queries grow with the number of months since the start.]
+  → The queries are aggregates over indexed (category, date) and (account,
+  date) columns, with a handful of queries per request. If needed later,
+  this can be revisited with month-end snapshots without changing the API.
+- [A large frontend rewrite of the busiest page.] → The page is built in
+  slices (table, cell, menu, Move, switch-over), each with tests. The old
+  list components are removed only when the table is in place.
+
+## Migration Plan
+
+1. Schema migration: add `PotFill`, `CategoryLimit.cap_cents`,
+   `PlanBudget.cap_cents` and `BudgetSettings.removed_caps`, and widen the `budget_kind` choices with the
+   `none` default.
+2. Data migration, per household:
+   - a monthly category with any limit becomes `top_up`; one without becomes
+     `none`;
+   - a subcategory with a budget under a parent with a budget loses its
+     limits, yearly amounts and bills, becomes `none`, and is recorded (name and
+     what it held) in a new JSON field `BudgetSettings.removed_caps`, so the
+     switch-over can show it;
+   - draft `PlanBudget` rows: `monthly` becomes `top_up`, and caps are
+     dropped likewise;
+   - `start_month` is cleared.
+3. Deploy. Each household's Budgets page shows the switch-over. Until a
+   start month is chosen, the Overview tile shows spending only, and the
+   forecast behaves as before.
+4. Update `openspec/config.yaml`'s project context to describe envelope
+   budgeting.
+
+Rollback: the reverse data migration maps `top_up`, `add_monthly` and
+`save_up` to `monthly`, and `manual` and `none` to monthly without limits.
+It drops fills and caps. Removed subcategory caps are not restored. A
+backup taken before deploying covers that.
+
+## Open Questions
+
+- The exact wording of rule captions and the switch-over text. These can be
+  settled while building, inside the scenarios' examples.

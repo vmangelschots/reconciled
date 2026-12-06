@@ -1,0 +1,296 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: Budget headline
+The Budgets page's month view SHALL open with a headline showing To assign
+as its main figure, the shortfall when there is one, the money waiting for
+a category when there is any, and the viewed month's total Filled and Spent
+across the pots, with Fill all. Its figures SHALL equal the Overview's
+envelopes tile. The month view's headline SHALL NOT show a year total; year
+totals belong to the Year view (see the `year-plans` capability).
+
+#### Scenario: Same figures as the Overview
+- **WHEN** in January To assign is 1,240.00, there is no shortfall, 85.00
+  waits for a category, and the pots were filled 3,130.00 and spent 2,410.00
+- **THEN** the headline shows "€1,240 to assign", "€85 waiting for a
+  category" and "€3,130 filled · €2,410 spent"
+
+#### Scenario: Short
+- **WHEN** To assign is -200.00 and "Medical" is at -120.00
+- **THEN** the headline shows "-€200 to assign" in the critical colour and
+  "€320 short"
+
+#### Scenario: No limits yet
+- **WHEN** no category has a pot
+- **THEN** the headline shows To assign and says to click a category to
+  give it a pot
+
+### Requirement: Needs a look
+The page SHALL list the envelope and bill warnings of the Overview's Needs
+attention panel for the viewed month, with the same rules, order and
+wording, and SHALL leave the section out when there are none. Clicking an
+item SHALL open that pot's sheet, or for the shortfall, stay on the page.
+Rows in the list SHALL keep their place.
+
+#### Scenario: Over and due soon
+- **WHEN** on 24 October "Medical" is at -120.00 and "Property tax" is still
+  80.00 short of 400.00 due on 1 November
+- **THEN** Needs a look lists both, and both also stay in their place in the
+  list
+
+#### Scenario: A missed bill
+- **WHEN** on 28 November Spotify, due on the 21st, was missed
+- **THEN** Needs a look lists "Spotify missed"
+
+#### Scenario: Nothing to show
+- **WHEN** nothing needs a look
+- **THEN** the section isn't shown
+
+### Requirement: One list of budgets
+The page SHALL list every pot in one list in category order, with
+subcategories under their parent whatever their rule. A subcategory whose
+parent isn't listed SHALL read "Parent / Sub". Tab groups and tabs SHALL NOT
+be listed.
+
+#### Scenario: Mixed kinds under one parent
+- **WHEN** "Car" has no pot and its subcategories "Fuel" (Top up to),
+  "Repairs" (Yearly) and "Insurance" (By date) have pots
+- **THEN** all three are listed under "Car"
+
+#### Scenario: A Bills subcategory
+- **WHEN** "Home" has no pot, and its subcategories are "Energy" (Top up to)
+  and "Internet" (Bills)
+- **THEN** both are listed under "Home"
+
+#### Scenario: Yearly categories outside the budgeted period
+- **WHEN** the start month is January 2027 and the user views December 2026
+- **THEN** no pots are listed, and a note says envelopes start in January
+  2027 and offers to go there
+
+#### Scenario: Rows don't move with spending
+- **WHEN** "Groceries" goes below zero
+- **THEN** it stays in its place in the list
+
+#### Scenario: Changing kind doesn't move a row
+- **WHEN** the user switches "Clothing" from Top up to to Yearly
+- **THEN** it stays in its place in the list
+
+### Requirement: Month overrides are marked
+A pot whose rule has its own amount for the viewed month SHALL say so in its
+caption.
+
+#### Scenario: A December override
+- **WHEN** "Groceries" tops up to 1,000.00 for December only, and the user
+  views December
+- **THEN** its caption says "Top up to €1,000 · this month only"
+
+### Requirement: Rows without their own budget
+A subcategory without a pot under a parent with one SHALL show what it spent
+in the month and the pot it spends from, without Filled or Available. A
+parent without a pot SHALL show the totals of the pots under it, and what
+was spent directly in it, from To assign.
+
+#### Scenario: A covered subcategory
+- **WHEN** "Food" has a pot and "Takeout" has none and spent 50.00
+- **THEN** "Takeout" shows "€50 spent" and "From Food"
+
+#### Scenario: A parent that is only a group
+- **WHEN** "Home" has no pot and its subcategories "Energy" and "Water"
+  were filled 300.00 and 40.00
+- **THEN** "Home" shows "€340" filled as the sum of its pots
+
+### Requirement: Categories without a budget collapse
+Top-level categories with no pot, and no subcategory with one, SHALL be
+collapsed into one "No pot" row with their count and total spending, saying
+it came from To assign. The row SHALL expand to list them.
+
+#### Scenario: Two without a budget
+- **WHEN** "Gifts" spent 35.00 and "Pets" spent nothing, and neither has a
+  pot
+- **THEN** the list shows "No pot (2)" with "€35 from To assign", and
+  expanding it lists both
+
+### Requirement: Budget sheet
+Clicking a pot, No pot or subcategory row's name SHALL open a sheet with
+that category's figures for the month, its rule editor and the viewed
+month's transactions. A Bills pot's sheet SHALL show its bill list instead
+of the editor, and collapse the transactions to "N transactions in
+<Month>", which opens them. It SHALL open from the side, or from the bottom
+on a phone. Saving SHALL close it and briefly highlight the row.
+
+#### Scenario: Set a limit from the sheet
+- **WHEN** the user clicks "Groceries", changes its Top up to amount and
+  saves
+- **THEN** the sheet closes, a toast confirms it, and the row shows the new
+  rule and is highlighted
+
+#### Scenario: A parent's transactions
+- **WHEN** the user opens "Food", whose pot its subcategories spend from
+- **THEN** the sheet lists the month's transactions in "Food" and its
+  subcategories
+
+#### Scenario: Fix a category from the sheet
+- **WHEN** the user changes a transaction's category in the sheet
+- **THEN** the sheet's rows and the page's figures refresh
+
+#### Scenario: A yearly budget shows the viewed month
+- **WHEN** the user opens "Clothing" (Yearly) in July
+- **THEN** the sheet shows its July figures, what was filled of its yearly
+  amount so far this year, and July's transactions, saying which month
+
+#### Scenario: Rename from the sheet
+- **WHEN** the user wants to rename the category
+- **THEN** the sheet links to the category settings
+
+#### Scenario: A Bills sheet stays short
+- **WHEN** the user opens "Streaming" in November, which has 4 transactions
+- **THEN** the sheet shows its bills and "4 transactions in November",
+  which lists them when chosen
+
+### Requirement: Removing from the budget sheet
+The editor SHALL offer Remove pot for a category with a pot, and a Bills
+sheet SHALL also offer it next to Edit bills. When the viewed month has its
+own amount, the editor SHALL offer Use default, or Remove <Month>'s amount
+without a default. Either action SHALL close the sheet with a toast saying
+what changed; Use default's toast SHALL offer Undo. A row that lands under
+"No pot" SHALL be shown, with the group open.
+
+#### Scenario: Remove a budget from the sheet
+- **WHEN** the user opens "Groceries", chooses Remove pot and confirms
+- **THEN** the sheet closes, a toast says "Groceries" has no pot now, and
+  the "No pot" group is open with "Groceries" highlighted in it
+
+#### Scenario: Remove a Bills budget from the sheet
+- **WHEN** the user opens "Streaming" and chooses Remove pot next to Edit
+  bills, then confirms
+- **THEN** the sheet closes and "Streaming" is listed under "No pot"
+
+#### Scenario: Use the default for a month
+- **WHEN** the user opens "Groceries" in December, which tops up to 1,000.00
+  for December only and to 800.00 otherwise
+- **THEN** the editor offers "Use default (€800)", and choosing it closes
+  the sheet, and the toast says "Groceries tops up to €800 in December." with
+  Undo
+
+#### Scenario: Undo Use default
+- **WHEN** the user chooses Undo on that toast
+- **THEN** December's amount for "Groceries" is 1,000.00 again
+
+#### Scenario: No default to use
+- **WHEN** "Gifts" has 50.00 for December only and no default
+- **THEN** the editor offers "Remove December's amount" instead
+
+### Requirement: Budgets on a phone
+On a phone, the headline and Needs a look SHALL be one block above the list.
+Each row SHALL show its name and Available on the first line, and its rule,
+Filled and Spent beneath. Tapping Filled SHALL edit the fill, tapping the
+pot's menu SHALL open it, and tapping elsewhere on the row SHALL open the
+sheet.
+
+#### Scenario: A phone-width screen
+- **WHEN** the user opens Budgets at 390px wide
+- **THEN** no row scrolls sideways, and tapping a row's name opens the sheet
+  from the bottom
+
+#### Scenario: Filling on a phone
+- **WHEN** the user taps "Medical"'s Filled on a phone
+- **THEN** a number field opens for the fill, with the keyboard for numbers
+
+## ADDED Requirements
+
+### Requirement: Envelope verdict
+The headline SHALL state a verdict. For the current month or a later one it
+SHALL say "All filled", or how many pots are still below their proposal,
+and how many pots are below zero. For a past month it SHALL say how much
+was short at its end, or that nothing was.
+
+#### Scenario: Pots to fill
+- **WHEN** January has three pots below their proposal and none below zero
+- **THEN** the headline says "3 pots to fill"
+
+#### Scenario: Everything filled
+- **WHEN** every pot is at or above its proposal and none is below zero
+- **THEN** the headline says "All filled"
+
+#### Scenario: A pot below zero
+- **WHEN** every pot is filled but "Medical" is at -120.00
+- **THEN** the headline says "1 pot below zero"
+
+#### Scenario: A finished month
+- **WHEN** the user views a past month that ended with a 150.00 shortfall
+- **THEN** the headline says "Ended €150 short"
+
+### Requirement: Pot rows
+A pot's row SHALL show its name with its rule in words beneath, and the
+viewed month's Filled, Spent and Available in three columns. Available SHALL
+be in the critical colour below zero. A By date pot's caption SHALL also
+give its next due date, and a pro-rated Yearly pot's caption its full amount
+and start month.
+
+#### Scenario: A pot with money left
+- **WHEN** "Groceries" tops up to 800.00 and in February was filled 612.00,
+  spent 700.00 and has 100.00 available
+- **THEN** its row shows "Top up to €800", "€612", "€700" and "€100"
+
+#### Scenario: A pot below zero
+- **WHEN** "Medical" adds 150.00 a month and has -120.00 available
+- **THEN** its Available shows "-€120" in the critical colour
+
+#### Scenario: A yearly pot
+- **WHEN** "Clothing" is 1,200.00 a year
+- **THEN** its caption reads "€1,200 a year"
+
+#### Scenario: A pro-rated pot
+- **WHEN** "Clothing" has 300.00 to fill in 2026, from a full 1,200.00
+- **THEN** its caption also shows "of €1,200 · from Oct"
+
+#### Scenario: A By date pot
+- **WHEN** "Property tax" is 400.00 due on 1 November
+- **THEN** its caption reads "€400 by 1 Nov"
+
+#### Scenario: Save up to
+- **WHEN** "Electricity" saves 300.00 a month up to 1,600.00
+- **THEN** its caption reads "€300 a month up to €1,600"
+
+### Requirement: Editing Filled in place
+A pot's Filled SHALL be a field in the row. Enter or leaving the field SHALL
+save it, Escape SHALL cancel, and Tab SHALL go to the next pot's Filled. A
+saved fill SHALL update To assign and the row's Available at once. Next to
+the field, the pot's menu SHALL offer Autofill and Move.
+
+#### Scenario: Typing through the list
+- **WHEN** the user types 800 in "Groceries"'s Filled and presses Tab
+- **THEN** the fill is saved, To assign drops by the difference, and the
+  next pot's Filled has the focus
+
+#### Scenario: Escape
+- **WHEN** the user types 900 and presses Escape
+- **THEN** the fill keeps its old value
+
+## REMOVED Requirements
+
+### Requirement: Headline verdict
+**Reason**: The verdict now counts pots to fill and pots below zero instead
+of items over a limit.
+**Migration**: See "Envelope verdict".
+
+### Requirement: Budget rows
+**Reason**: Rows show Filled, Spent and Available instead of spent against a
+limit with a progress bar.
+**Migration**: See "Pot rows".
+
+### Requirement: As-of date for yearly figures
+**Reason**: Every pot's figures are for the viewed month, so yearly pots no
+longer need a separate as-of date.
+**Migration**: None.
+
+### Requirement: Pace on rows
+**Reason**: Pots have no pace. What matters is what they hold.
+**Migration**: Negative pots are in the critical colour and listed in Needs
+a look.
+
+### Requirement: A zero amount is explained
+**Reason**: A rule amount of 0 no longer means "nothing may be spent". It
+only means nothing is proposed.
+**Migration**: None. Remove pot stays available in the editor.
