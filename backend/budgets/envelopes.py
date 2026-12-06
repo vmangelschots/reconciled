@@ -17,9 +17,12 @@ from django.db.models import Sum
 from accounts.models import Account, TYPE_TIERS
 from transactions.models import Transaction
 
-from .models import Category, CategoryLimit, PotFill, YearlyBudget
+from .attention import attention_bills
+from .bills import bill_rows, due_date
+from .loan_bills import loan_lines as month_loan_lines
+from .models import BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
 from .rules import Rule, proposal
-from .summary import budgeted_categories, default_in_effect, monthly_limits
+from .summary import budgeted_categories, default_in_effect, monthly_limits, subcategories_by_parent
 from .utils import month_range
 from .yearly import prorated_cents, values_for_year
 
@@ -252,3 +255,189 @@ def pot_months(month, start, loan_lines=None):
         )
     return result
 
+
+
+# --- The shortfall ------------------------------------------------------------
+
+# A By date pot this many days or fewer before its due date is listed when
+# it doesn't hold its amount yet - see openspec/specs/overview.
+DUE_WITHIN_DAYS = 30
+
+
+def shortfall(to_assign_cents, balances):
+    """How much To assign and every pot are below zero together."""
+    return max(0, -to_assign_cents) + sum(max(0, -cents) for cents in balances)
+
+
+def shortfall_at(start, month, mapping):
+    """The shortfall at the end of `month`, from fills through that month."""
+    return shortfall(to_assign_at(start, month, mapping), balances_at(mapping, start, month).values())
+
+
+def lasting_shortfall(start, today, today_cents, mapping):
+    """Needs attention's shortfall item, or None: a shortfall at the end of
+    each of the last two finished months, with today's amount, or the last
+    month-end's when there is none today - see "A lasting shortfall needs
+    attention"."""
+    last = previous_month(today.replace(day=1))
+    before = previous_month(last)
+    if before < start:
+        return None
+    at_last = shortfall_at(start, last, mapping)
+    if at_last <= 0 or shortfall_at(start, before, mapping) <= 0:
+        return None
+    return {"amount_cents": today_cents or at_last, "months": 2}
+
+
+def next_due(rule, today):
+    """A By date pot's next due date on or after today."""
+    this_year = due_date(date(today.year, rule.due_month or 12, 1), rule.due_day or 1)
+    return this_year if this_year >= today else due_date(date(today.year + 1, rule.due_month or 12, 1), rule.due_day or 1)
+
+
+# --- One month, as the Budgets page shows it -------------------------------
+
+
+def _verdict(pots, month, today, ended_short_cents):
+    if month < today.replace(day=1):
+        return {"kind": "ended", "short_cents": ended_short_cents}
+    return {
+        "kind": "open",
+        "to_fill": sum(1 for p in pots if p.below_proposal),
+        "below_zero": sum(1 for p in pots if p.available_cents < 0),
+    }
+
+
+def envelope_month(month, today, settings=None):
+    """Everything the Budgets page, the overview and the MCP tool show for a
+    month - see the design's decision 6. Callers bring loan matches up to
+    date first (sync_loans). Without a start month, or before it, the
+    result says so and has no pots."""
+    settings = settings or BudgetSettings.load()
+    start = settings.start_month
+    base = {"month": month, "start_month": start}
+    if start is None or month < start:
+        return {**base, "started": False}
+
+    categories = list(budgeted_categories().select_related("parent").prefetch_related("bills"))
+    by_id = {c.id: c for c in categories}
+    mapping = pot_of(categories)
+    loans = month_loan_lines(month, today)
+    pots = pot_months(month, start, loans)
+    current_or_later = month >= today.replace(day=1)
+    if not current_or_later:
+        for pot in pots.values():
+            pot.proposal_cents = None
+    bills = bill_rows(
+        [c for c in categories if c.budget_kind == Kind.BILLS], subcategories_by_parent(categories), month, today, loans
+    )
+    outflow = outflow_by_category(month, month_range(month))
+
+    rows = []
+    for pot in sorted(pots.values(), key=lambda p: p.category.name.lower()):
+        category = pot.category
+        row = {
+            "category_id": category.id,
+            "category_name": category.name,
+            "parent_id": category.parent_id,
+            "kind": category.budget_kind,
+            "rule": {
+                "amount_cents": pot.rule.amount_cents,
+                "cap_cents": pot.rule.cap_cents,
+                "due_month": pot.rule.due_month,
+                "due_day": pot.rule.due_day,
+                "payments_cents": pot.rule.payments_cents,
+            },
+            "filled_cents": pot.filled_cents,
+            "spent_cents": pot.spent_cents,
+            "carry_cents": pot.carry_cents,
+            "available_cents": pot.available_cents,
+            "proposal_cents": pot.proposal_cents,
+            "below_proposal": pot.below_proposal,
+            "loan": category.id in loans,
+            "spenders": [
+                {"category_id": cid, "category_name": by_id[cid].name, "spent_cents": outflow.get(cid, 0)}
+                for cid in sorted(pot.spenders, key=lambda cid: by_id[cid].name.lower())
+            ],
+        }
+        if category.budget_kind == Kind.BILLS:
+            figures = bills.get(category.id) or {}
+            row.update(
+                bills=figures.get("bills", []),
+                extras=figures.get("extras", []),
+                review=figures.get("review", False),
+                paid_count=figures.get("paid_count", 0),
+                unpaid_cents=figures.get("unpaid_cents", 0),
+            )
+        rows.append(row)
+
+    no_pot = [
+        {
+            "category_id": c.id,
+            "category_name": c.name,
+            "parent_id": c.parent_id,
+            "spent_cents": outflow.get(c.id, 0),
+        }
+        for c in sorted(categories, key=lambda c: c.name.lower())
+        if mapping[c.id] is None
+    ]
+
+    to_assign_cents = to_assign(start, mapping)
+    waiting_cents = waiting(start)
+    short_today = shortfall(to_assign_cents, balances_at(mapping, start, today.replace(day=1)).values())
+    ended_short = 0 if current_or_later else shortfall_at(start, month, mapping)
+    pot_list = list(pots.values())
+
+    below_zero = sorted(
+        (
+            {"category_id": p.category.id, "category_name": p.category.name, "below_cents": -p.available_cents}
+            for p in pot_list
+            if p.available_cents < 0
+        ),
+        key=lambda i: (-i["below_cents"], i["category_name"].lower()),
+    )
+    by_date = []
+    if month == today.replace(day=1):
+        for p in pot_list:
+            if p.category.budget_kind != Kind.TARGET or p.rule.amount_cents is None or p.available_cents < 0:
+                continue
+            due = next_due(p.rule, today)
+            days = (due - today).days
+            if days <= DUE_WITHIN_DAYS and p.available_cents < p.rule.amount_cents:
+                by_date.append(
+                    {
+                        "category_id": p.category.id,
+                        "category_name": p.category.name,
+                        "short_cents": p.rule.amount_cents - p.available_cents,
+                        "due_date": due,
+                        "days": days,
+                    }
+                )
+        by_date.sort(key=lambda i: (i["due_date"], i["category_name"].lower()))
+
+    # Missed bills read their parent's name from the rows, which may be a
+    # category without a pot.
+    bill_attention_rows = rows + [{**c, "kind": Kind.NONE} for c in no_pot]
+
+    return {
+        **base,
+        "started": True,
+        "current": month == today.replace(day=1),
+        "pots": rows,
+        "no_pot": no_pot,
+        "headline": {
+            "to_assign_cents": to_assign_cents,
+            "shortfall_cents": short_today,
+            "waiting_cents": waiting_cents,
+            "filled_cents": sum(p.filled_cents for p in pot_list),
+            "spent_cents": sum(p.spent_cents for p in pot_list),
+            "fill_all_cents": sum(p.proposal_cents - p.filled_cents for p in pot_list if p.below_proposal),
+            "verdict": _verdict(pot_list, month, today, ended_short),
+        },
+        "attention": {
+            "shortfall": lasting_shortfall(start, today, short_today, mapping),
+            "below_zero": below_zero,
+            "by_date": by_date,
+            "bills": attention_bills(bill_attention_rows),
+        },
+    }

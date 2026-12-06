@@ -12,8 +12,8 @@ from transactions.transfers import link_transfer
 
 from budgets.fixtures import make_limit
 
-from .envelopes import budget_money, pot_months, to_assign, to_assign_at, waiting
-from .models import Category, PotFill, YearlyBudget
+from .envelopes import budget_money, envelope_month, pot_months, to_assign, to_assign_at, waiting
+from .models import Bill, BudgetSettings, Category, PotFill, YearlyBudget
 
 JAN = date(2027, 1, 1)
 
@@ -173,3 +173,130 @@ class ToAssignTests(EnvelopeTestCase):
         self.txn(420000, date(2027, 1, 25))
         pots = sum(p.available_cents for p in pot_months(JAN, JAN).values())
         self.assertEqual(budget_money(), pots + to_assign(JAN) + waiting(JAN))
+
+
+class EnvelopeMonthTestCase(EnvelopeTestCase):
+    """Envelopes start in January 2027 with 1,000.00 in Crelan."""
+
+    def setUp(self):
+        super().setUp()
+        settings = BudgetSettings.load()
+        settings.start_month = JAN
+        settings.save()
+        self.txn(100000, date(2026, 12, 1))
+        self.medical = Category.objects.create(name="Medical")
+        make_limit(category=self.medical, limit_cents=15000)
+        Category.objects.filter(pk=self.medical.pk).update(budget_kind=Category.BudgetKind.ADD_MONTHLY)
+
+    def month(self, month, today):
+        return envelope_month(month, today)
+
+
+class ShortfallTests(EnvelopeMonthTestCase):
+    def test_two_parts(self):
+        self.fill(self.groceries, JAN, 120000)
+        self.fill(self.medical, JAN, 0)
+        self.txn(-12000, date(2027, 1, 5), self.medical)
+        # Money 880, pots 1,200 and -120: To assign is -200 and Medical -120.
+        self.assertEqual(self.month(JAN, date(2027, 1, 20))["headline"]["shortfall_cents"], 32000)
+
+    def test_nothing_short(self):
+        self.fill(self.groceries, JAN, 50000)
+        self.assertEqual(self.month(JAN, date(2027, 1, 20))["headline"]["shortfall_cents"], 0)
+
+    def test_short_at_two_month_ends(self):
+        self.fill(self.groceries, m(2), 118000)
+        self.fill(self.groceries, m(3), 7000)
+        self.fill(self.groceries, m(4), 6000)
+        attention = self.month(m(4), date(2027, 4, 10))["attention"]
+        self.assertEqual(attention["shortfall"], {"amount_cents": 31000, "months": 2})
+
+    def test_bridged_in_time(self):
+        self.fill(self.groceries, m(3), 120000)
+        self.assertIsNone(self.month(m(4), date(2027, 4, 10))["attention"]["shortfall"])
+
+    def test_not_before_the_start(self):
+        self.fill(self.groceries, JAN, 200000)
+        self.assertIsNone(self.month(m(2), date(2027, 2, 10))["attention"]["shortfall"])
+
+
+class AttentionTests(EnvelopeMonthTestCase):
+    def test_two_pots_below_zero(self):
+        self.txn(-5000, date(2027, 1, 5), self.groceries)
+        self.txn(-12000, date(2027, 1, 6), self.medical)
+        below = self.month(JAN, date(2027, 1, 20))["attention"]["below_zero"]
+        self.assertEqual([(i["category_name"], i["below_cents"]) for i in below], [("Medical", 12000), ("Groceries", 5000)])
+
+    def test_a_past_month(self):
+        self.fill(self.groceries, m(9), 2000)
+        self.txn(-3000, date(2027, 9, 6), self.medical)
+        below = self.month(m(9), date(2027, 10, 20))["attention"]["below_zero"]
+        self.assertEqual([(i["category_name"], i["below_cents"]) for i in below], [("Medical", 3000)])
+
+    def by_date(self, name, amount, due_month, due_day, held):
+        pot = Category.objects.create(name=name, budget_kind=Category.BudgetKind.TARGET)
+        YearlyBudget.objects.create(
+            category=pot, from_year=2027, amount_cents=amount, due_month=due_month, due_day=due_day
+        )
+        self.fill(pot, m(10), held)
+        return pot
+
+    def test_property_tax(self):
+        self.by_date("Property tax", 40000, 11, 1, 32000)
+        items = self.month(m(10), date(2027, 10, 24))["attention"]["by_date"]
+        self.assertEqual([(i["category_name"], i["short_cents"], i["days"]) for i in items], [("Property tax", 8000, 8)])
+
+    def test_far_off(self):
+        self.by_date("Car tax", 25000, 3, 15, 10000)
+        self.assertEqual(self.month(m(10), date(2027, 10, 24))["attention"]["by_date"], [])
+
+
+class VerdictTests(EnvelopeMonthTestCase):
+    def test_pots_to_fill(self):
+        clothing = Category.objects.create(name="Clothing", budget_kind=Category.BudgetKind.YEARLY)
+        YearlyBudget.objects.create(category=clothing, from_year=2027, amount_cents=120000)
+        verdict = self.month(JAN, date(2027, 1, 5))["headline"]["verdict"]
+        self.assertEqual(verdict, {"kind": "open", "to_fill": 3, "below_zero": 0})
+
+    def test_everything_filled(self):
+        self.fill(self.groceries, JAN, 80000)
+        self.fill(self.medical, JAN, 15000)
+        headline = self.month(JAN, date(2027, 1, 5))["headline"]
+        self.assertEqual(headline["verdict"], {"kind": "open", "to_fill": 0, "below_zero": 0})
+        self.assertEqual(headline["fill_all_cents"], 0)
+
+    def test_a_pot_below_zero(self):
+        self.fill(self.groceries, JAN, 80000)
+        self.fill(self.medical, JAN, 15000)
+        self.txn(-27000, date(2027, 1, 4), self.medical)
+        self.assertEqual(self.month(JAN, date(2027, 1, 5))["headline"]["verdict"]["below_zero"], 1)
+
+    def test_a_finished_month(self):
+        self.fill(self.groceries, JAN, 115000)
+        month = self.month(JAN, date(2027, 2, 5))
+        self.assertEqual(month["headline"]["verdict"], {"kind": "ended", "short_cents": 15000})
+        self.assertFalse(any(p["below_proposal"] for p in month["pots"]))
+
+    def test_fill_all_amount(self):
+        self.fill(self.medical, JAN, 20000)
+        self.assertEqual(self.month(JAN, date(2027, 1, 5))["headline"]["fill_all_cents"], 80000)
+
+    def test_before_the_start(self):
+        self.assertEqual(self.month(m(12, 2026), date(2027, 1, 5)), {"month": m(12, 2026), "start_month": JAN, "started": False})
+
+
+class MonthRowsTests(EnvelopeMonthTestCase):
+    def test_a_bills_pot_carries_its_bills(self):
+        streaming = Category.objects.create(name="Streaming", budget_kind=Category.BudgetKind.BILLS)
+        Bill.objects.create(category=streaming, name="Netflix", day=5, amount_cents=1799, from_month=JAN)
+        row = next(p for p in self.month(JAN, date(2027, 1, 20))["pots"] if p["category_name"] == "Streaming")
+        self.assertEqual((row["proposal_cents"], row["bills"][0]["name"]), (1799, "Netflix"))
+
+    def test_no_pot_rows_and_spenders(self):
+        family = Category.objects.create(name="Family")
+        Category.objects.create(name="Gifts", parent=family)
+        Category.objects.create(name="Cleaning", parent=self.groceries)
+        month = self.month(JAN, date(2027, 1, 20))
+        self.assertEqual([c["category_name"] for c in month["no_pot"]], ["Family", "Gifts"])
+        groceries = next(p for p in month["pots"] if p["category_name"] == "Groceries")
+        self.assertEqual([s["category_name"] for s in groceries["spenders"]], ["Cleaning"])
