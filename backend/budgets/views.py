@@ -12,12 +12,24 @@ from . import utils
 from .bill_changes import apply_bills
 from .defaults import set_default
 from .loan_categories import active_loans, loan_categories
-from .models import Bill, BudgetSettings, Category, CategoryLimit, YearlyBudget
+from .models import AMOUNT_KINDS, YEARLY_KINDS, Bill, BudgetSettings, Category, CategoryLimit, YearlyBudget
 from .serializers import CategorySerializer
 from .month import month_budget
 from .utils import parse_due, parse_month
 
-YEARLY_KINDS = {Category.BudgetKind.YEARLY, Category.BudgetKind.TARGET}
+POT_KINDS = set(Category.BudgetKind.values) - {Category.BudgetKind.NONE}
+
+
+def pot_conflict(category):
+    """Why `category` can't get a pot, or None: a top-level category and its
+    subcategories don't both have one - see openspec/specs/envelopes, "A pot
+    on a parent or on its subcategories"."""
+    if category.parent is not None and category.parent.budget_kind != Category.BudgetKind.NONE:
+        return f"{category.parent.name} holds the pot, and its subcategories spend from it."
+    subs = [s.name for s in category.subcategories.exclude(budget_kind=Category.BudgetKind.NONE).order_by("name")]
+    if subs:
+        return f"Its subcategories {', '.join(subs)} hold pots. A category and its subcategories can't both have one."
+    return None
 
 # A loan's payment category takes its budget from the loans - see
 # openspec/specs/bill-budgets.
@@ -84,10 +96,16 @@ class CategoryViewSet(viewsets.ModelViewSet):
             return Response({"detail": "Tabs aren't budgeted, so they take no limit."}, status=400)
         if category.id in loan_categories():
             return Response({"detail": LOAN_SET}, status=400)
-        if category.budget_kind == Category.BudgetKind.BILLS:
-            return Response({"detail": "This category has bills, so it takes no monthly limit."}, status=400)
-        if category.budget_kind != Category.BudgetKind.MONTHLY:
-            return Response({"detail": "This category has a yearly budget, so it takes no monthly limit."}, status=400)
+        if category.budget_kind == Category.BudgetKind.NONE:
+            # An amount on a category without a pot gives it Top up to - see
+            # openspec/specs/budgets, "Set monthly limit per category".
+            conflict = pot_conflict(category)
+            if conflict:
+                return Response({"detail": conflict}, status=400)
+        elif category.budget_kind not in AMOUNT_KINDS:
+            return Response(
+                {"detail": "Only a Top up to, Add each month or Save up to pot takes a monthly amount."}, status=400
+            )
         limit_cents = request.data.get("limit_cents")
         if limit_cents is None:
             return Response({"limit_cents": "This field is required."}, status=400)
@@ -100,6 +118,9 @@ class CategoryViewSet(viewsets.ModelViewSet):
         except ValueError as exc:
             return Response({"in_effect": str(exc)}, status=400)
 
+        if category.budget_kind == Category.BudgetKind.NONE:
+            category.budget_kind = Category.BudgetKind.TOP_UP
+            category.save(update_fields=["budget_kind", "updated_at"])
         if month is None:
             limit = set_default(category, limit_cents, in_effect)
         else:
@@ -136,23 +157,36 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["put"], url_path="budget")
     def set_budget(self, request, pk=None):
-        """Set a category's kind and amount in one go: {kind, amount_cents,
-        due: "MM-DD"}. Switching to or from monthly removes the other
-        side's amounts; switching between the yearly kinds keeps the
-        amount and history. A yearly amount applies from the current year
-        on - see openspec/specs/yearly-budgets. Bills takes no amount: its
-        bills are set with PUT .../bills/."""
+        """Give a category a pot or switch its fill rule: {kind, amount_cents,
+        cap_cents (Save up to's maximum), due: "MM-DD"}. A rule switch keeps
+        the pot's fills; between Top up to, Add each month and Save up to the
+        amounts stay, between the yearly kinds the amount and history stay,
+        otherwise the old rule's amounts go. A yearly amount applies from the
+        current year on. Bills takes no amount: its bills are set with PUT
+        .../bills/. See openspec/specs/budgets and fill-rules."""
         category = self.get_object()
         if category.is_tab_group or category.is_tab:
             return Response({"detail": "Tabs aren't budgeted, so they take no budget."}, status=400)
         if category.id in loan_categories():
             return Response({"detail": LOAN_SET}, status=400)
         kind = request.data.get("kind")
-        if kind not in Category.BudgetKind.values:
-            return Response({"kind": "Must be monthly, yearly, target or bills."}, status=400)
+        if kind not in POT_KINDS:
+            return Response({"kind": "Must be one of: " + ", ".join(sorted(POT_KINDS)) + "."}, status=400)
+        if category.budget_kind == Category.BudgetKind.NONE:
+            conflict = pot_conflict(category)
+            if conflict:
+                return Response({"detail": conflict}, status=400)
         amount_cents = request.data.get("amount_cents")
         if amount_cents is not None and (not isinstance(amount_cents, int) or amount_cents < 0):
             return Response({"amount_cents": "Must be a whole number of cents, 0 or more."}, status=400)
+        cap_cents = request.data.get("cap_cents")
+        if kind == Category.BudgetKind.SAVE_UP:
+            if amount_cents is None:
+                return Response({"amount_cents": "Save up to needs an amount a month."}, status=400)
+            if not isinstance(cap_cents, int) or isinstance(cap_cents, bool):
+                return Response({"cap_cents": "Save up to needs a maximum."}, status=400)
+            if cap_cents < amount_cents:
+                return Response({"cap_cents": "The maximum can't be below the amount a month."}, status=400)
         due = (None, None)
         if kind in YEARLY_KINDS and amount_cents is None:
             return Response({"amount_cents": "A yearly budget needs an amount."}, status=400)
@@ -169,15 +203,22 @@ class CategoryViewSet(viewsets.ModelViewSet):
             # go when switching to Bills - see openspec/specs/bill-budgets.
             if kind != Category.BudgetKind.BILLS:
                 category.bills.all().delete()
-            if kind == Category.BudgetKind.BILLS:
+            if kind in (Category.BudgetKind.BILLS, Category.BudgetKind.MANUAL):
                 category.limits.all().delete()
                 category.yearly_budgets.all().delete()
-            elif kind == Category.BudgetKind.MONTHLY:
+            elif kind in AMOUNT_KINDS:
+                # Between Top up to, Add each month and Save up to the
+                # amounts stay - see openspec/specs/budgets.
                 category.yearly_budgets.all().delete()
+                if kind != Category.BudgetKind.SAVE_UP:
+                    category.limits.filter(month__isnull=True).update(cap_cents=None)
                 if amount_cents is not None:
-                    set_default(category, amount_cents, utils.today().replace(day=1))
+                    set_default(
+                        category, amount_cents, utils.today().replace(day=1),
+                        cap_cents if kind == Category.BudgetKind.SAVE_UP else None,
+                    )
             else:
-                if category.budget_kind == Category.BudgetKind.MONTHLY:
+                if category.budget_kind not in YEARLY_KINDS:
                     category.limits.all().delete()
                 YearlyBudget.objects.update_or_create(
                     category=category,
@@ -191,10 +232,9 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
     @set_budget.mapping.delete
     def remove_budget(self, request, pk=None):
-        """Remove a category's budget, whatever its kind: its monthly limits,
-        yearly amounts and history, and bills go, and it is monthly without
-        a limit again - see openspec/specs/budgets, "Remove a category's
-        budget"."""
+        """Remove a category's pot, whatever its rule: its amounts, yearly
+        amounts and history, and bills go, and it has no pot - see
+        openspec/specs/budgets, "Remove a category's budget"."""
         category = self.get_object()
         if category.is_tab_group or category.is_tab:
             return Response({"detail": "Tabs aren't budgeted, so they have no budget to remove."}, status=400)
@@ -204,7 +244,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
             category.limits.all().delete()
             category.yearly_budgets.all().delete()
             category.bills.all().delete()
-            category.budget_kind = Category.BudgetKind.MONTHLY
+            category.budget_kind = Category.BudgetKind.NONE
             category.save(update_fields=["budget_kind", "updated_at"])
         return self._category_response(category)
 

@@ -8,7 +8,7 @@ from transactions.models import Transaction
 from . import utils
 from .bills import bill_rows
 from .loan_bills import loan_lines as month_loan_lines
-from .models import Bill, Category, CategoryLimit
+from .models import AMOUNT_KINDS, Bill, Category, CategoryLimit
 from .utils import month_range
 
 
@@ -54,7 +54,7 @@ def monthly_limits(period_start, loan_lines=None):
     A loan category's bills come from its loans (`loan_lines`, worked out
     here when not given)."""
     overrides, by_category = {}, {}
-    limits = CategoryLimit.objects.filter(category__in=budgeted_categories(), category__budget_kind=Category.BudgetKind.MONTHLY).filter(
+    limits = CategoryLimit.objects.filter(category__in=budgeted_categories(), category__budget_kind__in=AMOUNT_KINDS).filter(
         Q(month__isnull=True) | Q(month=period_start)
     )
     for limit in limits:
@@ -97,7 +97,7 @@ def subcategories_by_parent(categories):
     return children
 
 
-MONTHLY_KINDS = [Category.BudgetKind.MONTHLY, Category.BudgetKind.BILLS]
+MONTHLY_KINDS = [*AMOUNT_KINDS, Category.BudgetKind.BILLS, Category.BudgetKind.MANUAL, Category.BudgetKind.NONE]
 
 
 def budget_rows(period_start, today=None):

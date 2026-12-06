@@ -2,9 +2,9 @@
 
 ## 1. Data model and migration
 
-- [ ] 1.1 Add `PotFill` (category, month, amount_cents; unique per category and month; household-scoped), `CategoryLimit.cap_cents`, `PlanBudget.cap_cents`, `BudgetSettings.removed_caps` and the new `budget_kind` values with `none` as default (design 1, 3, 4); verify `python manage.py makemigrations --check` is clean and a model test shows one household can't see another's fills
-- [ ] 1.2 Write the data migration (design, Migration Plan 2): monthly with limits to `top_up`, without to `none`, caps under a budgeted parent removed and recorded in `removed_caps`, draft plan budgets likewise, `start_month` cleared, plus the reverse migration; verify with a migration test covering a top_up, a none, a removed cap and a draft, and a round trip forwards and back
-- [ ] 1.3 Enforce the rules in the category serializer and views: pot on parent or subcategories not both, Save up to maximum not below the amount, monthly amounts only on Top up to / Add each month / Save up to, nothing by hand on loan categories, kind switches keeping fills and dropping amounts as specified; verify with API tests for "A parent with a pot", "Subcategories with pots", "No monthly limit on a yearly category", "Top up to Add each month", "Monthly to yearly", "Monthly to Bills", "No limit on Mortgage" and a rejected maximum
+- [x] 1.1 Add `PotFill` (category, month, amount_cents; unique per category and month; household-scoped), `CategoryLimit.cap_cents`, `PlanBudget.cap_cents`, `BudgetSettings.removed_caps` and the new `budget_kind` values with `none` as default (design 1, 3, 4); verify `python manage.py makemigrations --check` is clean and a model test shows one household can't see another's fills
+- [x] 1.2 Write the data migration (design, Migration Plan 2): monthly with limits to `top_up`, without to `none`, caps under a budgeted parent removed and recorded in `removed_caps`, draft plan budgets likewise, `start_month` cleared, plus the reverse migration; verify with a migration test covering a top_up, a none, a removed cap and a draft, and a round trip forwards and back
+- [x] 1.3 Enforce the rules in the category serializer and views: pot on parent or subcategories not both, Save up to maximum not below the amount, monthly amounts only on Top up to / Add each month / Save up to, nothing by hand on loan categories, kind switches keeping fills and dropping amounts as specified; verify with API tests for "A parent with a pot", "Subcategories with pots", "No monthly limit on a yearly category", "Top up to Add each month", "Monthly to yearly", "Monthly to Bills", "No limit on Mortgage" and a rejected maximum
 
 ## 2. Envelope calculation
 
@@ -47,7 +47,7 @@
 ## 7. MCP, backup and demo
 
 - [ ] 7.1 Change the MCP month budget tool to return pots, To assign, the shortfall, waiting and proposals, and the before-the-start answer, updating the tool description; verify with `mcpserver` tests for "Current month", "A parent covers its subcategories", "Yearly budgets" and "Before the start"
-- [ ] 7.2 Add fills, rule kinds, maximums, `removed_caps` and the start month to the backup format, restoring older backups as Top up to without fills or start month; verify with backup tests for "Fills survive" and "A backup from before envelopes"
+- [x] 7.2 Add fills, rule kinds, maximums, `removed_caps` and the start month to the backup format, restoring older backups as Top up to without fills or start month; verify with backup tests for "Fills survive" and "A backup from before envelopes"
 - [ ] 7.3 Update the demo seed to start envelopes three months back with every rule kind filled and one pot below zero; verify with the seed tests for "Seeding an empty installation" and "Seeding twice changes nothing"
 
 ## 8. Integration

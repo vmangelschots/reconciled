@@ -1,6 +1,7 @@
 """A year's budget per category, for Current and drafts - see
 openspec/specs/year-plans."""
 
+from budgets.fixtures import make_limit
 from datetime import date
 
 from households.testing import TestCase
@@ -18,8 +19,8 @@ class CurrentYearBudgetTests(TestCase):
         self.groceries = Category.objects.create(name="Groceries")
 
     def test_monthly_with_a_december_exception(self):
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=60000)
-        CategoryLimit.objects.create(category=self.groceries, month=date(2027, 12, 1), limit_cents=80000)
+        make_limit(category=self.groceries, limit_cents=60000)
+        make_limit(category=self.groceries, month=date(2027, 12, 1), limit_cents=80000)
 
         budget = current_budgets(2027, TODAY)[self.groceries.id]
 
@@ -60,9 +61,9 @@ class CurrentYearBudgetTests(TestCase):
         self.assertEqual(current_budgets(2027, TODAY)[self.groceries.id].kind, "none")
 
     def test_the_year_matches_the_month_view(self):
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=60000)
-        CategoryLimit.objects.create(category=self.groceries, from_month=date(2027, 7, 1), limit_cents=55000)
-        CategoryLimit.objects.create(category=self.groceries, month=date(2027, 12, 1), limit_cents=80000)
+        make_limit(category=self.groceries, limit_cents=60000)
+        make_limit(category=self.groceries, from_month=date(2027, 7, 1), limit_cents=55000)
+        make_limit(category=self.groceries, month=date(2027, 12, 1), limit_cents=80000)
         streaming = Category.objects.create(name="Streaming", budget_kind="bills")
         Bill.objects.create(category=streaming, name="Netflix", day=5, amount_cents=1799, from_month=date(2027, 3, 1))
 
@@ -78,11 +79,11 @@ class DraftYearBudgetTests(TestCase):
     def setUp(self):
         BudgetSettings.objects.create(pk=1)
         self.groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=65000)
+        make_limit(category=self.groceries, limit_cents=65000)
 
     def test_earlier_months_stay_real(self):
         plan = YearPlan.objects.create(year=2027, name="Rest of 2027", from_month=7)
-        PlanBudget.objects.create(plan=plan, category=self.groceries, kind="monthly", default_cents=55000)
+        PlanBudget.objects.create(plan=plan, category=self.groceries, kind="top_up", default_cents=55000)
 
         budget = plan_budgets(plan, TODAY)[self.groceries.id]
 
@@ -91,7 +92,7 @@ class DraftYearBudgetTests(TestCase):
     def test_exceptions_before_the_from_month_dont_count(self):
         plan = YearPlan.objects.create(year=2027, name="Rest of 2027", from_month=9)
         PlanBudget.objects.create(
-            plan=plan, category=self.groceries, kind="monthly", default_cents=55000, month_cents={"8": 90000}
+            plan=plan, category=self.groceries, kind="top_up", default_cents=55000, month_cents={"8": 90000}
         )
 
         budget = plan_budgets(plan, TODAY)[self.groceries.id]
@@ -128,8 +129,8 @@ class YearTotalTests(TestCase):
     def test_caps_arent_counted_twice(self):
         food = Category.objects.create(name="Food")
         takeaway = Category.objects.create(name="Takeaway", parent=food)
-        CategoryLimit.objects.create(category=food, limit_cents=80000)
-        CategoryLimit.objects.create(category=takeaway, limit_cents=10000)
+        make_limit(category=food, limit_cents=80000)
+        make_limit(category=takeaway, limit_cents=10000)
 
         budgets = current_budgets(2027, TODAY)
 
@@ -138,7 +139,7 @@ class YearTotalTests(TestCase):
     def test_a_subcategory_under_a_plain_group_counts(self):
         home = Category.objects.create(name="Home")
         garden = Category.objects.create(name="Garden", parent=home)
-        CategoryLimit.objects.create(category=garden, limit_cents=5000)
+        make_limit(category=garden, limit_cents=5000)
 
         self.assertEqual(counted_cents(current_budgets(2027, TODAY), [home, garden]), 12 * 5000)
 
@@ -150,7 +151,7 @@ class YearViewTests(TestCase):
         BudgetSettings.objects.create(pk=1)
         self.account = Account.objects.create(name="Crelan", account_type="checking", starting_balance_cents=0)
         self.groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=60000)
+        make_limit(category=self.groceries, limit_cents=60000)
         self.income = Category.objects.create(name="Income")
 
     def txn(self, day, cents, category=None):
@@ -246,14 +247,14 @@ class ChangesAgainstCurrentTests(TestCase):
     def setUp(self):
         BudgetSettings.objects.create(pk=1)
         self.groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=65000)
+        make_limit(category=self.groceries, limit_cents=65000)
         self.transport = Category.objects.create(name="Transport")
-        self.transport_limit = CategoryLimit.objects.create(category=self.transport, limit_cents=12000)
+        self.transport_limit = make_limit(category=self.transport, limit_cents=12000)
         self.plan = YearPlan.objects.create(year=2027, name="Lean")
         current = current_budgets(2027, TODAY)
         for category, cents in ((self.groceries, 60000), (self.transport, 12000)):
             PlanBudget.objects.create(
-                plan=self.plan, category=category, kind="monthly", default_cents=cents,
+                plan=self.plan, category=category, kind="top_up", default_cents=cents,
                 base=current[category.id].snapshot(),
             )
 
@@ -284,7 +285,7 @@ class ChangesAgainstCurrentTests(TestCase):
 
     def test_a_category_budgeted_after_the_copy(self):
         hobbies = Category.objects.create(name="Hobbies")
-        CategoryLimit.objects.create(category=hobbies, limit_cents=5000)
+        make_limit(category=hobbies, limit_cents=5000)
 
         row = self.rows()["Hobbies"]
 

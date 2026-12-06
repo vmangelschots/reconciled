@@ -18,7 +18,7 @@ from datetime import date, timedelta
 from accounts.models import Loan
 from budgets.bills import due_date
 from budgets.loan_categories import loan_categories
-from budgets.models import BudgetSettings, Category
+from budgets.models import AMOUNT_KINDS, BudgetSettings, Category
 from budgets.summary import (
     budget_rows,
     budgeted_categories,
@@ -198,7 +198,7 @@ def _monthly_budget_items(budgets, today, end):
             spent = {}
             first = month
         for category in budgets.categories:
-            if category.budget_kind != Category.BudgetKind.MONTHLY or category.id not in limits:
+            if category.budget_kind not in AMOUNT_KINDS or category.id not in limits:
                 continue
             if category.parent is not None and has_budget(category.parent, limits):
                 continue

@@ -1,3 +1,4 @@
+from budgets.fixtures import make_limit
 from collections import namedtuple
 from datetime import date
 
@@ -259,7 +260,7 @@ class YearlyRowsTests(TestCase):
     def test_monthly_budgets_are_unaffected(self):
         self._start(OCT_2026)
         groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=groceries, month=None, limit_cents=40000)
+        make_limit(category=groceries, month=None, limit_cents=40000)
         self._spend(groceries, "2026-09-10", 12000)
         row = budget_rows(date(2026, 9, 1))[0]
         self.assertEqual((row["limit_cents"], row["spent_cents"]), (40000, 12000))

@@ -3,7 +3,7 @@ from rest_framework import serializers
 from transactions.models import Transaction
 
 from . import utils
-from .models import Category
+from .models import YEARLY_KINDS, Category
 from .summary import default_in_effect
 from .yearly import values_for_year
 
@@ -57,7 +57,7 @@ class CategorySerializer(serializers.ModelSerializer):
 
     def get_yearly(self, category):
         values = values_for_year(category.yearly_budgets.all(), utils.today().year)
-        if values is None or category.budget_kind == Category.BudgetKind.MONTHLY:
+        if values is None or category.budget_kind not in YEARLY_KINDS:
             return None
         return {"amount_cents": values.amount_cents, "due": format_due(values.due_month, values.due_day)}
 
@@ -77,8 +77,13 @@ class CategorySerializer(serializers.ModelSerializer):
         current = default_in_effect(defaults, utils.today().replace(day=1))
         return {
             "default_cents": current.limit_cents if current else None,
+            "cap_cents": current.cap_cents if current else None,
             "defaults": [
-                {"from_month": d.from_month.isoformat()[:7] if d.from_month else None, "limit_cents": d.limit_cents}
+                {
+                    "from_month": d.from_month.isoformat()[:7] if d.from_month else None,
+                    "limit_cents": d.limit_cents,
+                    "cap_cents": d.cap_cents,
+                }
                 for d in sorted(defaults, key=lambda d: (d.from_month is not None, d.from_month))
             ],
             "override_count": sum(1 for limit in limits if limit.month is not None),
@@ -133,9 +138,22 @@ class CategorySerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"name": "A category with this name already exists at this level."}
                 )
+        self._validate_pots(parent)
         self._validate_tab_group(attrs, parent)
         self._validate_covered_tabs(attrs, parent)
         return attrs
+
+    def _validate_pots(self, parent):
+        """A category with a pot can't move under a parent with one - see
+        openspec/specs/envelopes, "A pot on a parent or on its
+        subcategories"."""
+        instance = self.instance
+        if instance is None or parent is None or parent.id == instance.parent_id:
+            return
+        if instance.budget_kind != Category.BudgetKind.NONE and parent.budget_kind != Category.BudgetKind.NONE:
+            raise serializers.ValidationError(
+                {"parent": f"{parent.name} holds a pot, so a subcategory with its own pot can't go under it."}
+            )
 
     def _validate_covered_tabs(self, attrs, parent):
         """A tab with covered entries stays a tab - see

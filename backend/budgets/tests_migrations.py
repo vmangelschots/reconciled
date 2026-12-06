@@ -1,0 +1,90 @@
+from datetime import date
+
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+from django.test import TransactionTestCase
+
+
+class SwitchToEnvelopesTests(TransactionTestCase):
+    """Budgets become envelopes - see openspec/specs/envelopes, "Switching over
+    to envelopes", and the REMOVED cap requirement in openspec/specs/budgets."""
+
+    before = [("budgets", "0014_envelopes")]
+    after = [("budgets", "0015_switch_to_envelopes")]
+
+    def setUp(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        apps = executor.loader.project_state(self.before).apps
+        Household = apps.get_model("households", "Household")
+        Category = apps.get_model("budgets", "Category")
+        CategoryLimit = apps.get_model("budgets", "CategoryLimit")
+        BudgetSettings = apps.get_model("budgets", "BudgetSettings")
+        YearPlan = apps.get_model("budgets", "YearPlan")
+        PlanBudget = apps.get_model("budgets", "PlanBudget")
+
+        household = Household.objects.create(name="Home")
+        self.household_id = household.pk
+
+        def category(name, parent=None, kind="monthly"):
+            return Category.objects.create(household=household, name=name, parent=parent, budget_kind=kind)
+
+        groceries = category("Groceries")
+        CategoryLimit.objects.create(category=groceries, limit_cents=80000)
+        gifts = category("Gifts")
+        food = category("Food")
+        CategoryLimit.objects.create(category=food, limit_cents=100000)
+        restaurant = category("Restaurant", parent=food)
+        CategoryLimit.objects.create(category=restaurant, limit_cents=10000)
+        home = category("Home")
+        energy = category("Energy", parent=home)
+        CategoryLimit.objects.create(category=energy, limit_cents=30000)
+        self.ids = {c.name: c.pk for c in (groceries, gifts, food, restaurant, home, energy)}
+
+        BudgetSettings.objects.create(household=household, start_month=date(2026, 10, 1))
+        plan = YearPlan.objects.create(household=household, year=2027, kind="draft", name="2027 plan")
+        self.plan_ids = {
+            "groceries": PlanBudget.objects.create(plan=plan, category=groceries, kind="monthly", default_cents=60000).pk,
+            "restaurant": PlanBudget.objects.create(plan=plan, category=restaurant, kind="monthly", default_cents=9000).pk,
+        }
+
+    def tearDown(self):
+        MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
+
+    def migrate(self, target):
+        executor = MigrationExecutor(connection)
+        executor.migrate(target)
+        return executor.loader.project_state(target).apps
+
+    def test_kinds_caps_drafts_and_start_month(self):
+        apps = self.migrate(self.after)
+        Category = apps.get_model("budgets", "Category")
+        CategoryLimit = apps.get_model("budgets", "CategoryLimit")
+        BudgetSettings = apps.get_model("budgets", "BudgetSettings")
+        PlanBudget = apps.get_model("budgets", "PlanBudget")
+        kinds = {c.name: c.budget_kind for c in Category.objects.all()}
+
+        self.assertEqual(
+            kinds,
+            {"Groceries": "top_up", "Gifts": "none", "Food": "top_up", "Restaurant": "none", "Home": "none",
+             "Energy": "top_up"},
+        )
+        self.assertFalse(CategoryLimit.objects.filter(category_id=self.ids["Restaurant"]).exists())
+        settings = BudgetSettings.objects.get(household_id=self.household_id)
+        self.assertIsNone(settings.start_month)
+        self.assertEqual(
+            settings.removed_caps,
+            [{"category_id": self.ids["Restaurant"], "name": "Restaurant", "parent_name": "Food", "held": "€100.00 a month"}],
+        )
+        self.assertEqual(PlanBudget.objects.get(pk=self.plan_ids["groceries"]).kind, "top_up")
+        self.assertEqual(PlanBudget.objects.get(pk=self.plan_ids["restaurant"]).kind, "none")
+
+    def test_round_trip(self):
+        self.migrate(self.after)
+        apps = self.migrate([("budgets", "0013_year_plans")])
+        Category = apps.get_model("budgets", "Category")
+        self.assertEqual(set(Category.objects.values_list("budget_kind", flat=True)), {"monthly"})
+        apps = self.migrate(self.after)
+        Category = apps.get_model("budgets", "Category")
+        self.assertEqual(Category.objects.get(pk=self.ids["Groceries"]).budget_kind, "top_up")
+        self.assertEqual(Category.objects.get(pk=self.ids["Gifts"]).budget_kind, "none")

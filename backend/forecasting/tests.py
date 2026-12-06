@@ -1,3 +1,4 @@
+from budgets.fixtures import make_limit
 from datetime import date
 from unittest.mock import patch
 
@@ -220,7 +221,7 @@ class WhatHappenedTests(ForecastCase):
 class BudgetTests(ForecastCase):
     def limit(self, name, cents, parent=None, month=None):
         category = Category.objects.create(name=name, parent=parent)
-        CategoryLimit.objects.create(category=category, month=month, limit_cents=cents)
+        make_limit(category=category, month=month, limit_cents=cents)
         return category
 
     def budget_items(self, forecast):
@@ -246,7 +247,7 @@ class BudgetTests(ForecastCase):
 
     def test_next_month(self):
         groceries = self.limit("Groceries", 60000)
-        CategoryLimit.objects.create(category=groceries, month=date(2026, 12, 1), limit_cents=80000)
+        make_limit(category=groceries, month=date(2026, 12, 1), limit_cents=80000)
         self.assertIn((date(2026, 12, 1), "Groceries", -80000), self.budget_items(self.forecast()))
 
     def test_a_cap_inside_a_parent(self):
@@ -309,7 +310,7 @@ class ExpectedItemApiTests(ForecastCase):
     def test_rejections(self):
         streaming = self.streaming(("Netflix", 5, 1799))
         groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=groceries, limit_cents=60000)
+        make_limit(category=groceries, limit_cents=60000)
         snacks = Category.objects.create(name="Snacks", parent=groceries)
         mortgage = Category.objects.create(name="Mortgage")
         Loan.objects.create(
@@ -341,7 +342,7 @@ class ExpectedItemApiTests(ForecastCase):
             ["This category's budget is already in the forecast. Remove its budget to expect it instead."],
         )
         groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=groceries, limit_cents=60000)
+        make_limit(category=groceries, limit_cents=60000)
         snacks = Category.objects.create(name="Snacks", parent=groceries)
         self.assertEqual(
             self.post(category=snacks.id).json()["category"], ["This category's budget is already in the forecast."]
@@ -367,7 +368,7 @@ class ExpectedItemApiTests(ForecastCase):
         with patch("budgets.utils.today", lambda: date(2026, 11, 27)):
             row = self.client.get(self.url).json()[0]
         self.assertEqual((row["status"], row["next_on"]), ("late", "2026-11-28"))
-        CategoryLimit.objects.create(category=item.category, limit_cents=100)
+        make_limit(category=item.category, limit_cents=100)
         with patch("budgets.utils.today", lambda: date(2026, 11, 27)):
             self.assertEqual(self.client.get(self.url).json()[0]["status"], "budgeted")
 

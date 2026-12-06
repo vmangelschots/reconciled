@@ -18,13 +18,13 @@ from transactions.models import Transaction
 from .defaults import defaults_of
 from .loan_bills import loan_lines
 from .loan_categories import loan_categories
-from .models import Bill, BudgetSettings, Category, IncomeLine, PlanBudget, YearPlan
+from .models import AMOUNT_KINDS, Bill, BudgetSettings, Category, IncomeLine, PlanBudget, YearPlan
 from .summary import YEARLY_KINDS, budgeted_categories, default_in_effect, spent_by_category
 from .yearly import prorated_cents, target_counts, values_for_year
 
 NONE = PlanBudget.NONE
 MONTHS = range(1, 13)
-MONTHLY_KINDS = {Category.BudgetKind.MONTHLY, Category.BudgetKind.BILLS}
+MONTHLY_KINDS = {*AMOUNT_KINDS, Category.BudgetKind.BILLS}
 
 
 def first_of(year, month):
@@ -69,7 +69,7 @@ class YearBudget:
     def display_cents(self):
         """The figure a person reads as "the budget": a month's default, a
         yearly amount, or the year's total for Bills."""
-        if self.kind == Category.BudgetKind.MONTHLY:
+        if self.kind in AMOUNT_KINDS:
             return self.default_cents
         if self.kind in YEARLY_KINDS:
             return self.amount_cents
@@ -132,7 +132,9 @@ def current_budgets(year, today, display_month=1):
             budget.kind = Category.BudgetKind.BILLS
             budget.locked = True
             budget.months = loan_months.get(category.id, [None] * 12)
-        elif kind == Category.BudgetKind.MONTHLY:
+        elif kind in (NONE, Category.BudgetKind.MANUAL):
+            pass
+        elif kind in AMOUNT_KINDS:
             defaults = defaults_of(category)
             overrides = {
                 limit.month.month: limit.limit_cents
@@ -179,7 +181,7 @@ def _draft_months(plan_budget, from_month):
     """A same-kind monthly or Bills draft's limit for each month it covers."""
     months = [None] * 12
     for m in range(from_month, 13):
-        if plan_budget.kind == Category.BudgetKind.MONTHLY:
+        if plan_budget.kind in AMOUNT_KINDS:
             months[m - 1] = plan_budget.month_cents.get(str(m), plan_budget.default_cents)
         else:
             counting = [bill.amount_cents for bill in plan_budget.bills.all() if bill.counts_in(m)]
@@ -191,7 +193,7 @@ def draft_budget(plan_budget, current, year, from_month, start):
     """The draft's YearBudget for one category over Current's."""
     kind = plan_budget.kind
     budget = YearBudget(category_id=plan_budget.category_id, kind=kind)
-    if kind == Category.BudgetKind.MONTHLY:
+    if kind in AMOUNT_KINDS:
         budget.default_cents = plan_budget.default_cents
         budget.exceptions = {
             key: cents for key, cents in plan_budget.month_cents.items() if int(key) >= from_month

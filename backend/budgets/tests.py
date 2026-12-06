@@ -1,3 +1,4 @@
+from budgets.fixtures import make_limit
 from datetime import date
 from unittest.mock import patch
 
@@ -181,7 +182,7 @@ class UmbrellaBudgetTests(TestCase):
         self.restaurant = Category.objects.create(name="Restaurant", parent=self.food)
 
     def _limit(self, category, cents, month=None):
-        CategoryLimit.objects.create(category=category, limit_cents=cents, month=month)
+        make_limit(category=category, limit_cents=cents, month=month)
 
     def _spend(self, category, cents, month=10):
         Transaction.objects.create(
@@ -337,8 +338,8 @@ class SummaryForTheOverviewTests(TestCase):
         self.gifts = Category.objects.create(name="Gifts")
         self.clothing = Category.objects.create(name="Clothing", budget_kind=Category.BudgetKind.YEARLY)
         YearlyBudget.objects.create(category=self.clothing, from_year=2026, amount_cents=120000)
-        CategoryLimit.objects.create(category=self.food, month=None, limit_cents=100000)
-        CategoryLimit.objects.create(category=self.restaurant, month=None, limit_cents=10000)
+        make_limit(category=self.food, month=None, limit_cents=100000)
+        make_limit(category=self.restaurant, month=None, limit_cents=10000)
         for category, cents in ((self.restaurant, 13000), (self.gifts, 3500), (self.clothing, 2000), (None, 4200)):
             Transaction.objects.create(
                 account=self.account, date="2026-10-05", amount_cents=-cents, payee="x", category=category
@@ -600,7 +601,7 @@ class BudgetSummaryQueryTests(TestCase):
         BudgetSettings.objects.create(pk=1)
         for i in range(6):
             category = Category.objects.create(name=f"C{i}")
-            CategoryLimit.objects.create(category=category, month=None, limit_cents=1000)
+            make_limit(category=category, month=None, limit_cents=1000)
             Transaction.objects.create(account=account, date="2026-01-05", amount_cents=-100, payee="x", category=category)
             yearly = Category.objects.create(name=f"Y{i}", budget_kind="yearly")
             YearlyBudget.objects.create(category=yearly, from_year=2026, amount_cents=1000)
@@ -635,9 +636,9 @@ class BudgetKindTests(TestCase):
     def _category(self, category):
         return next(c for c in self.client.get(reverse("category-list")).json() if c["id"] == category.id)
 
-    def test_new_categories_are_monthly(self):
+    def test_new_categories_have_no_pot(self):
         response = self.client.post(reverse("category-list"), {"name": "Groceries"}, format="json")
-        self.assertEqual(response.json()["budget_kind"], "monthly")
+        self.assertEqual(response.json()["budget_kind"], "none")
 
     def test_make_a_category_yearly(self):
         response = self._set_budget(self.clothing, kind="yearly", amount_cents=120000)
@@ -653,9 +654,9 @@ class BudgetKindTests(TestCase):
         self.assertEqual(self._set_budget(tabs, kind="yearly", amount_cents=1000).status_code, 400)
 
     def test_monthly_to_yearly_drops_monthly_limits(self):
-        CategoryLimit.objects.create(category=self.clothing, month=None, limit_cents=10000)
-        CategoryLimit.objects.create(category=self.clothing, month=date(2026, 12, 1), limit_cents=25000)
-        self.assertEqual(self._category(self.clothing)["monthly_limits"], {"default_cents": 10000, "defaults": [{"from_month": None, "limit_cents": 10000}], "override_count": 1})
+        make_limit(category=self.clothing, month=None, limit_cents=10000)
+        make_limit(category=self.clothing, month=date(2026, 12, 1), limit_cents=25000)
+        self.assertEqual(self._category(self.clothing)["monthly_limits"], {"default_cents": 10000, "cap_cents": None, "defaults": [{"from_month": None, "limit_cents": 10000, "cap_cents": None}], "override_count": 1})
         self._set_budget(self.clothing, kind="yearly", amount_cents=120000)
         self.assertFalse(CategoryLimit.objects.exists())
 
@@ -664,13 +665,13 @@ class BudgetKindTests(TestCase):
         YearlyBudget.objects.create(category=self.clothing, from_year=2026, amount_cents=120000)
         self.clothing.budget_kind = "yearly"
         self.clothing.save()
-        response = self._set_budget(self.clothing, kind="monthly", amount_cents=10000)
-        self.assertEqual(response.json()["budget_kind"], "monthly")
+        response = self._set_budget(self.clothing, kind="top_up", amount_cents=10000)
+        self.assertEqual(response.json()["budget_kind"], "top_up")
         self.assertFalse(YearlyBudget.objects.exists())
         self.assertEqual(CategoryLimit.objects.get().limit_cents, 10000)
 
     def test_nothing_to_drop(self):
-        self.assertEqual(self._category(self.clothing)["monthly_limits"], {"default_cents": None, "defaults": [], "override_count": 0})
+        self.assertEqual(self._category(self.clothing)["monthly_limits"], {"default_cents": None, "cap_cents": None, "defaults": [], "override_count": 0})
         self.assertEqual(self._set_budget(self.clothing, kind="yearly", amount_cents=50000).status_code, 200)
 
     def test_yearly_to_on_a_date_keeps_the_budget(self):
@@ -748,14 +749,14 @@ class RemoveBudgetTests(TestCase):
         return {row["category_name"]: row for row in budget_rows(month)}
 
     def test_remove_a_monthly_budget(self):
-        CategoryLimit.objects.create(category=self.groceries, month=None, limit_cents=40000)
-        CategoryLimit.objects.create(category=self.groceries, month=date(2026, 12, 1), limit_cents=60000)
+        make_limit(category=self.groceries, month=None, limit_cents=40000)
+        make_limit(category=self.groceries, month=date(2026, 12, 1), limit_cents=60000)
 
         response = self._remove(self.groceries)
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["budget_kind"], "monthly")
-        self.assertEqual(response.json()["monthly_limits"], {"default_cents": None, "defaults": [], "override_count": 0})
+        self.assertEqual(response.json()["budget_kind"], "none")
+        self.assertEqual(response.json()["monthly_limits"], {"default_cents": None, "cap_cents": None, "defaults": [], "override_count": 0})
         self.assertIsNone(self._rows(date(2026, 12, 1))["Groceries"]["limit_cents"])
 
     def test_remove_a_yearly_budget(self):
@@ -765,7 +766,7 @@ class RemoveBudgetTests(TestCase):
 
         response = self._remove(clothing)
 
-        self.assertEqual(response.json()["budget_kind"], "monthly")
+        self.assertEqual(response.json()["budget_kind"], "none")
         self.assertEqual(response.json()["yearly_history"], [])
         self.assertFalse(YearlyBudget.objects.exists())
 
@@ -776,15 +777,15 @@ class RemoveBudgetTests(TestCase):
 
         response = self._remove(streaming)
 
-        self.assertEqual(response.json()["budget_kind"], "monthly")
+        self.assertEqual(response.json()["budget_kind"], "none")
         self.assertEqual(response.json()["bills"], [])
         self.assertFalse(Bill.objects.exists())
 
     def test_a_parent_becomes_a_group(self):
         food = Category.objects.create(name="Food")
         restaurant = Category.objects.create(name="Restaurant", parent=food)
-        CategoryLimit.objects.create(category=food, month=None, limit_cents=100000)
-        CategoryLimit.objects.create(category=restaurant, month=None, limit_cents=10000)
+        make_limit(category=food, month=None, limit_cents=100000)
+        make_limit(category=restaurant, month=None, limit_cents=10000)
 
         self._remove(food)
 
@@ -801,9 +802,9 @@ class RemoveBudgetTests(TestCase):
         self.assertEqual(self._remove(jan).status_code, 400)
 
     def test_back_to_the_default(self):
-        CategoryLimit.objects.create(category=self.groceries, month=None, limit_cents=40000)
-        CategoryLimit.objects.create(category=self.groceries, month=date(2026, 12, 1), limit_cents=60000)
-        CategoryLimit.objects.create(category=self.groceries, month=date(2026, 11, 1), limit_cents=50000)
+        make_limit(category=self.groceries, month=None, limit_cents=40000)
+        make_limit(category=self.groceries, month=date(2026, 12, 1), limit_cents=60000)
+        make_limit(category=self.groceries, month=date(2026, 11, 1), limit_cents=50000)
 
         response = self._remove_override(self.groceries, "2026-12")
 
@@ -813,14 +814,14 @@ class RemoveBudgetTests(TestCase):
 
     def test_no_default_to_fall_back_to(self):
         gifts = Category.objects.create(name="Gifts")
-        CategoryLimit.objects.create(category=gifts, month=date(2026, 12, 1), limit_cents=5000)
+        make_limit(category=gifts, month=date(2026, 12, 1), limit_cents=5000)
 
         self._remove_override(gifts, "2026-12")
 
         self.assertIsNone(self._rows(date(2026, 12, 1))["Gifts"]["limit_cents"])
 
     def test_no_override_that_month(self):
-        CategoryLimit.objects.create(category=self.groceries, month=None, limit_cents=40000)
+        make_limit(category=self.groceries, month=None, limit_cents=40000)
 
         self.assertEqual(self._remove_override(self.groceries, "2026-11").status_code, 404)
         self.assertEqual(self._remove_override(self.groceries).status_code, 400)

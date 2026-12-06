@@ -4,6 +4,7 @@ models fail here until they're accounted for, so isolation can't be forgotten.
 This uses Django's own TestCase on purpose. households.testing binds a household
 for the whole test, which would hide a view that forgot to."""
 
+from budgets.fixtures import make_limit
 import re
 from datetime import date, timedelta
 from decimal import Decimal
@@ -26,7 +27,7 @@ from rest_framework.test import APIClient
 from accounts.models import Account, Loan, LoanCorrection
 from backup.format import DATA_APPS
 from banksync.models import BankAccountLink, BankConnection, BankCredentials, SeenBankLine
-from budgets.models import BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, YearlyBudget, YearPlan
+from budgets.models import PotFill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, YearlyBudget, YearPlan
 from forecasting.models import ExpectedItem
 from imports.models import AccountImportSettings, ImportSession
 from mcpserver.models import AccessToken
@@ -149,8 +150,9 @@ class Case(TestCase):
         )
         expected = ExpectedItem.objects.create(name=label, direction="out", amount_cents=1, day=1, account=account)
         session = ImportSession.objects.create(account=account, file_format="csv", raw_content=label)
-        CategoryLimit.objects.create(category=category, limit_cents=1)
+        make_limit(category=category, limit_cents=1)
         YearlyBudget.objects.create(category=category, from_year=2026, amount_cents=1)
+        PotFill.objects.create(category=category, month=date(2027, 1, 1), amount_cents=1)
         BudgetSettings.load()
         plan = YearPlan.objects.create(year=2027, name=label)
         plan_budget = PlanBudget.objects.create(plan=plan, category=category, kind="bills")
@@ -227,6 +229,10 @@ class PlanScopingTests(Case):
             self.assertEqual([b.category.name for b in PlanBudget.objects.all()], ["Mine sub"])
             self.assertEqual([b.name for b in PlanBill.objects.all()], ["Mine"])
             self.assertEqual([i.name for i in IncomeLine.objects.all()], ["Mine"])
+
+    def test_a_household_sees_only_its_own_fills(self):
+        with household_context(self.a):
+            self.assertEqual({f.category.household_id for f in PotFill.objects.all()}, {self.a.id})
 
 
 class ListingTests(Case):

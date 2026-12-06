@@ -26,7 +26,7 @@ from django.utils import timezone
 from .bill_changes import month_before
 from .defaults import defaults_of
 from .loan_categories import loan_categories
-from .models import Bill, Category, CategoryLimit, IncomeLine, YearlyBudget, YearPlan
+from .models import AMOUNT_KINDS, Bill, Category, CategoryLimit, IncomeLine, YearlyBudget, YearPlan
 from .plans import NONE, YEARLY_KINDS, current_budgets, current_plan_row, income_plan_cents
 from .summary import default_in_effect, spent_by_category
 from .utils import month_range
@@ -81,10 +81,13 @@ def _change_for(category, budget, plan_budget, from_month, year):
         change["give"] = True
     elif category.budget_kind != draft_kind:
         # Between the yearly kinds the amount and history stay.
+        # Between the amount kinds (Top up to, Add each month, Save up to)
+        # the amounts stay too.
         between_yearly = category.budget_kind in YEARLY_KINDS and draft_kind in YEARLY_KINDS
-        change["kind_switch"] = {"removes": None if between_yearly else _removes(category, year)}
+        between_amounts = category.budget_kind in AMOUNT_KINDS and draft_kind in AMOUNT_KINDS
+        change["kind_switch"] = {"removes": None if between_yearly or between_amounts else _removes(category, year)}
 
-    if draft_kind == Category.BudgetKind.MONTHLY:
+    if draft_kind in AMOUNT_KINDS:
         change["per"] = "month"
         before = default_in_effect(defaults_of(category), date(year, from_month, 1)) if real == draft_kind else None
         change["from_cents"] = before.limit_cents if before else None
@@ -152,14 +155,18 @@ def _write(category, plan_budget, change, from_month, year):
         category.limits.all().delete()
         category.yearly_budgets.all().delete()
         category.bills.all().delete()
-        category.budget_kind = Category.BudgetKind.MONTHLY
+        category.budget_kind = Category.BudgetKind.NONE
         category.save(update_fields=["budget_kind", "updated_at"])
         return
     if change["kind_switch"] is not None and change["kind_switch"]["removes"] is not None:
         category.limits.all().delete()
         category.yearly_budgets.all().delete()
         category.bills.all().delete()
-    if kind == Category.BudgetKind.MONTHLY:
+    if kind == Category.BudgetKind.MANUAL:
+        category.limits.all().delete()
+        category.yearly_budgets.all().delete()
+        category.bills.all().delete()
+    elif kind in AMOUNT_KINDS:
         category.yearly_budgets.all().delete()
         category.bills.all().delete()
         category.limits.filter(month__isnull=True, from_month__gt=first, from_month__lte=year_end).delete()

@@ -1,3 +1,4 @@
+from budgets.fixtures import make_limit
 from datetime import date, datetime, timezone as dt_timezone
 from unittest.mock import patch
 
@@ -42,7 +43,7 @@ class OverviewTests(TestCase):
         )
 
     def limit(self, category, cents, month=None):
-        CategoryLimit.objects.create(category=category, month=month, limit_cents=cents)
+        make_limit(category=category, month=month, limit_cents=cents)
 
     def get(self, month="2026-10"):
         return self.client.get(reverse("report-overview"), {"month": month})
@@ -382,7 +383,7 @@ class YearlyOverviewTests(TestCase):
 
     def test_yearly_spending_has_its_own_line(self):
         groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=groceries, month=None, limit_cents=260000)
+        make_limit(category=groceries, month=None, limit_cents=260000)
         self.spend(groceries, 194000, 3)
         self.spend(self.clothing, 18000, 5)
         tax = self.yearly("Property tax", 40000, due=(11, 1))

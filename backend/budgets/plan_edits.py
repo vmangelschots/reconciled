@@ -8,7 +8,7 @@ since.
 
 from django.utils import timezone
 
-from .models import Category, IncomeLine, PlanBill, PlanBudget, YearPlan
+from .models import AMOUNT_KINDS, Category, IncomeLine, PlanBill, PlanBudget, YearPlan
 from .plans import NONE, YEARLY_KINDS, current_budgets, current_plan_row
 
 
@@ -38,7 +38,7 @@ def default_from_month(year, today):
 def _plan_budget_from(budget, plan):
     """A PlanBudget copying Current's YearBudget for one category."""
     plan_budget = PlanBudget(plan=plan, category_id=budget.category_id, kind=budget.kind, base=budget.snapshot())
-    if budget.kind == Category.BudgetKind.MONTHLY:
+    if budget.kind in AMOUNT_KINDS:
         default = budget.default_cents
         plan_budget.default_cents = default
         plan_budget.month_cents = {
@@ -142,7 +142,7 @@ def set_budget(plan, category, today, kind, default_cents=None, months=None, amo
     """Set a draft's budget for `category`: its kind, a monthly default with
     month exceptions ({"12": cents}), or a yearly amount and due date."""
     plan_budget = plan_budget_for(plan, category, today)
-    if kind == Category.BudgetKind.MONTHLY:
+    if kind in AMOUNT_KINDS:
         if default_cents is None:
             raise PlanError("A monthly budget needs an amount.")
         months = months or {}

@@ -1,5 +1,6 @@
 """get_budget against the Budgets page's API."""
 
+from budgets.fixtures import make_limit
 from datetime import date
 from unittest import mock
 
@@ -20,7 +21,7 @@ class BudgetToolTests(ToolTestCase):
         account = Account.objects.create(name="Crelan", account_type="checking", starting_balance_cents=0)
         self.groceries = Category.objects.create(name="Groceries")
         self.market = Category.objects.create(name="Market", parent=self.groceries)
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=40000)
+        make_limit(category=self.groceries, limit_cents=40000)
         self.streaming = Category.objects.create(name="Streaming", budget_kind=Category.BudgetKind.BILLS)
         Bill.objects.create(category=self.streaming, name="Netflix", day=5, amount_cents=1799, from_month=date(2026, 1, 1))
         make = Transaction.objects.create

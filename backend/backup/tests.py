@@ -1,3 +1,4 @@
+from budgets.fixtures import make_limit
 import json
 from dataclasses import replace
 from datetime import date
@@ -19,7 +20,7 @@ from decimal import Decimal
 from accounts.models import Account, Loan, LoanCorrection
 from banksync.models import BankCredentials
 from budgets.summary import monthly_limits
-from budgets.models import Bill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, YearlyBudget, YearPlan
+from budgets.models import PotFill, Bill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, YearlyBudget, YearPlan
 from forecasting.models import ExpectedItem
 from households.context import household_context
 from households.models import Household
@@ -93,9 +94,9 @@ class BackupTestCase(TestCase):
         self.household = Category.objects.create(name="Household")
         self.tabs = Category.objects.create(name="Tabs", is_tab_group=True)
         self.tab = Category.objects.create(name="Jan", parent=self.tabs)
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=40000)
-        CategoryLimit.objects.create(category=self.groceries, month=date(2026, 10, 1), limit_cents=45000)
-        self.groceries.budget_kind = Category.BudgetKind.MONTHLY
+        make_limit(category=self.groceries, limit_cents=40000)
+        make_limit(category=self.groceries, month=date(2026, 10, 1), limit_cents=45000)
+        self.groceries.budget_kind = Category.BudgetKind.TOP_UP
         YearlyBudget.objects.create(category=self.household, from_year=2026, amount_cents=120000, due_month=3, due_day=1)
         self.streaming = Category.objects.create(name="Streaming", budget_kind=Category.BudgetKind.BILLS)
         Bill.objects.create(category=self.streaming, name="Netflix", day=5, amount_cents=1799, from_month=date(2026, 9, 1))
@@ -146,7 +147,7 @@ class BuildBackupTests(BackupTestCase):
     def test_the_envelope(self):
         backup = build_backup()
         self.assertEqual(backup["app"], "reconciled")
-        self.assertEqual(backup["format_version"], 3)
+        self.assertEqual(backup["format_version"], 4)
         self.assertEqual(backup["migrations"]["imports"], "0004_backfill_imported_accounts")
         self.assertEqual(set(backup["migrations"]), set(DATA_APPS))
         # A transfer (2 sides), the split (its parts are inside it), the AI
@@ -201,7 +202,7 @@ class ReadBackupTests(BackupTestCase):
         self.assertRefused(content[: len(content) // 2], UNREADABLE)
 
     def test_a_newer_format_version_is_refused(self):
-        self.assertRefused(self.envelope(format_version=4), NEWER)
+        self.assertRefused(self.envelope(format_version=5), NEWER)
 
     def test_a_backup_from_a_newer_app_is_refused(self):
         migrations = {**json.loads(self.file_content())["migrations"], "accounts": "0099_from_the_future"}
@@ -330,7 +331,7 @@ class RestoreBackupTests(BackupTestCase):
         self.assertTrue(Category.objects.filter(name="Groceries").exists())
 
     def test_default_history_survives(self):
-        CategoryLimit.objects.create(category=self.groceries, from_month=date(2027, 7, 1), limit_cents=55000)
+        make_limit(category=self.groceries, from_month=date(2027, 7, 1), limit_cents=55000)
         content = self.file_content()
         self.mess_up()
         restore_backup(read_backup(content))
@@ -349,8 +350,8 @@ class RestoreBackupTests(BackupTestCase):
 
     def test_year_plans_survive(self):
         lean = YearPlan.objects.create(year=2027, name="Lean")
-        budget = PlanBudget.objects.create(plan=lean, category=self.groceries, kind="monthly", default_cents=60000,
-                                           month_cents={"12": 80000}, base={"kind": "monthly"})
+        budget = PlanBudget.objects.create(plan=lean, category=self.groceries, kind="top_up", default_cents=60000,
+                                           month_cents={"12": 80000}, base={"kind": "top_up"})
         PlanBill.objects.create(plan_budget=budget, name="Gym", day=1, amount_cents=3000, until_month=12)
         IncomeLine.objects.create(plan=lean, name="Salary", amount_cents=320000, category=self.salary,
                                   extra={"12": 320000})
@@ -376,6 +377,36 @@ class RestoreBackupTests(BackupTestCase):
         restore_backup(read_backup(json.dumps(envelope)))
         self.assertFalse(YearPlan.objects.exists())
         self.assertTrue(Category.objects.filter(name="Groceries").exists())
+
+    def test_fills_survive(self):
+        PotFill.objects.create(category=self.groceries, month=date(2027, 1, 1), amount_cents=80000)
+        PotFill.objects.create(category=self.groceries, month=date(2027, 2, 1), amount_cents=61200)
+        content = self.file_content()
+        self.mess_up()
+        PotFill.objects.all().delete()
+        restore_backup(read_backup(content))
+        groceries = Category.objects.get(name="Groceries")
+        self.assertEqual(groceries.budget_kind, "top_up")
+        self.assertEqual(
+            sorted((f.month, f.amount_cents) for f in PotFill.objects.filter(category=groceries)),
+            [(date(2027, 1, 1), 80000), (date(2027, 2, 1), 61200)],
+        )
+
+    def test_a_backup_from_before_envelopes(self):
+        PotFill.objects.create(category=self.groceries, month=date(2027, 1, 1), amount_cents=80000)
+        envelope = json.loads(self.file_content())
+        envelope["format_version"] = 3
+        envelope["data"] = [r for r in envelope["data"] if r["model"] != "budgets.potfill"]
+        for row in envelope["data"]:
+            if row["model"] == "budgets.category" and row["fields"]["budget_kind"] in ("top_up", "none"):
+                row["fields"]["budget_kind"] = "monthly"
+            if row["model"] == "budgets.budgetsettings":
+                row["fields"].pop("removed_caps", None)
+        restore_backup(read_backup(json.dumps(envelope)))
+        self.assertEqual(Category.objects.get(name="Groceries").budget_kind, "top_up")
+        self.assertEqual(Category.objects.get(name="Salary").budget_kind, "none")
+        self.assertFalse(PotFill.objects.exists())
+        self.assertIsNone(BudgetSettings.load().start_month)
 
     def test_expected_items_survive(self):
         content = self.file_content()
@@ -504,7 +535,7 @@ class BackupApiTests(BackupTestCase):
 
     def test_restore_from_a_newer_version(self):
         envelope = json.loads(self.client.get(reverse("backup")).content)
-        envelope["format_version"] = 4
+        envelope["format_version"] = 5
         response = self.upload(json.dumps(envelope).encode())
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["detail"], NEWER)

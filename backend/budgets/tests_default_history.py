@@ -2,6 +2,7 @@
 openspec/specs/budgets, "A default limit applies from a month on" and
 "Editing the default edits the one in effect"."""
 
+from budgets.fixtures import make_limit
 from datetime import date
 from unittest.mock import patch
 
@@ -24,8 +25,8 @@ class DefaultInEffectTests(TestCase):
         self.groceries = Category.objects.create(name="Groceries")
 
     def test_a_new_default_from_july(self):
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=65000)
-        CategoryLimit.objects.create(category=self.groceries, from_month=date(2027, 7, 1), limit_cents=55000)
+        make_limit(category=self.groceries, limit_cents=65000)
+        make_limit(category=self.groceries, from_month=date(2027, 7, 1), limit_cents=55000)
 
         self.assertEqual(limit(self.groceries, date(2027, 6, 1)), 65000)
         self.assertEqual(limit(self.groceries, date(2027, 7, 1)), 55000)
@@ -33,15 +34,15 @@ class DefaultInEffectTests(TestCase):
 
     def test_before_the_first_default(self):
         car_fund = Category.objects.create(name="Car fund")
-        CategoryLimit.objects.create(category=car_fund, from_month=date(2027, 7, 1), limit_cents=20000)
+        make_limit(category=car_fund, from_month=date(2027, 7, 1), limit_cents=20000)
 
         self.assertIsNone(limit(car_fund, date(2027, 3, 1)))
         self.assertEqual(limit(car_fund, date(2027, 7, 1)), 20000)
 
     def test_overrides_still_win(self):
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=65000)
-        CategoryLimit.objects.create(category=self.groceries, from_month=date(2027, 7, 1), limit_cents=55000)
-        CategoryLimit.objects.create(category=self.groceries, month=date(2027, 12, 1), limit_cents=80000)
+        make_limit(category=self.groceries, limit_cents=65000)
+        make_limit(category=self.groceries, from_month=date(2027, 7, 1), limit_cents=55000)
+        make_limit(category=self.groceries, month=date(2027, 12, 1), limit_cents=80000)
 
         self.assertEqual(limit(self.groceries, date(2027, 12, 1)), 80000)
         self.assertEqual(limit(self.groceries, date(2027, 11, 1)), 55000)
@@ -53,8 +54,8 @@ class EditingTheDefaultTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(user=get_user_model().objects.create_user(username="b", password="x"))
         self.groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=65000)
-        CategoryLimit.objects.create(category=self.groceries, from_month=date(2027, 7, 1), limit_cents=55000)
+        make_limit(category=self.groceries, limit_cents=65000)
+        make_limit(category=self.groceries, from_month=date(2027, 7, 1), limit_cents=55000)
 
     def _set(self, cents, in_effect=None):
         data = {"limit_cents": cents}
@@ -89,9 +90,10 @@ class EditingTheDefaultTests(TestCase):
             response.json()["monthly_limits"],
             {
                 "default_cents": 65000,
+                "cap_cents": None,
                 "defaults": [
-                    {"from_month": None, "limit_cents": 65000},
-                    {"from_month": "2027-07", "limit_cents": 55000},
+                    {"from_month": None, "limit_cents": 65000, "cap_cents": None},
+                    {"from_month": "2027-07", "limit_cents": 55000, "cap_cents": None},
                 ],
                 "override_count": 0,
             },

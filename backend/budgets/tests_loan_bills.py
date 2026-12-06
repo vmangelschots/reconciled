@@ -1,6 +1,7 @@
 """Loan payment categories take their bills from the loans - see
 openspec/specs/bill-budgets and loan-schedules."""
 
+from budgets.fixtures import make_limit
 from datetime import date
 from decimal import Decimal
 from importlib import import_module
@@ -28,8 +29,8 @@ class AdoptAndReleaseTests(LoanTestCase):
     def setUp(self):
         super().setUp()
         self.house_b = self.account("House B", "loan")
-        CategoryLimit.objects.create(category=self.mortgage_category, month=None, limit_cents=140000)
-        CategoryLimit.objects.create(category=self.mortgage_category, month=date(2026, 12, 1), limit_cents=150000)
+        make_limit(category=self.mortgage_category, month=None, limit_cents=140000)
+        make_limit(category=self.mortgage_category, month=date(2026, 12, 1), limit_cents=150000)
 
     def kind(self):
         self.mortgage_category.refresh_from_db()
@@ -58,22 +59,22 @@ class AdoptAndReleaseTests(LoanTestCase):
     def test_clearing_the_only_loans_category(self):
         loan = self.set_up(category=self.mortgage_category)
         edit_loan(loan, date(2026, 10, 21), payment_category=None)
-        self.assertEqual(self.kind(), "monthly")
+        self.assertEqual(self.kind(), "none")
         self.assertFalse(CategoryLimit.objects.exists())
 
     def test_moving_to_another_category(self):
         loan = self.set_up(category=self.mortgage_category)
         rent = Category.objects.create(name="Rent")
-        CategoryLimit.objects.create(category=rent, month=None, limit_cents=1000)
+        make_limit(category=rent, month=None, limit_cents=1000)
         edit_loan(loan, date(2026, 10, 21), payment_category=rent)
         rent.refresh_from_db()
-        self.assertEqual((self.kind(), rent.budget_kind), ("monthly", "bills"))
+        self.assertEqual((self.kind(), rent.budget_kind), ("none", "bills"))
         self.assertFalse(rent.limits.exists())
 
     def test_removing_the_only_loan(self):
         loan = self.set_up(category=self.mortgage_category)
         remove_loan(loan)
-        self.assertEqual(self.kind(), "monthly")
+        self.assertEqual(self.kind(), "none")
 
     def test_removing_one_of_two(self):
         loan = self.set_up(category=self.mortgage_category)
@@ -102,7 +103,7 @@ class LoanCategoryApiTests(LoanTestCase):
     def test_no_hand_budget(self):
         for name, body in (
             ("category-set-limit", {"month": None, "limit_cents": 100}),
-            ("category-set-budget", {"kind": "monthly", "amount_cents": 100}),
+            ("category-set-budget", {"kind": "top_up", "amount_cents": 100}),
             ("category-set-bills", {"bills": [{"name": "x", "day": 1, "amount_cents": 100}]}),
         ):
             response = self.put(name, body)
@@ -138,7 +139,7 @@ class AdoptAtUpgradeTests(LoanTestCase):
     def test_an_existing_payment_category_switches(self):
         migration = import_module("budgets.migrations.0010_loan_categories_follow_loans")
         loan = self.set_up()
-        CategoryLimit.objects.create(category=self.mortgage_category, month=None, limit_cents=140000)
+        make_limit(category=self.mortgage_category, month=None, limit_cents=140000)
         # As before this version: a payment category set without adopting.
         type(loan).objects.filter(pk=loan.pk).update(payment_category=self.mortgage_category)
         migration.adopt_loan_categories(apps, None)

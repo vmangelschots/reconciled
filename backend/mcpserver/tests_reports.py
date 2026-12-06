@@ -1,6 +1,7 @@
 """The overview, report, forecast, plan, net worth, loan and tab tools, each
 against the API of the page it mirrors. See openspec/specs/mcp-server."""
 
+from budgets.fixtures import make_limit
 from datetime import date
 from unittest import mock
 
@@ -27,7 +28,7 @@ class ReportToolCase(ToolTestCase):
         self.income = Category.objects.create(name="Income")
         self.holiday = Category.objects.create(name="Holiday", budget_kind=Category.BudgetKind.YEARLY)
         self.streaming = Category.objects.create(name="Streaming", budget_kind=Category.BudgetKind.BILLS)
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=40000)
+        make_limit(category=self.groceries, limit_cents=40000)
         YearlyBudget.objects.create(category=self.holiday, from_year=2026, amount_cents=200000)
         Bill.objects.create(category=self.streaming, name="Netflix", day=5, amount_cents=1799, from_month=date(2026, 1, 1))
         tabs = Category.objects.create(name="Tabs", is_tab_group=True)

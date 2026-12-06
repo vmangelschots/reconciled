@@ -1,5 +1,6 @@
 """Bills budgets - see openspec/specs/bill-budgets."""
 
+from budgets.fixtures import make_limit
 from datetime import date
 from unittest.mock import patch
 
@@ -61,7 +62,7 @@ class BillsApiTests(TestCase):
         self.streaming.save()
 
     def test_monthly_to_bills_drops_the_limits(self):
-        CategoryLimit.objects.create(category=self.streaming, month=None, limit_cents=4500)
+        make_limit(category=self.streaming, month=None, limit_cents=4500)
         response = self._set_budget(self.streaming, kind="bills")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["budget_kind"], "bills")
@@ -78,8 +79,8 @@ class BillsApiTests(TestCase):
     def test_bills_to_monthly_drops_the_bills(self):
         self._make_bills()
         Bill.objects.create(category=self.streaming, name="Netflix", day=5, amount_cents=1799, from_month=NOV_2026)
-        response = self._set_budget(self.streaming, kind="monthly", amount_cents=4500)
-        self.assertEqual(response.json()["budget_kind"], "monthly")
+        response = self._set_budget(self.streaming, kind="top_up", amount_cents=4500)
+        self.assertEqual(response.json()["budget_kind"], "top_up")
         self.assertFalse(Bill.objects.exists())
 
     def test_no_monthly_limit_on_bills(self):
@@ -386,7 +387,7 @@ class BillsInTheMonthTests(TestCase):
         for name, day, cents in (("Netflix", 5, 1799), ("Disney+", 8, 1199), ("Spotify", 21, 1099)):
             Bill.objects.create(category=self.streaming, name=name, day=day, amount_cents=cents, from_month=date(2026, 9, 1))
         self.groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=self.groceries, month=None, limit_cents=40000)
+        make_limit(category=self.groceries, month=None, limit_cents=40000)
 
     def _pay(self, on, cents, category=None):
         Transaction.objects.create(
@@ -413,7 +414,7 @@ class BillsInTheMonthTests(TestCase):
         self.assertEqual(row["kind"], "bills")
         self.assertEqual(row["limit_cents"], 4097)
         self.assertEqual([b["state"] for b in row["bills"]], ["paid", "paid", "due_soon"])
-        self.assertEqual(self._row(self._summary(), self.groceries)["kind"], "monthly")
+        self.assertEqual(self._row(self._summary(), self.groceries)["kind"], "top_up")
 
     def test_limits_and_bills_together(self):
         totals = self._summary()["totals"]
@@ -421,7 +422,7 @@ class BillsInTheMonthTests(TestCase):
 
     def test_a_bills_subcategory_is_a_cap(self):
         home = Category.objects.create(name="Home")
-        CategoryLimit.objects.create(category=home, month=None, limit_cents=10000)
+        make_limit(category=home, month=None, limit_cents=10000)
         internet = Category.objects.create(name="Internet", parent=home, budget_kind="bills")
         Bill.objects.create(category=internet, name="Proximus", day=3, amount_cents=4500, from_month=NOV_2026)
         summary = self._summary()
@@ -444,7 +445,7 @@ class BillsInTheMonthTests(TestCase):
         # are bills, 200.00 of them due; 100.00 of the bills unpaid.
         Bill.objects.all().delete()
         CategoryLimit.objects.all().delete()
-        CategoryLimit.objects.create(category=self.groceries, month=None, limit_cents=60000)
+        make_limit(category=self.groceries, month=None, limit_cents=60000)
         for name, day in (("Rent A", 1), ("Rent B", 5), ("Rent C", 25)):
             Bill.objects.create(category=self.streaming, name=name, day=day, amount_cents=10000, from_month=NOV_2026)
         self._pay(date(2026, 11, 1), 10000)
@@ -455,7 +456,7 @@ class BillsInTheMonthTests(TestCase):
         self.assertEqual(totals["bills_unpaid_cents"], 10000)
 
     def test_no_bills_marker_is_the_pace(self):
-        Category.objects.filter(id=self.streaming.id).update(budget_kind="monthly")
+        Category.objects.filter(id=self.streaming.id).update(budget_kind="top_up")
         summary = self._summary()
         self.assertEqual(summary["totals"]["marker"], summary["pace"])
 
