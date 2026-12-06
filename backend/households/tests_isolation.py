@@ -57,6 +57,7 @@ NO_FOREIGN_IDS = {
     ("post", "api/household/switch/"),  # tests_api: SwitchTests
     ("post", "api/^accounts/$"),  # no links in the body
     ("put", "api/budgets/settings/"),  # no links in the body
+    ("post", "api/budgets/fill-all/"),  # only a month
     ("post", "api/^transactions/categorize/$"),  # no body
     ("post", "api/backup/restore/"),  # backup/tests.py: TwoHouseholdsTests
     ("post", "api/bank-sync/credentials/"),  # no links in the body
@@ -265,6 +266,7 @@ class ForeignIdTests(Case):
             "year": 2027,
             "category_id": self.theirs["category"].pk if source != MISSING else MISSING,
             "line_id": self.theirs["income"].pk if source != MISSING else MISSING,
+            "month": "2027-01",
         }
 
     def their_token(self):
@@ -292,6 +294,7 @@ class ForeignIdTests(Case):
             # A's own, so B's line id answers like a missing one.
             ("api/budgets/plans/current/", theirs["income"]),
             ("api/budgets/plans/", theirs["plan"]),
+            ("api/budgets/fills/", theirs["category"]),
         ]
         for prefix, row in table:
             if route.startswith(prefix):
@@ -430,6 +433,24 @@ class ForeignBodyTests(Case):
                     "paid_from": mine["account"].pk,
                     "payment_category": theirs["category"].pk,
                 },
+            ),
+            (
+                "put",
+                "api/budgets/fills/",
+                "/api/budgets/fills/",
+                {"month": "2027-01", "fills": [{"category_id": theirs["category"].pk, "month": "2027-01", "amount_cents": 1}]},
+            ),
+            (
+                "post",
+                "api/budgets/move/",
+                "/api/budgets/move/",
+                {"month": "2027-01", "from": mine["category"].pk, "to": theirs["category"].pk, "amount_cents": 1},
+            ),
+            (
+                "post",
+                None,
+                "/api/budgets/move/",
+                {"month": "2027-01", "from": theirs["category"].pk, "to": None, "amount_cents": 1},
             ),
         ]
 
