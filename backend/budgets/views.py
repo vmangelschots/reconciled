@@ -1,5 +1,5 @@
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Sum
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -12,7 +12,9 @@ from . import utils
 from .bill_changes import apply_bills
 from .defaults import set_default
 from .loan_categories import active_loans, loan_categories
-from .models import AMOUNT_KINDS, YEARLY_KINDS, Bill, BudgetSettings, Category, CategoryLimit, YearlyBudget
+from .models import AMOUNT_KINDS, YEARLY_KINDS, Bill, BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
+from .envelopes import outflow_by_category, pot_of
+from .summary import budgeted_categories, monthly_limits
 from .serializers import CategorySerializer
 from .month import month_budget
 from .utils import parse_due, parse_month
@@ -244,9 +246,35 @@ class CategoryViewSet(viewsets.ModelViewSet):
             category.limits.all().delete()
             category.yearly_budgets.all().delete()
             category.bills.all().delete()
+            # Its balance goes back to To assign by itself: To assign is
+            # what no pot holds.
+            category.fills.all().delete()
             category.budget_kind = Category.BudgetKind.NONE
             category.save(update_fields=["budget_kind", "updated_at"])
         return self._category_response(category)
+
+    @set_budget.mapping.get
+    def removal(self, request, pk=None):
+        """What removing the pot takes away, for the dialog that asks first:
+        {fill_count, override_count, balance_cents} - the balance goes back
+        to To assign, below zero it comes out of it. See "Removing a budget
+        asks first"."""
+        category = self.get_object()
+        start = BudgetSettings.load().start_month
+        balance = 0
+        if start is not None and category.budget_kind != Category.BudgetKind.NONE:
+            categories = list(budgeted_categories())
+            mapping = pot_of(categories)
+            balance = (category.fills.filter(month__gte=start).aggregate(total=Sum("amount_cents"))["total"] or 0) - sum(
+                cents for cid, cents in outflow_by_category(start).items() if mapping.get(cid) == category.id
+            )
+        return Response(
+            {
+                "fill_count": category.fills.count(),
+                "override_count": category.limits.filter(month__isnull=False).count(),
+                "balance_cents": balance,
+            }
+        )
 
     def _category_response(self, category):
         return Response(CategorySerializer(self.get_queryset().get(pk=category.pk), context=self.get_serializer_context()).data)
@@ -354,18 +382,94 @@ def _format_month(value):
 
 
 class BudgetSettingsView(APIView):
-    """The budgeting start month: {start_month: "YYYY-MM" | null} - see
-    openspec/specs/yearly-budgets."""
+    """The envelopes' start month - see openspec/specs/envelopes, "The start
+    month". GET: {start_month, removed_caps, monthly}, `monthly` being the
+    budgets the switch-over asks about. PUT {start_month, confirm}: moves it.
+    It can't be cleared, and moving it later answers 409 with the fills it
+    would remove until `confirm` is true."""
 
     def get(self, request):
-        return Response({"start_month": _format_month(BudgetSettings.load().start_month)})
+        return Response(settings_response(BudgetSettings.load()))
 
     def put(self, request):
+        settings = BudgetSettings.load()
         try:
             start_month = parse_month(request.data.get("start_month"))
         except ValueError as exc:
             return Response({"start_month": str(exc)}, status=400)
+        if settings.start_month is None:
+            return Response({"detail": "Switch over to envelopes first."}, status=400)
+        if start_month is None:
+            return Response({"start_month": "Envelopes need a start month; it can be moved, not cleared."}, status=400)
+        removed = PotFill.objects.filter(month__lt=start_month).select_related("category").order_by("month", "category__name")
+        if removed and not request.data.get("confirm"):
+            return Response(
+                {
+                    "detail": f"Fills before {start_month:%B %Y} will be removed.",
+                    "fills_removed": [
+                        {
+                            "category_id": f.category_id,
+                            "category_name": f.category.name,
+                            "month": _format_month(f.month),
+                            "amount_cents": f.amount_cents,
+                        }
+                        for f in removed
+                    ],
+                },
+                status=409,
+            )
+        with transaction.atomic():
+            removed.delete()
+            settings.start_month = start_month
+            settings.save()
+        return Response(settings_response(settings))
+
+
+SWITCH_KINDS = {Category.BudgetKind.TOP_UP, Category.BudgetKind.ADD_MONTHLY}
+
+
+def settings_response(settings):
+    monthly = []
+    if settings.start_month is None:
+        amounts, _ = monthly_limits(utils.today().replace(day=1), loan_lines={})
+        monthly = [
+            {"category_id": c.id, "category_name": c.name, "amount_cents": amounts.get(c.id), "kind": c.budget_kind}
+            for c in budgeted_categories().filter(budget_kind__in=SWITCH_KINDS).order_by("name")
+        ]
+    return {
+        "start_month": _format_month(settings.start_month),
+        "removed_caps": settings.removed_caps,
+        "monthly": monthly,
+    }
+
+
+class SwitchOverView(APIView):
+    """POST {start_month, kinds: {category id: "top_up" | "add_monthly"}}:
+    start envelopes, every pot empty - see "Switching over to envelopes"."""
+
+    def post(self, request):
         settings = BudgetSettings.load()
-        settings.start_month = start_month
-        settings.save()
-        return Response({"start_month": _format_month(start_month)})
+        if settings.start_month is not None:
+            return Response({"detail": "Envelopes have started already."}, status=400)
+        try:
+            start_month = parse_month(request.data.get("start_month"))
+        except ValueError as exc:
+            return Response({"start_month": str(exc)}, status=400)
+        if start_month is None:
+            return Response({"start_month": "Choose the month envelopes start in."}, status=400)
+        kinds = request.data.get("kinds") or {}
+        if not isinstance(kinds, dict) or any(k not in SWITCH_KINDS for k in kinds.values()):
+            return Response({"kinds": "Each monthly budget tops up to or adds its amount."}, status=400)
+        monthly = {c.id: c for c in budgeted_categories().filter(budget_kind__in=SWITCH_KINDS)}
+        with transaction.atomic():
+            for category_id, kind in kinds.items():
+                category = monthly.get(int(category_id)) if str(category_id).isdigit() else None
+                if category is None:
+                    return Response({"kinds": f"No monthly budget {category_id}."}, status=400)
+                if category.budget_kind != kind:
+                    category.budget_kind = kind
+                    category.save(update_fields=["budget_kind", "updated_at"])
+            PotFill.objects.all().delete()
+            settings.start_month = start_month
+            settings.save()
+        return Response(settings_response(settings))

@@ -19,8 +19,8 @@
 - [x] 3.1 Add `GET envelopes`, `PUT fills/<category>/<month>` and the batch `PUT fills`, rejecting months before the start, each write returning the fresh headline (design 8); verify with API tests for "Typing a fill", "Lowering a fill", "Before the start" and household isolation
 - [x] 3.2 Add Autofill, Fill all (returning before/after) and Undo through the batch endpoint; verify with tests for "Autofill Groceries", "Autofill again changes nothing", "Filling January", "A pot filled more by hand", "Undo" and "A pot for a project"
 - [x] 3.3 Add Move with `lower_yearly` only for Yearly sources, writing both fills (and the yearly row) atomically; verify with tests for "From Clothing to Car", "Back to To assign", "Catching up later", "Lowering the budget" and "Not for Top up to"
-- [ ] 3.4 Add the start month and switch-over endpoints: switch-over with start month and Top up to / Add each month per monthly category, moving the start month later deleting earlier fills, no clearing, and `removed_caps` in the response; verify with tests for "Switching in December", "A cap is removed", "Moving the start later" and "No clearing"
-- [ ] 3.5 Update removing a pot (fills deleted, balance back to To assign, dialog data with fills and amount back) and month amounts; verify with tests for "Remove a monthly budget", "A parent becomes a group", "Confirm the removal", "A negative pot", "Nothing to list" and "Back to the default"
+- [x] 3.4 Add the start month and switch-over endpoints: switch-over with start month and Top up to / Add each month per monthly category, moving the start month later deleting earlier fills, no clearing, and `removed_caps` in the response; verify with tests for "Switching in December", "A cap is removed", "Moving the start later" and "No clearing"
+- [x] 3.5 Update removing a pot (fills deleted, balance back to To assign, dialog data with fills and amount back) and month amounts; verify with tests for "Remove a monthly budget", "A parent becomes a group", "Confirm the removal", "A negative pot", "Nothing to list" and "Back to the default"
 
 ## 4. Transfers
 

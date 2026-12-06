@@ -209,3 +209,127 @@ class MoveTests(EnvelopeApiTestCase):
 
     def test_a_move_needs_an_amount(self):
         self.assertEqual(self.move(self.clothing, self.car, 0).status_code, 400)
+
+
+@patch("budgets.utils.today", lambda: date(2026, 12, 6))
+class SwitchOverTests(EnvelopeApiTestCase):
+    def setUp(self):
+        super().setUp()
+        Category.objects.filter(pk=self.medical.pk).update(budget_kind=Category.BudgetKind.TOP_UP)
+        BudgetSettings.objects.update(
+            start_month=None,
+            removed_caps=[{"category_id": 9, "name": "Restaurant", "parent_name": "Food", "held": "€100.00 a month"}],
+        )
+
+    def switch(self, **body):
+        return self.post("switch-over", body)
+
+    def test_the_switch_over_asks_about_monthly_budgets(self):
+        response = self.client.get(reverse("budget-settings")).json()
+        self.assertIsNone(response["start_month"])
+        self.assertEqual(
+            [(m["category_name"], m["amount_cents"], m["kind"]) for m in response["monthly"]],
+            [("Groceries", 80000, "top_up"), ("Medical", 15000, "top_up")],
+        )
+
+    def test_switching_in_december(self):
+        response = self.switch(start_month="2027-01", kinds={str(self.medical.id): "add_monthly"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["start_month"], "2027-01")
+        self.medical.refresh_from_db()
+        self.groceries.refresh_from_db()
+        self.assertEqual((self.groceries.budget_kind, self.medical.budget_kind), ("top_up", "add_monthly"))
+        self.assertFalse(PotFill.objects.exists())
+
+    def test_a_cap_is_removed(self):
+        removed = self.client.get(reverse("budget-settings")).json()["removed_caps"]
+        self.assertEqual([(c["name"], c["parent_name"]) for c in removed], [("Restaurant", "Food")])
+
+    def test_only_once(self):
+        self.switch(start_month="2027-01")
+        self.assertEqual(self.switch(start_month="2027-02").status_code, 400)
+
+    def test_another_kind_is_rejected(self):
+        response = self.switch(start_month="2027-01", kinds={str(self.medical.id): "yearly"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIsNone(BudgetSettings.load().start_month)
+
+
+class StartMonthTests(EnvelopeApiTestCase):
+    def put_start(self, **body):
+        return self.client.put(reverse("budget-settings"), body, format="json")
+
+    def test_moving_the_start_later(self):
+        PotFill.objects.create(category=self.groceries, month=JAN, amount_cents=80000)
+        PotFill.objects.create(category=self.groceries, month=date(2027, 2, 1), amount_cents=1000)
+        response = self.put_start(start_month="2027-02")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual([f["month"] for f in response.json()["fills_removed"]], ["2027-01"])
+        self.assertEqual(BudgetSettings.load().start_month, JAN)
+        self.assertEqual(self.put_start(start_month="2027-02", confirm=True).status_code, 200)
+        self.assertEqual(list(PotFill.objects.values_list("month", flat=True)), [date(2027, 2, 1)])
+        self.assertEqual(BudgetSettings.load().start_month, date(2027, 2, 1))
+
+    def test_moving_it_earlier(self):
+        self.assertEqual(self.put_start(start_month="2026-11").json()["start_month"], "2026-11")
+
+    def test_no_clearing(self):
+        self.assertEqual(self.put_start(start_month=None).status_code, 400)
+        self.assertEqual(BudgetSettings.load().start_month, JAN)
+
+
+class RemovePotTests(EnvelopeApiTestCase):
+    def setUp(self):
+        super().setUp()
+        PotFill.objects.create(category=self.groceries, month=JAN, amount_cents=40000)
+        make_limit(category=self.groceries, month=date(2027, 12, 1), limit_cents=60000)
+        Transaction.objects.create(
+            account=self.crelan, date=date(2027, 1, 5), amount_cents=-28000, payee="x", category=self.groceries
+        )
+
+    def url(self, category):
+        return reverse("category-set-budget", args=[category.id])
+
+    def to_assign(self):
+        return self.client.get(reverse("envelopes"), {"month": "2027-01"}).json()["headline"]["to_assign_cents"]
+
+    def test_confirm_the_removal(self):
+        self.assertEqual(
+            self.client.get(self.url(self.groceries)).json(),
+            {"fill_count": 1, "override_count": 1, "balance_cents": 12000},
+        )
+        self.assertTrue(PotFill.objects.filter(category=self.groceries).exists())
+
+    def test_remove_a_monthly_budget(self):
+        before = self.to_assign()
+        self.assertEqual(self.client.delete(self.url(self.groceries)).status_code, 200)
+        self.groceries.refresh_from_db()
+        self.assertEqual(self.groceries.budget_kind, "none")
+        self.assertFalse(PotFill.objects.filter(category=self.groceries).exists())
+        self.assertEqual(self.to_assign(), before + 12000)
+
+    def test_a_negative_pot(self):
+        Transaction.objects.create(
+            account=self.crelan, date=date(2027, 1, 6), amount_cents=-24000, payee="x", category=self.groceries
+        )
+        self.assertEqual(self.client.get(self.url(self.groceries)).json()["balance_cents"], -12000)
+
+    def test_nothing_to_list(self):
+        streaming = Category.objects.create(name="Streaming", budget_kind=Category.BudgetKind.BILLS)
+        self.assertEqual(
+            self.client.get(self.url(streaming)).json(), {"fill_count": 0, "override_count": 0, "balance_cents": 0}
+        )
+
+    def test_a_parent_becomes_a_group(self):
+        restaurant = Category.objects.create(name="Restaurant", parent=self.groceries)
+        self.client.delete(self.url(self.groceries))
+        response = self.client.put(self.url(restaurant), {"kind": "manual"}, format="json")
+        self.assertEqual(response.status_code, 200)
+
+    @patch("budgets.utils.today", lambda: date(2027, 12, 3))
+    def test_back_to_the_default(self):
+        url = reverse("category-set-limit", args=[self.groceries.id])
+        self.assertEqual(self.client.delete(f"{url}?month=2027-12").status_code, 200)
+        month = self.client.get(reverse("envelopes"), {"month": "2027-12"}).json()
+        groceries = next(p for p in month["pots"] if p["category_name"] == "Groceries")
+        self.assertEqual(groceries["rule"]["amount_cents"], 80000)

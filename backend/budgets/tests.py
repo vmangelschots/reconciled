@@ -12,6 +12,7 @@ from transactions.models import Transaction
 from transactions.splits import SplitLine, save_split
 from transactions.transfers import link_transfer
 
+from .utils import parse_month
 from .models import Bill, BudgetSettings, Category, CategoryLimit, YearlyBudget
 from .summary import budget_rows, budget_totals, yearly_spent_cents
 
@@ -845,7 +846,7 @@ class YearlySummaryTests(TestCase):
         return self.client.get(reverse("budget-summary"), {"month": month}).json()
 
     def _set_start(self, start_month):
-        return self.client.put(reverse("budget-settings"), {"start_month": start_month}, format="json")
+        BudgetSettings.objects.update_or_create(defaults={"start_month": parse_month(start_month)})
 
     def test_viewing_october(self):
         self._set_start("2026-10")
@@ -863,22 +864,12 @@ class YearlySummaryTests(TestCase):
         self.assertEqual(summary["categories"], [])
         self.assertEqual(summary["uncategorized_spent_cents"], 0)
 
-    def test_set_the_start_month(self):
-        self.assertEqual(self._summary()["yearly"]["categories"][0]["budget_cents"], 120000)
-        response = self._set_start("2026-10")
-        self.assertEqual(response.json(), {"start_month": "2026-10"})
-        self.assertEqual(self.client.get(reverse("budget-settings")).json(), {"start_month": "2026-10"})
-        self.assertEqual(self._summary()["yearly"]["categories"][0]["budget_cents"], 30000)
-
-    def test_clear_the_start_month(self):
-        self._set_start("2026-10")
-        self.assertEqual(self._set_start(None).json(), {"start_month": None})
-        self.assertEqual(self._summary()["yearly"]["categories"][0]["budget_cents"], 120000)
-
     def test_viewing_a_month_before_the_start(self):
         self._set_start("2026-10")
         yearly = self._summary("2026-09")["yearly"]
         self.assertEqual((yearly["starts"], yearly["categories"]), ("2026-10-01", []))
 
     def test_reject_a_malformed_start_month(self):
-        self.assertEqual(self._set_start("October").status_code, 400)
+        self._set_start("2026-10")
+        response = self.client.put(reverse("budget-settings"), {"start_month": "October"}, format="json")
+        self.assertEqual(response.status_code, 400)

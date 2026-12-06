@@ -435,6 +435,12 @@ class ForeignBodyTests(Case):
                 },
             ),
             (
+                "post",
+                "api/budgets/switch-over/",
+                "/api/budgets/switch-over/",
+                {"start_month": "2027-01", "kinds": {str(theirs["category"].pk): "add_monthly"}},
+            ),
+            (
                 "put",
                 "api/budgets/fills/",
                 "/api/budgets/fills/",
