@@ -14,7 +14,7 @@ from datetime import date
 
 from django.db.models import Sum
 
-from accounts.models import Account, TYPE_TIERS
+from accounts.models import BUDGET_TYPES, Account
 from transactions.models import Transaction
 
 from .attention import attention_bills
@@ -27,8 +27,6 @@ from .utils import month_range
 from .yearly import prorated_cents, values_for_year
 
 Kind = Category.BudgetKind
-BUDGET_TIERS = {"everyday", "savings"}
-BUDGET_TYPES = [t for t, tier in TYPE_TIERS.items() if tier in BUDGET_TIERS]
 
 
 def previous_month(month):

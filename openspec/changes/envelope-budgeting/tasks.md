@@ -24,7 +24,7 @@
 
 ## 4. Transfers
 
-- [ ] 4.1 Allow a category on the budget side of an external transfer without unlinking, reject it on the other side, keep internal transfers as they are, and count it in pots but not in the spending report; verify with tests for "Investing every month", "Not on the investment side", "A bond matures", "Picking a category unlinks" and an unchanged spending report test with a categorized external transfer
+- [x] 4.1 Allow a category on the budget side of an external transfer without unlinking, reject it on the other side, keep internal transfers as they are, and count it in pots but not in the spending report; verify with tests for "Investing every month", "Not on the investment side", "A bond matures", "Picking a category unlinks" and an unchanged spending report test with a categorized external transfer
 - [ ] 4.2 Let the category picker offer categories on an external transfer's budget side and show "→ Funds" with its category in the ledger; verify with component tests for "The ledger shows both" and the picker on an external transfer; then run `npm test`
 
 ## 5. Budgets page

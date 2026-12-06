@@ -9,7 +9,7 @@ from budgets.tabs import TAB_GROUP_ERROR
 from transactions.categorize import assign_category, category_fields
 from transactions.models import Transaction
 from transactions.splits import SplitError, SplitLine, save_split, unsplit
-from transactions.transfers import TransferError, link_transfer
+from transactions.transfers import TransferError, link_transfer, no_category_message, takes_no_category
 
 from ..registry import Arg, ToolError, tool
 from .reference import _detail, _ledger
@@ -145,8 +145,9 @@ def add_transaction(
     f"""
     Give up to {MAX_CATEGORIZE} transactions the same category, or make each a transfer to the same account. Give
     exactly one of category_id and transfer_account_id. A split transaction has no category of its own: categorize
-    its parts by their own ids (from get_transaction), or unsplit it. Giving a transfer a category unlinks it, as
-    in the ledger. Value adjustments can't be categorized. All or nothing: if one id is refused, none changes.
+    its parts by their own ids (from get_transaction), or unsplit it. Giving a transfer between budget accounts a
+    category unlinks it, as in the ledger; an external transfer (to or from an investment, property or loan account)
+    keeps its link and takes a category on its budget-account side only. Value adjustments can't be categorized. All or nothing: if one id is refused, none changes.
     Returns the transactions as get_transaction does.
     """,
     [
@@ -187,6 +188,8 @@ def categorize_transactions(transaction_ids, category_id=None, transfer_account_
                 f"Transaction {pk} is split. Categorize its parts (ids from get_transaction) or unsplit it. "
                 "Nothing was changed."
             )
+        if category is not None and transfer_account is None and takes_no_category(txn):
+            raise ToolError(f"Transaction {pk}: {no_category_message(txn)} Nothing was changed.")
 
     for pk in ids:
         if transfer_account is not None:
