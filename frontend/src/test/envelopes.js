@@ -38,7 +38,7 @@ export function envelopes(pots, fields = {}) {
     started: true,
     current: true,
     pots,
-    no_pot: [],
+    income: [],
     headline: {
       to_assign_cents: 0,
       shortfall_cents: 0,

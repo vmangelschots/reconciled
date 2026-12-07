@@ -51,7 +51,7 @@ describe("envelopes API", () => {
         { method: "POST", body: { month: "2027-07", from: 3, to: null, amount_cents: 5000, lower_yearly: false } },
       ],
       ["/api/budgets/settings/", { method: "PUT", body: { start_month: "2027-02", confirm: true } }],
-      ["/api/budgets/switch-over/", { method: "POST", body: { start_month: "2027-01", kinds: { 9: "top_up" } } }],
+      ["/api/budgets/switch-over/", { method: "POST", body: { start_month: "2027-01", kinds: { 9: "top_up" }, income: [] } }],
     ]);
   });
 });

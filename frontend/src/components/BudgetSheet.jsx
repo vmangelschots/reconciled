@@ -1,16 +1,16 @@
 import { AlertTriangle, CalendarClock, Check, ChevronDown, ChevronRight, Landmark, Plus, TrendingDown, TrendingUp } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { addBillFromPayment, setCategoryBills } from "../api/categories";
+import { addBillFromPayment, combineCategory, getSplitPreview, setCategoryBills, splitCategory } from "../api/categories";
 import { useSpendingCell } from "../hooks/useSpendingCell";
 import { BILL_TONE, billLabel, reviewItems } from "../lib/budgetOverview";
 import { money, ruleCaption } from "../lib/envelopes";
 import { formatDayMonth } from "../lib/yearlyBudgets";
 import { formatMoney } from "../lib/money";
 import { currentMonth, monthLabel, monthName } from "../lib/months";
-import { BudgetEditor, RemovePot } from "./BudgetEditor";
+import { BudgetEditor, RemoveRule } from "./BudgetEditor";
 import { SpendingRows } from "./SpendingRows";
-import { DialogTitle } from "./ui/Dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/Dialog";
 import { BillBar } from "./BillBar";
 import { ProgressBar } from "./ui/ProgressBar";
 import { Stat } from "./ui/Stat";
@@ -205,7 +205,7 @@ function BillsBody({ row, category, month, startMonth, spending, categories, onS
           <h3 className="text-xs font-medium tracking-wide text-ink-muted uppercase">Bills</h3>
           {!isLoan && !editing && (
             <span className="flex items-center gap-1">
-              <RemovePot category={category} onSaved={onSaved} className="h-7 px-2" />
+              <RemoveRule category={category} onSaved={onSaved} className="h-7 px-2" />
               <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-accent" onClick={() => setEditing(true)}>
                 Edit bills
               </Button>
@@ -290,8 +290,8 @@ function PotFigures({ pot, month, onAutofill }) {
           <ProgressBar label={extra.text} {...extra.bar} />
         </div>
       )}
-      {pot.kind === "manual" ? (
-        <p className="text-xs text-ink-muted">Manual: fill it by hand or move money in.</p>
+      {pot.kind === "manual" && !(toFill > 0) ? (
+        <p className="text-xs text-ink-muted">No rule: fill it by hand, or Fill all covers what it spends.</p>
       ) : toFill == null ? null : toFill > 0 ? (
         <p className="flex items-center gap-2 text-xs text-ink-secondary">
           {money(toFill)} still to fill for {monthName(month)}
@@ -355,7 +355,8 @@ function SheetBody({ entry, category, month, startMonth, categories, onAutofill,
       <div className="border-b border-border px-5 py-4">
         {entry.coveredBy ? (
           <p className="text-sm text-ink-secondary">
-            {entry.coveredBy.name} holds the pot. Remove {entry.coveredBy.name}&apos;s pot to give {entry.name} its own.{" "}
+            {entry.coveredBy.name} holds the pot. Split {entry.coveredBy.name} into subcategory pots to give{" "}
+            {entry.name} its own.{" "}
             <button type="button" className="text-accent hover:underline" onClick={() => onOpen(entry.coveredBy.id)}>
               Open {entry.coveredBy.name}
             </button>
@@ -373,12 +374,107 @@ function SheetBody({ entry, category, month, startMonth, categories, onAutofill,
             onCancel={onClose}
           />
         )}
+        {category && <CoverActions category={category} categories={categories} onSaved={onSaved} />}
       </div>
       <h3 className="px-5 pt-4 text-xs font-medium tracking-wide text-ink-muted uppercase">
         Transactions in {monthLabel(month)}
       </h3>
       <SpendingRows spending={spending} categories={categories} emptyText="No transactions this month." />
       <CategoriesLink />
+    </div>
+  );
+}
+
+/**
+ * A parent's "Make one pot for <Parent>" or "Split into subcategory pots" -
+ * see openspec/specs/envelopes, "Make one pot or split it". Splitting first
+ * shows each pot's balance after it.
+ */
+function CoverActions({ category, categories, onSaved }) {
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const subs = categories.filter((c) => c.parent === category.id);
+  if (category.parent != null || subs.length === 0 || category.budget_kind === "income") return null;
+  const covers = category.covers_subcategories;
+  const ruleKinds = new Set(["manual", "income"]);
+  const hasRule = !ruleKinds.has(category.budget_kind);
+  const subRules = subs.filter((c) => !ruleKinds.has(c.budget_kind));
+  // A parent with a rule covers; one whose subcategories have rules can't.
+  if (covers && hasRule) return null;
+  if (!covers && subRules.length > 0) return null;
+
+  async function run(fn, message) {
+    setBusy(true);
+    try {
+      await fn();
+      onSaved(category.id, true, message);
+    } catch (e) {
+      toast.error(e.data?.detail ?? e.message);
+    } finally {
+      setBusy(false);
+      setPreview(null);
+    }
+  }
+
+  async function askSplit() {
+    try {
+      setPreview((await getSplitPreview(category.id)).pots);
+    } catch (e) {
+      toast.error(e.data?.detail ?? e.message);
+    }
+  }
+
+  return (
+    <div className="mt-3 border-t border-border pt-3">
+      {covers ? (
+        <Button type="button" size="sm" variant="ghost" className="text-accent" disabled={busy} onClick={askSplit}>
+          Split into subcategory pots
+        </Button>
+      ) : (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          className="text-accent"
+          disabled={busy}
+          onClick={() => run(() => combineCategory(category.id), `${category.name} is one pot now.`)}
+        >
+          Make one pot for {category.name}
+        </Button>
+      )}
+      <Dialog open={preview != null} onOpenChange={(open) => !open && setPreview(null)}>
+        <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Split {category.name}?</DialogTitle>
+            <DialogDescription>
+              Each subcategory gets its own pot, holding what it spent since envelopes started. {category.name} keeps
+              its fills.
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="flex flex-col divide-y divide-border text-sm" aria-label="Balances after splitting">
+            {(preview ?? []).map((p) => (
+              <li key={p.category_id} className="flex justify-between py-1.5">
+                <span>{p.category_name}</span>
+                <span className={p.balance_cents < 0 ? "num text-critical" : "num text-ink-secondary"}>
+                  {money(p.balance_cents)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setPreview(null)}>
+              Cancel
+            </Button>
+            <Button
+              disabled={busy}
+              onClick={() => run(() => splitCategory(category.id), `${category.name}'s subcategories have their own pots now.`)}
+            >
+              Split
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -394,10 +490,13 @@ function SheetHeader({ entry, month, onAutofill }) {
       </div>
       {pot ? (
         <PotFigures pot={pot} month={month} onAutofill={() => onAutofill(pot)} />
+      ) : entry.income ? (
+        <p className="num text-sm text-ink-secondary">
+          Income: {money(entry.inCents ?? 0)} into To assign in {monthName(month)}
+        </p>
       ) : (
         <p className="num text-sm text-ink-secondary">
           {money(entry.spentCents ?? 0)} spent in {monthName(month)}
-          {entry.coveredBy ? "" : ", from To assign"}
         </p>
       )}
       {pot?.kind === "bills" && pot.bills?.length > 0 && (
@@ -440,8 +539,8 @@ function entryFor(categoryId, envelopes, table) {
       };
     }
   }
-  const none = envelopes.no_pot.find((c) => c.category_id === categoryId);
-  if (none) return { id: categoryId, name: none.category_name, spentCents: none.spent_cents };
+  const income = (envelopes.income ?? []).find((c) => c.category_id === categoryId);
+  if (income) return { id: categoryId, name: income.category_name, inCents: income.in_cents, income: true };
   return null;
 }
 

@@ -184,7 +184,7 @@ function ForecastSummary({ forecast, hasExpected, onAddIncome }) {
         <Stat label={`In ${horizonDays} days`} size="sm" value={whole(end.balance_cents)} detail={formatDayMonth(end.date)} />
       </div>
       <div className="flex flex-col gap-1 text-xs text-ink-muted">
-        <span>Bills, loans, pots and expected items. Spending without a pot isn&apos;t included.</span>
+        <span>Bills, loans, pots and expected items. Pots without a rule aren&apos;t included.</span>
         {stale && <span className="text-warning">{stale}</span>}
       </div>
       {!hasIncome && hasExpected && <NoIncomeNote onAddIncome={onAddIncome} />}

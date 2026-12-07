@@ -129,7 +129,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 9, 24));
   categoriesApi.listCategories.mockResolvedValue(CATEGORIES);
   budgetsApi.getEnvelopes.mockImplementation(async (month) => ({
-    month, start_month: "2026-01", started: true, current: true, pots: [], no_pot: [],
+    month, start_month: "2026-01", started: true, current: true, pots: [], income: [],
     headline: {
       to_assign_cents: 0, shortfall_cents: 0, waiting_cents: 0, filled_cents: 0, spent_cents: 0, fill_all_cents: 0,
       verdict: { kind: "open", to_fill: 0, below_zero: 0 },
@@ -473,7 +473,7 @@ describe("Drafts", () => {
     plansApi.removePlanBudget.mockResolvedValue({});
     renderPage("/budgets?view=year&year=2027&plan=7");
     await userEvent.click(await screen.findByRole("button", { name: "Open Groceries" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove pot" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove rule" }));
 
     expect(plansApi.removePlanBudget).toHaveBeenCalledWith(7, 1);
   });

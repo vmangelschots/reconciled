@@ -27,6 +27,7 @@ const GROUPS = [
   { label: "Every month", kinds: ["top_up", "add_monthly", "save_up"] },
   { label: "Towards a year or date", kinds: ["yearly", "target"] },
   { label: "Other", kinds: ["bills", "manual"] },
+  { label: "Not a pot", kinds: ["income"] },
 ];
 
 const MONTHS = Array.from({ length: 12 }, (_, i) => ({
@@ -53,18 +54,20 @@ function listed(names) {
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-function hasPot(category) {
-  return (category.budget_kind ?? "none") !== "none";
+// A pot with a fill rule: not a pot without one, not Income.
+function hasRule(category) {
+  const kind = category.budget_kind ?? "manual";
+  return kind !== "manual" && kind !== "income";
 }
 
 // What a category's saved rule holds, as phrases ("the €400 rule", "1
 // month amount"), for saying what switching or removing deletes.
 function ruleParts(category, removing = false) {
-  const kind = category.budget_kind ?? "none";
+  const kind = category.budget_kind ?? "manual";
   if (MONTHLY_KINDS.has(kind)) {
     const { default_cents: defaultCents, override_count: overrides = 0 } = category.monthly_limits ?? {};
     return [
-      defaultCents != null && (removing ? `the ${money(defaultCents)} rule` : `the ${money(defaultCents)} monthly amount`),
+      defaultCents != null && (removing ? `the ${money(defaultCents)} amount` : `the ${money(defaultCents)} monthly amount`),
       overrides > 0 && plural(overrides, "month amount", "month amounts"),
     ].filter(Boolean);
   }
@@ -79,7 +82,7 @@ function ruleParts(category, removing = false) {
 // What switching rule would remove, as a sentence, or null - see
 // specs/budgets, "Switching to or from monthly drops the old amounts".
 function droppedSentence(category, kind) {
-  const from = category.budget_kind ?? "none";
+  const from = category.budget_kind ?? "manual";
   if (from === kind) return null;
   if (MONTHLY_KINDS.has(from) && MONTHLY_KINDS.has(kind)) return null;
   if (YEARLY_KINDS.has(from) && YEARLY_KINDS.has(kind)) return null;
@@ -89,46 +92,40 @@ function droppedSentence(category, kind) {
 }
 
 /**
- * Remove pot and the dialog that asks first - see specs/budgets, "Removing
- * a budget asks first": what the saved rule holds, the fills, and what goes
- * back to To assign (or comes out of it, for a pot below zero).
+ * Remove rule - see specs/budgets, "Removing a budget asks first". The pot
+ * stays with its fills and balance; a dialog says what the rule holds that
+ * goes, and a rule holding nothing goes at once, with Undo.
  */
-export function RemovePot({ category, onSaved, className }) {
-  const [removal, setRemoval] = useState(null);
+export function RemoveRule({ category, onSaved, className }) {
+  const [asking, setAsking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const toast = useToast();
-  if (!hasPot(category)) return null;
-
-  async function ask() {
-    try {
-      setRemoval(await getPotRemoval(category.id));
-    } catch (e) {
-      toast.error(e.data?.detail ?? e.message);
-    }
-  }
+  if (!hasRule(category)) return null;
+  const parts = ruleParts(category, true);
+  const kind = category.budget_kind;
 
   async function remove() {
     setSubmitting(true);
     try {
       await removeCategoryBudget(category.id);
-      onSaved(category.id, true, `${category.name} has no pot now.`);
+      // Nothing was held, so putting the rule back is all Undo needs.
+      const undo =
+        parts.length === 0
+          ? {
+              run: () => setCategoryBudget(category.id, { kind }),
+              message: `${category.name} is ${KIND_LABEL[kind]} again.`,
+            }
+          : undefined;
+      onSaved(category.id, true, `${category.name} has no rule now.`, undo);
     } catch (e) {
       toast.error(e.data?.detail ?? e.message);
     } finally {
       setSubmitting(false);
-      setRemoval(null);
+      setAsking(false);
     }
   }
 
-  const parts = [...ruleParts(category, true), "its fills"];
   const what = listed(parts);
-  const balance = removal?.balance_cents ?? 0;
-  const money_ =
-    balance > 0
-      ? `${money(balance)} goes back to To assign.`
-      : balance < 0
-        ? `To assign goes down by ${money(-balance)}.`
-        : "Nothing goes back to To assign.";
   return (
     <>
       <Button
@@ -136,26 +133,27 @@ export function RemovePot({ category, onSaved, className }) {
         size="sm"
         variant="ghost"
         className={cn("text-ink-secondary hover:text-critical", className)}
-        onClick={ask}
+        disabled={submitting}
+        onClick={() => (parts.length === 0 ? remove() : setAsking(true))}
       >
         <Trash2 className="h-4 w-4" aria-hidden="true" />
-        Remove pot
+        Remove rule
       </Button>
-      <Dialog open={removal != null} onOpenChange={(open) => !open && setRemoval(null)}>
+      <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Remove {category.name}&apos;s pot?</DialogTitle>
+            <DialogTitle>Remove {category.name}&apos;s rule?</DialogTitle>
             <DialogDescription>
-              {what[0].toUpperCase()}
-              {what.slice(1)} will be removed. {money_} {category.name} then spends from To assign.
+              {what ? `${what[0].toUpperCase()}${what.slice(1)} will be removed. ` : ""}Its fills and balance stay, and
+              it becomes a pot without a rule.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setRemoval(null)}>
+            <Button variant="ghost" onClick={() => setAsking(false)}>
               Cancel
             </Button>
             <Button variant="destructive" disabled={submitting} onClick={remove}>
-              Remove pot
+              Remove rule
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -278,14 +276,13 @@ function verbFor(kind, cents, month) {
 }
 
 /**
- * A pot's rule: a picker of the seven rules (plus No pot for a category
- * without one) and a sentence with the rule's fields - see
+ * A pot's rule: a picker of the rules, No rule and Income, and a sentence with the rule's fields - see
  * specs/fill-rules and specs/budgets. `amountCents` is the viewed month's
  * amount for the monthly rules (`ownMonth` when it is the month's own),
  * `bills` the viewed month's bills.
  */
 function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMonth, bills, onSaved, onCancel }) {
-  const initialKind = category.budget_kind ?? "none";
+  const initialKind = category.budget_kind ?? "manual";
   const [kind, setKind] = useState(initialKind);
   const yearlyAmount = category.yearly?.amount_cents;
   const [amount, setAmount] = useState(
@@ -348,7 +345,7 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
             })),
           month,
         );
-      } else if (kind === "manual") {
+      } else if (kind === "manual" || kind === "income") {
         await setCategoryBudget(category.id, { kind });
       } else if (monthly && thisMonthOnly) {
         // The rule switches (Save up to with its maximum) and only the
@@ -403,10 +400,34 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
     }
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
-    if (kind === "none") {
+    if (kind === initialKind && (kind === "manual" || kind === "income")) {
       onCancel?.();
+      return;
+    }
+    if (kind === "income") {
+      // Its fills go and its balance is To assign's again - see "Income
+      // categories".
+      try {
+        const removal = await getPotRemoval(category.id);
+        if (removal.fill_count > 0 || removal.balance_cents !== 0) {
+          const balance = removal.balance_cents;
+          setConfirming(
+            `Making ${category.name} Income removes its ${plural(removal.fill_count, "fill", "fills")}. ` +
+              (balance > 0
+                ? `${money(balance)} goes back to To assign.`
+                : balance < 0
+                  ? `To assign goes down by ${money(-balance)}.`
+                  : "Nothing goes back to To assign."),
+          );
+          return;
+        }
+      } catch (e) {
+        toast.error(e.data?.detail ?? e.message);
+        return;
+      }
+      save();
       return;
     }
     if ((monthly || yearly) && (amount === "" || !Number.isFinite(cents) || cents < 0)) {
@@ -446,7 +467,6 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
       <label className="flex flex-col gap-1 text-xs font-medium tracking-wide text-ink-muted uppercase">
         Rule
         <select className={selectClass} value={kind} onChange={(e) => changeKind(e.target.value)} aria-label="Rule">
-          {initialKind === "none" && <option value="none">No pot</option>}
           {GROUPS.map((group) => (
             <optgroup key={group.label} label={group.label}>
               {group.kinds.map((k) => (
@@ -458,7 +478,7 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
           ))}
         </select>
       </label>
-      {kind !== "none" && <p className="-mt-1 text-xs text-ink-muted">{KIND_HINT[kind]}.</p>}
+      <p className="-mt-1 text-xs text-ink-muted">{KIND_HINT[kind]}.</p>
 
       <div className="flex flex-col items-start gap-3 text-sm text-ink-secondary">
         {kind === "top_up" && (
@@ -512,7 +532,8 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
         {kind === "bills" && (
           <p className="text-xs text-ink-muted">Changes apply from {monthLabel(month)} on; earlier months keep theirs.</p>
         )}
-        {kind === "manual" && <p>Fill it by typing in Filled or moving money in.</p>}
+        {kind === "manual" && <p>Type in Filled, move money in, or let Fill all cover what it spent.</p>}
+        {kind === "income" && <p>Money in {category.name} goes straight to To assign.</p>}
         {showUseDefault && (
           <p className="-mt-2 flex items-center gap-1 text-xs text-ink-muted">
             {monthName(month)} only ·
@@ -539,12 +560,12 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
         </p>
       )}
       <span className="flex flex-wrap items-center justify-between gap-2">
-        {hasPot(category) ? <RemovePot category={category} onSaved={onSaved} /> : <span />}
+        {hasRule(category) ? <RemoveRule category={category} onSaved={onSaved} /> : <span />}
         <span className="flex gap-2">
           <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" disabled={submitting || kind === "none" || capTooLow}>
+          <Button type="submit" size="sm" disabled={submitting || capTooLow}>
             Save
           </Button>
         </span>

@@ -19,13 +19,16 @@ function autofillLabel(pot) {
 }
 
 /**
- * A pot's ⋯ menu: Autofill with its amount (not for Manual pots, nor in
- * past months), Move…, Cover from… for a pot below zero, and Open - see
+ * A pot's ⋯ menu: Autofill with its amount (for a pot without a rule only
+ * when it is below its proposal, never in past months), Move…, Cover from… for a pot below zero, and Open - see
  * openspec/specs/envelopes.
  */
 export function PotMenu({ pot, onAutofill, onMove, onCover, onOpen }) {
   const [open, setOpen] = useState(false);
-  const autofill = pot.kind !== "manual" ? autofillLabel(pot) : null;
+  const autofill =
+    pot.kind !== "manual" || (pot.proposal_cents != null && pot.filled_cents < pot.proposal_cents)
+      ? autofillLabel(pot)
+      : null;
   const choose = (fn) => () => {
     setOpen(false);
     fn();

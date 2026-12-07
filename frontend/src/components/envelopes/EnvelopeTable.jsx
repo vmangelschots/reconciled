@@ -58,7 +58,9 @@ function PotRow({ row, month, pending, highlight, actions }) {
             pending={pending}
             toFillCents={toFillCents}
             proposalLabel={`Proposal for ${monthName(month)}: ${money(pot.proposal_cents ?? 0)}`}
-            onAutofill={pot.kind !== "manual" ? () => actions.autofill(pot) : undefined}
+            onAutofill={
+              pot.kind !== "manual" || toFillCents > 0 ? () => actions.autofill(pot) : undefined
+            }
             onCommit={(cents) => actions.fill(pot, cents)}
             onInvalid={actions.invalid}
           />
@@ -81,16 +83,18 @@ function PotRow({ row, month, pending, highlight, actions }) {
   );
 }
 
-function GroupRow({ row, potsById }) {
+function GroupRow({ row, potsById, onOpen }) {
   const sums = groupSums(row, potsById);
   return (
     <li className={GRID}>
-      <span className="flex min-w-0 flex-col">
+      <button
+        type="button"
+        onClick={() => onOpen(row.id)}
+        className="flex min-w-0 flex-col text-left hover:underline"
+        aria-label={`Open ${row.name}`}
+      >
         <span className="truncate text-sm font-medium text-ink-primary">{row.name}</span>
-        {row.directCents > 0 && (
-          <span className="truncate text-xs text-ink-muted">{whole(row.directCents)} spent directly, from To assign</span>
-        )}
-      </span>
+      </button>
       <span className={cn("num text-right text-sm sm:order-last", sums.available < 0 ? "text-critical" : "text-ink-secondary")}>
         {whole(sums.available)}
       </span>
@@ -115,15 +119,9 @@ function CoveredRow({ row, onOpen }) {
   );
 }
 
-function NoPot({ group, highlightId, onOpen }) {
-  // A pot just removed lands here: open the group so its row shows.
-  const holds = group.rows.some((r) => r.id === highlightId);
-  const [open, setOpen] = useState(holds);
-  const [held, setHeld] = useState(holds);
-  if (holds !== held) {
-    setHeld(holds);
-    if (holds) setOpen(true);
-  }
+// Income categories, collapsed at the end: what they brought into To assign.
+function IncomeRows({ group, onOpen }) {
+  const [open, setOpen] = useState(false);
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
     <>
@@ -134,23 +132,23 @@ function NoPot({ group, highlightId, onOpen }) {
           onClick={() => setOpen((v) => !v)}
           className="flex min-h-11 w-full items-center gap-2 px-4 py-2 text-left text-sm text-ink-secondary hover:bg-surface-2 sm:px-5"
         >
-          <span>No pot ({group.count})</span>
+          <span>Income ({group.count})</span>
           <Chevron className="h-4 w-4" aria-hidden="true" />
-          <span className="num ml-auto">{whole(group.spentCents)} from To assign</span>
+          <span className="num ml-auto">{whole(group.inCents)} in</span>
         </button>
       </li>
       {open &&
         group.rows.map((r) => (
-          <li key={r.id} className={cn(GRID, "py-1.5", r.id === highlightId && HIGHLIGHT)}>
+          <li key={r.id} className={cn(GRID, "py-1.5")}>
             <button
               type="button"
               onClick={() => onOpen(r.id)}
-              className={cn("flex min-w-0 flex-col text-left hover:underline", r.indent ? "pl-4 sm:pl-8" : "sm:pl-4")}
+              className="flex min-w-0 flex-col text-left hover:underline sm:pl-4"
             >
               <span className="truncate text-sm text-ink-secondary">{r.name}</span>
-              <span className="text-xs text-ink-muted">From To assign</span>
+              <span className="text-xs text-ink-muted">Into To assign</span>
             </button>
-            <span className="num text-right text-sm text-ink-secondary sm:col-start-4">{whole(r.spentCents)}</span>
+            <span className="num text-right text-sm text-ink-secondary sm:col-start-5">{whole(r.inCents)}</span>
           </li>
         ))}
     </>
@@ -177,7 +175,7 @@ export function EnvelopeTable({ table, potsById, month, waitingCents, pending, h
           <span className="text-right">Available</span>
         </li>
         {table.rows.map((row) => {
-          if (row.type === "group") return <GroupRow key={row.key} row={row} potsById={potsById} />;
+          if (row.type === "group") return <GroupRow key={row.key} row={row} potsById={potsById} onOpen={actions.open} />;
           if (row.type === "covered") return <CoveredRow key={row.key} row={row} onOpen={actions.open} />;
           const pot = potsById[row.pot.category_id];
           return (
@@ -191,7 +189,7 @@ export function EnvelopeTable({ table, potsById, month, waitingCents, pending, h
             />
           );
         })}
-        {table.noPot.count > 0 && <NoPot group={table.noPot} highlightId={[...highlight][0]} onOpen={actions.open} />}
+        {table.income.count > 0 && <IncomeRows group={table.income} onOpen={actions.open} />}
         {waitingCents !== 0 && (
           <li className="flex min-h-11 items-center gap-3 px-4 py-2 text-sm sm:px-5">
             <span className="flex-1 text-ink-secondary">Uncategorized</span>

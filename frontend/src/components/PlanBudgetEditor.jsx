@@ -324,7 +324,7 @@ export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
   async function removeBudget() {
     try {
       await removePlanBudget(plan.id, row.category_id);
-      onSaved(`${row.category_name} has no pot in ${plan.name}.`);
+      onSaved(`${row.category_name} has no rule in ${plan.name}.`);
     } catch (e) {
       toast.error(e.data?.detail ?? e.message);
     }
@@ -438,7 +438,7 @@ export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
         {row.kind !== "none" ? (
           <Button type="button" size="sm" variant="outline" className="text-ink-secondary hover:text-critical" onClick={removeBudget}>
             <Trash2 className="h-4 w-4" aria-hidden="true" />
-            Remove pot
+            Remove rule
           </Button>
         ) : (
           <span />

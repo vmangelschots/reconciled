@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getBudgetSettings } from "../../api/budgets";
 import { cn } from "../../lib/cn";
 import { KIND_LABEL, money } from "../../lib/envelopes";
 import { formatMoneyWhole as whole } from "../../lib/money";
@@ -38,8 +39,9 @@ function plural(n, one, many) {
  * envelopes": the start month, Top up to or Add each month per monthly
  * budget, and what to know (To assign starts with all Everyday and Savings
  * money; subcategory budgets under a parent's are removed). Shown while
- * there is no start month.
- * onStart(startMonth, kinds) starts them.
+ * there is no start month. Categories that brought in more than they spent
+ * are offered as Income, ticked - see "Income suggested at the switch-over".
+ * onStart(startMonth, kinds, incomeIds) starts them.
  */
 export function SwitchOver({ settings, categories, onStart }) {
   const now = currentMonth();
@@ -51,9 +53,24 @@ export function SwitchOver({ settings, categories, onStart }) {
   );
   const [all, setAll] = useState(false);
   const [starting, setStarting] = useState(false);
+  const [suggested, setSuggested] = useState(settings.income_suggestions ?? []);
+  const [untickedIncome, setUntickedIncome] = useState(() => new Set());
+
+  // The suggestions look back twelve months from the start month.
+  useEffect(() => {
+    if (start === next) return undefined;
+    let live = true;
+    getBudgetSettings(start)
+      .then((s) => live && setSuggested(s.income_suggestions ?? []))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [start, next]);
+  const shownSuggestions = start === next ? (settings.income_suggestions ?? []) : suggested;
   const monthly = settings.monthly;
   const shown = all ? monthly : monthly.slice(0, SHOWN);
-  const others = ["yearly", "target", "bills", "manual"]
+  const others = ["yearly", "target", "bills"]
     .map((kind) => [kind, categories.filter((c) => c.budget_kind === kind).length])
     .filter(([, n]) => n > 0)
     .map(([kind, n]) => `${n} ${KIND_LABEL[kind].toLowerCase()}`);
@@ -62,7 +79,11 @@ export function SwitchOver({ settings, categories, onStart }) {
   async function start_() {
     setStarting(true);
     try {
-      await onStart(start, kinds);
+      await onStart(
+        start,
+        kinds,
+        shownSuggestions.map((s) => s.category_id).filter((id) => !untickedIncome.has(id)),
+      );
     } finally {
       setStarting(false);
     }
@@ -165,7 +186,41 @@ export function SwitchOver({ settings, categories, onStart }) {
           {others.length > 0 && <p className="text-xs text-ink-muted">Also coming along: {others.join(", ")}.</p>}
         </Step>
 
-        <Step number={3} title="Good to know">
+        <Step number={3} title="Which categories are income?">
+          <p className="text-xs text-ink-muted">
+            Every category becomes a pot. Money in an Income category goes to To assign instead.
+          </p>
+          {shownSuggestions.length === 0 ? (
+            <p className="text-sm text-ink-secondary">
+              No category brought in more than it spent. You can make one Income later.
+            </p>
+          ) : (
+            <ul className="flex flex-col divide-y divide-border">
+              {shownSuggestions.map((s) => (
+                <li key={s.category_id} className="flex items-center gap-3 py-2">
+                  <label className="flex min-w-0 flex-1 items-center gap-2 text-sm text-ink-primary">
+                    <input
+                      type="checkbox"
+                      checked={!untickedIncome.has(s.category_id)}
+                      onChange={() =>
+                        setUntickedIncome((u) => {
+                          const next_ = new Set(u);
+                          if (next_.has(s.category_id)) next_.delete(s.category_id);
+                          else next_.add(s.category_id);
+                          return next_;
+                        })
+                      }
+                    />
+                    <span className="truncate">{s.parent_name ? `${s.parent_name} / ${s.category_name}` : s.category_name}</span>
+                  </label>
+                  <span className="num text-sm text-ink-secondary">{whole(s.in_cents)} in</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Step>
+
+        <Step number={4} title="Good to know">
           <ul className="flex list-disc flex-col gap-1.5 pl-4 text-sm text-ink-secondary">
             <li>
               To assign starts with {settings.budget_money_cents != null ? whole(settings.budget_money_cents) : "all your money"}: all

@@ -42,16 +42,33 @@ export function setCategoryBudget(id, { kind, amount_cents, due, cap_cents }) {
   });
 }
 
-// What removing the pot takes away, for the dialog that asks first:
-// { fill_count, override_count, balance_cents }.
+// What removing the rule takes away, and for making it Income its fills and
+// balance: { fill_count, override_count, year_count, bill_count,
+// balance_cents }.
 export function getPotRemoval(id) {
   return apiFetch(`/api/categories/${id}/budget/`);
 }
 
-// Removes a category's budget, whatever its kind: it is monthly without a
-// limit again - see specs/budgets, "Remove a category's budget".
+// Removes a pot's rule, whatever it is: it is a pot without a rule, with
+// its fills and balance - see specs/budgets, "Remove a category's budget".
 export function removeCategoryBudget(id) {
   return apiFetch(`/api/categories/${id}/budget/`, { method: "DELETE" });
+}
+
+// Makes a parent one pot for its subcategories, their fills joining its own.
+export function combineCategory(id) {
+  return apiFetch(`/api/categories/${id}/combine/`, { method: "POST" });
+}
+
+// What each pot will hold after splitting a parent: { pots: [{ category_id,
+// category_name, balance_cents }] }.
+export function getSplitPreview(id) {
+  return apiFetch(`/api/categories/${id}/split/`);
+}
+
+// Splits a covering parent into subcategory pots.
+export function splitCategory(id) {
+  return apiFetch(`/api/categories/${id}/split/`, { method: "POST" });
 }
 
 // Removes one month's ("YYYY-MM") override, so it uses the default again.

@@ -24,8 +24,8 @@ export const KIND_LABEL = {
   yearly: "Yearly",
   target: "By date",
   bills: "Bills",
-  manual: "Manual",
-  none: "No pot",
+  manual: "No rule",
+  income: "Income",
 };
 
 export const KIND_HINT = {
@@ -35,7 +35,8 @@ export const KIND_HINT = {
   yearly: "Spread a yearly amount over the months",
   target: "Have an amount ready by a date each year",
   bills: "Top up to this month's bills",
-  manual: "No rule; fill it yourself",
+  manual: "Fill it yourself; Fill all covers what it spent",
+  income: "Not a pot: money in goes to To assign",
 };
 
 // Top up to, Add each month and Save up to: a month's amount, with month
@@ -65,7 +66,7 @@ export function ruleCaption(pot) {
   const own = rule.own_month ? "this month only" : null;
   switch (pot.kind) {
     case "manual":
-      return "Manual";
+      return "No rule";
     case "bills": {
       const bills = pot.bills ?? [];
       if (bills.length === 0) return "No bills yet";
@@ -99,25 +100,25 @@ export function ruleCaption(pot) {
 
 /**
  * The table's rows, in category order: each top-level category, then its
- * subcategories.
- * - pot: a category with a pot (`indent` under a group).
- * - group: a parent without a pot that has pots under it, with their sums.
+ * subcategories - see specs/budget-overview, "One list of budgets" and "Rows
+ * without their own budget".
+ * - pot: a pot (`indent` under a group).
+ * - group: a parent that groups its subcategories' pots, with their sums.
+ *   Its own pot follows as "<Parent> (direct)" when it has a fill, spending
+ *   or a balance.
  * - covered: a subcategory spending from its parent's pot.
- * `noPot` holds the categories that spend from To assign.
+ * `income` holds the Income categories, collapsed at the end.
  */
 export function envelopeTable(envelopes) {
   const pots = envelopes.pots.map((p) => ({ ...p, caption: ruleCaption(p) }));
-  const noPot = envelopes.no_pot;
+  const income = envelopes.income ?? [];
   const byName = (a, b) => a.category_name.localeCompare(b.category_name);
-  const potIds = new Set(pots.map((p) => p.category_id));
-  const all = [...pots, ...noPot];
-  const ids = new Set(all.map((r) => r.category_id));
-  const tops = all.filter((r) => r.parent_id == null || !ids.has(r.parent_id)).sort(byName);
-  const childrenOf = (id) => all.filter((r) => r.parent_id === id).sort(byName);
-  const nameOf = Object.fromEntries(all.map((r) => [r.category_id, r.category_name]));
+  const ids = new Set(pots.map((p) => p.category_id));
+  const tops = pots.filter((r) => r.parent_id == null || !ids.has(r.parent_id)).sort(byName);
+  const childrenOf = (id) => pots.filter((r) => r.parent_id === id).sort(byName);
+  const used = (p) => p.filled_cents !== 0 || p.spent_cents !== 0 || p.available_cents !== 0 || p.carry_cents !== 0;
 
   const rows = [];
-  const noPotRows = [];
   for (const top of tops) {
     // A pot whose parent isn't listed reads "Parent / Sub".
     const label =
@@ -125,7 +126,7 @@ export function envelopeTable(envelopes) {
         ? `${top.parent_name} / ${top.category_name}`
         : top.category_name;
     const children = childrenOf(top.category_id);
-    if (potIds.has(top.category_id)) {
+    if (!top.groups || children.length === 0) {
       rows.push({ type: "pot", key: `pot-${top.category_id}`, pot: { ...top, label }, indent: false });
       for (const spender of top.spenders ?? []) {
         rows.push({
@@ -139,42 +140,31 @@ export function envelopeTable(envelopes) {
       }
       continue;
     }
-    const subPots = children.filter((c) => potIds.has(c.category_id));
-    if (subPots.length === 0) {
-      noPotRows.push({ id: top.category_id, name: label, spentCents: top.spent_cents, indent: false });
-      for (const c of children) {
-        noPotRows.push({ id: c.category_id, name: c.category_name, spentCents: c.spent_cents, indent: true });
-      }
-      continue;
-    }
     rows.push({
       type: "group",
       key: `group-${top.category_id}`,
       id: top.category_id,
       name: label,
-      directCents: top.spent_cents,
-      potIds: subPots.map((p) => p.category_id),
+      potIds: [top.category_id, ...children.map((c) => c.category_id)],
     });
+    if (used(top)) {
+      rows.push({
+        type: "pot",
+        key: `pot-${top.category_id}`,
+        pot: { ...top, label: `${label} (direct)` },
+        indent: true,
+      });
+    }
     for (const c of children) {
-      if (potIds.has(c.category_id)) {
-        rows.push({ type: "pot", key: `pot-${c.category_id}`, pot: { ...c, label: c.category_name }, indent: true });
-      } else {
-        noPotRows.push({
-          id: c.category_id,
-          name: `${nameOf[top.category_id]} / ${c.category_name}`,
-          spentCents: c.spent_cents,
-          indent: false,
-        });
-      }
+      rows.push({ type: "pot", key: `pot-${c.category_id}`, pot: { ...c, label: c.category_name }, indent: true });
     }
   }
-  const tops2 = noPotRows.filter((r) => !r.indent);
   return {
     rows,
-    noPot: {
-      rows: noPotRows,
-      count: tops2.length,
-      spentCents: noPotRows.reduce((sum, r) => sum + r.spentCents, 0),
+    income: {
+      rows: [...income].sort(byName).map((r) => ({ id: r.category_id, name: r.category_name, inCents: r.in_cents })),
+      count: income.length,
+      inCents: income.reduce((sum, r) => sum + r.in_cents, 0),
     },
   };
 }
@@ -216,7 +206,7 @@ export function verdictText(headline, pots) {
 
 // The muted hint under the totals, or null: at most one.
 export function headlineHint({ pots, month, current, startMonth, toAssignCents, nowMonth }) {
-  if (pots.length === 0) return "Click a category below to give it a pot.";
+  if (pots.every((p) => p.kind === "manual")) return "Click a category below to give it a rule.";
   if (month > nowMonth) return `Filling ${monthName(month)} early. Money you put here leaves To assign now.`;
   if (month === startMonth && pots.every((p) => p.filled_cents === 0) && current !== false)
     return "Start with Fill all, or type amounts in Filled.";

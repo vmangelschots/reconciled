@@ -118,6 +118,10 @@ describe("The switch-over", () => {
       { category_id: 1, category_name: "Groceries", amount_cents: 80000, kind: "top_up" },
       { category_id: 2, category_name: "Medical", amount_cents: 15000, kind: "top_up" },
     ],
+    income_suggestions: [
+      { category_id: 20, category_name: "Salary", parent_name: null, in_cents: 5040000 },
+      { category_id: 21, category_name: "Child benefit", parent_name: null, in_cents: 216000 },
+    ],
   };
 
   beforeEach(() => {
@@ -136,9 +140,19 @@ describe("The switch-over", () => {
     await userEvent.click(within(screen.getByRole("group", { name: "Medical fills" })).getByText("Add each month"));
     await userEvent.click(screen.getByRole("button", { name: "Start envelopes in January 2027" }));
 
-    expect(budgetsApi.switchOver).toHaveBeenCalledWith("2027-01", { 1: "top_up", 2: "add_monthly" });
+    expect(budgetsApi.switchOver).toHaveBeenCalledWith("2027-01", { 1: "top_up", 2: "add_monthly" }, [20, 21]);
     expect(await screen.findByText("Envelopes start in January 2027.")).toBeInTheDocument();
     expect(screen.getByTestId("where")).toHaveTextContent("?month=2027-01");
+  });
+
+  it("Income is suggested", async () => {
+    renderPage();
+    const salary = await screen.findByRole("checkbox", { name: "Salary" }, { timeout: 3000 });
+    expect(salary).toBeChecked();
+    expect(screen.getByText("€50,400 in")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Child benefit" }));
+    await userEvent.click(screen.getByRole("button", { name: "Start envelopes in January 2027" }));
+    expect(budgetsApi.switchOver).toHaveBeenCalledWith("2027-01", { 1: "top_up", 2: "top_up" }, [20]);
   });
 
   it("A cap is removed", async () => {
@@ -213,9 +227,9 @@ describe("The headline", () => {
   });
 
   it("No limits yet", async () => {
-    budgetsApi.getEnvelopes.mockResolvedValue(month([]));
+    budgetsApi.getEnvelopes.mockResolvedValue(month([pot(10, "Gifts", "manual")]));
     renderPage();
-    expect(await screen.findByText("Click a category below to give it a pot.")).toBeInTheDocument();
+    expect(await screen.findByText("Click a category below to give it a rule.")).toBeInTheDocument();
   });
 
   it("Pots to fill", async () => {
@@ -330,27 +344,41 @@ describe("The pot table", () => {
   });
 
   it("A parent that is only a group", async () => {
-    budgetsApi.getEnvelopes.mockResolvedValue({
-      ...month([
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([
+        pot(9, "Home", "manual", { groups: true }),
         pot(5, "Energy", "top_up", { parent_id: 9, filled_cents: 30000 }),
         pot(6, "Water", "top_up", { parent_id: 9, filled_cents: 4000 }),
       ]),
-      no_pot: [{ category_id: 9, category_name: "Home", parent_id: null, spent_cents: 0 }],
-    });
+    );
     renderPage();
     const home = (await screen.findByText("Home")).closest("li");
     expect(home).toHaveTextContent("€340");
     expect(within(home).queryByRole("textbox")).toBeNull();
+    expect(screen.queryByText("Home (direct)")).toBeNull();
+  });
+
+  it("Booked on the parent", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([
+        pot(9, "Home", "manual", { groups: true, spent_cents: 2500, available_cents: -2500 }),
+        pot(5, "Energy", "top_up", { parent_id: 9 }),
+      ]),
+    );
+    renderPage();
+    expect(await screen.findByText("Home (direct)")).toBeInTheDocument();
+    expect(within(row(9)).getByText("No rule")).toBeInTheDocument();
+    expect(within(row(9)).getByTestId("available")).toHaveTextContent("-€25");
   });
 
   it("A Bills subcategory", async () => {
-    budgetsApi.getEnvelopes.mockResolvedValue({
-      ...month([
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([
+        pot(9, "Home", "manual", { groups: true }),
         pot(5, "Energy", "top_up", { parent_id: 9 }),
         pot(6, "Internet", "bills", { parent_id: 9, bills: [], paid_count: 0 }),
       ]),
-      no_pot: [{ category_id: 9, category_name: "Home", parent_id: null, spent_cents: 0 }],
-    });
+    );
     renderPage();
     await screen.findByText("Home");
     expect(row(5)).toBeInTheDocument();
@@ -360,17 +388,18 @@ describe("The pot table", () => {
   it("Two without a budget", async () => {
     budgetsApi.getEnvelopes.mockResolvedValue({
       ...month([GROCERIES]),
-      no_pot: [
-        { category_id: 10, category_name: "Gifts", parent_id: null, spent_cents: 3500 },
-        { category_id: 11, category_name: "Pets", parent_id: null, spent_cents: 0 },
+      income: [
+        { category_id: 10, category_name: "Salary", parent_id: null, in_cents: 420000 },
+        { category_id: 11, category_name: "Child benefit", parent_id: null, in_cents: 18000 },
       ],
     });
     renderPage();
-    const group = await screen.findByRole("button", { name: /No pot \(2\)/ });
-    expect(group).toHaveTextContent("€35 from To assign");
+    const group = await screen.findByRole("button", { name: /Income \(2\)/ });
+    expect(group).toHaveTextContent("€4,380 in");
+    expect(screen.queryByRole("button", { name: /No pot/ })).toBeNull();
     await userEvent.click(group);
-    expect(screen.getByRole("button", { name: /Gifts/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Pets/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Salary/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Child benefit/ })).toBeInTheDocument();
   });
 
   it("Clothing not filled yet", async () => {

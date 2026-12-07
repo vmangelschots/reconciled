@@ -36,6 +36,9 @@ vi.mock("../api/categories", async () => {
     removeCategoryBudget: vi.fn(),
     removeCategoryLimit: vi.fn(),
     getPotRemoval: vi.fn(),
+    combineCategory: vi.fn(),
+    getSplitPreview: vi.fn(),
+    splitCategory: vi.fn(),
   };
 });
 
@@ -46,7 +49,10 @@ const limits = (defaultCents, overrides = 0, cap = null) => ({
   defaults: defaultCents == null ? [] : [{ from_month: null, limit_cents: defaultCents, cap_cents: cap }],
 });
 
-const GROCERIES_CAT = { id: 1, name: "Groceries", parent: null, budget_kind: "top_up", monthly_limits: limits(40000, 1), yearly_history: [] };
+const GROCERIES_CAT = {
+  id: 1, name: "Groceries", parent: null, budget_kind: "top_up", covers_subcategories: true, monthly_limits: limits(40000, 1),
+  yearly_history: [],
+};
 const CLOTHING_CAT = {
   id: 3, name: "Clothing", parent: null, budget_kind: "yearly", monthly_limits: limits(null),
   yearly: { amount_cents: 120000, due: null }, yearly_history: [{ from_year: 2026, amount_cents: 120000, due: null }],
@@ -61,8 +67,8 @@ const STREAMING_CAT = {
     { id: 73, name: "Spotify", day: 21, amount_cents: 1099, from_month: "2026-09" },
   ],
 };
-const TAKEOUT_CAT = { id: 8, name: "Takeout", parent: 1, budget_kind: "none", monthly_limits: limits(null), yearly_history: [] };
-const PETS_CAT = { id: 9, name: "Pets", parent: null, budget_kind: "none", monthly_limits: limits(null), yearly_history: [] };
+const TAKEOUT_CAT = { id: 8, name: "Takeout", parent: 1, budget_kind: "manual", monthly_limits: limits(null), yearly_history: [] };
+const SALARY_CAT = { id: 9, name: "Salary", parent: null, budget_kind: "income", monthly_limits: limits(null), yearly_history: [] };
 
 function bill(id, name, day, cents, state, extra = {}) {
   return {
@@ -90,12 +96,12 @@ const STREAMING = pot(7, "Streaming", "bills", {
   ],
 });
 
-const CATEGORIES = [GROCERIES_CAT, MEDICAL_CAT, CLOTHING_CAT, GIFTS_CAT, STREAMING_CAT, TAKEOUT_CAT, PETS_CAT];
+const CATEGORIES = [GROCERIES_CAT, MEDICAL_CAT, CLOTHING_CAT, GIFTS_CAT, STREAMING_CAT, TAKEOUT_CAT, SALARY_CAT];
 
 function month(pots = [GROCERIES, MEDICAL, CLOTHING, GIFTS, STREAMING], fields = {}) {
   return {
     ...envelopes(pots, { start_month: "2026-09", month: "2026-11", headline: { to_assign_cents: 100000 }, ...fields }),
-    no_pot: [{ category_id: 9, category_name: "Pets", parent_id: null, spent_cents: 3500 }],
+    income: [{ category_id: 9, category_name: "Salary", parent_id: null, in_cents: 420000 }],
   };
 }
 
@@ -132,15 +138,15 @@ beforeEach(() => {
   for (const fn of ["setCategoryLimit", "setCategoryBudget", "setCategoryBills", "addBillFromPayment", "removeCategoryBudget", "removeCategoryLimit"]) {
     categoriesApi[fn].mockResolvedValue({});
   }
-  categoriesApi.getPotRemoval.mockResolvedValue({ fill_count: 3, override_count: 1, balance_cents: 12000 });
+  categoriesApi.getPotRemoval.mockResolvedValue({ fill_count: 3, override_count: 1, year_count: 0, bill_count: 0, balance_cents: 12000 });
   reportsApi.getSpendingCell.mockResolvedValue(CELL);
 });
 afterEach(() => vi.useRealTimers());
 
 async function openSheet(name) {
   if (!document.querySelector("section")) renderPage();
-  if (name === "Pets") await userEvent.click(await screen.findByRole("button", { name: /No pot/ }));
-  await userEvent.click(await screen.findByRole("button", { name: name === "Pets" || name === "Takeout" ? new RegExp(name) : `Open ${name}` }));
+  if (name === "Salary") await userEvent.click(await screen.findByRole("button", { name: /Income \(/ }));
+  await userEvent.click(await screen.findByRole("button", { name: name === "Salary" || name === "Takeout" ? new RegExp(name) : `Open ${name}` }));
   return screen.findByRole("dialog");
 }
 
@@ -189,11 +195,11 @@ describe("The pot sheet", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent("Top up to €400");
   });
 
-  it("A category without a pot spends from To assign", async () => {
-    const sheet = await openSheet("Pets");
-    expect(within(sheet).getByText("€35 spent in November, from To assign")).toBeInTheDocument();
-    expect(within(sheet).getByLabelText("Rule")).toHaveValue("none");
-    expect(within(sheet).queryByRole("button", { name: "Remove pot" })).toBeNull();
+  it("An Income category goes to To assign", async () => {
+    const sheet = await openSheet("Salary");
+    expect(within(sheet).getByText("Income: €4,200 into To assign in November")).toBeInTheDocument();
+    expect(within(sheet).getByLabelText("Rule")).toHaveValue("income");
+    expect(within(sheet).queryByRole("button", { name: "Remove rule" })).toBeNull();
   });
 });
 
@@ -271,23 +277,33 @@ describe("Editing a rule", () => {
     expect(categoriesApi.setCategoryBudget).toHaveBeenCalledWith(3, { kind: "target", amount_cents: 120000, due: "11-01" });
   });
 
-  it("Manual takes no amount", async () => {
+  it("No rule takes no amount", async () => {
     const form = await openEditor("Medical");
     await userEvent.selectOptions(within(form).getByLabelText("Rule"), "manual");
-    expect(within(form).getByText("Fill it by typing in Filled or moving money in.")).toBeInTheDocument();
+    expect(within(form).getByText("Type in Filled, move money in, or let Fill all cover what it spent.")).toBeInTheDocument();
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
     // Its €150 amount goes, so it asks first.
-    const dialog = await screen.findByRole("dialog", { name: "Switch to Manual?" });
-    await userEvent.click(within(dialog).getByRole("button", { name: "Switch to Manual" }));
+    const dialog = await screen.findByRole("dialog", { name: "Switch to No rule?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Switch to No rule" }));
     expect(categoriesApi.setCategoryBudget).toHaveBeenCalledWith(2, { kind: "manual" });
   });
 
-  it("gives a category its first pot", async () => {
-    const form = await openEditor("Pets");
+  it("turns Income into a pot", async () => {
+    const form = await openEditor("Salary");
     await userEvent.selectOptions(within(form).getByLabelText("Rule"), "top_up");
     await setAmount(form, "Amount", "40");
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
     expect(categoriesApi.setCategoryBudget).toHaveBeenCalledWith(9, { kind: "top_up", amount_cents: 4000, cap_cents: undefined });
+  });
+
+  it("Making a pot Income", async () => {
+    const form = await openEditor("Gifts");
+    await userEvent.selectOptions(within(form).getByLabelText("Rule"), "income");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    const dialog = await screen.findByRole("dialog", { name: "Switch to Income?" });
+    expect(dialog).toHaveTextContent("Making Gifts Income removes its 3 fills. €120 goes back to To assign.");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Switch to Income" }));
+    expect(categoriesApi.setCategoryBudget).toHaveBeenCalledWith(5, { kind: "income" });
   });
 });
 
@@ -296,7 +312,7 @@ describe("A month's own amount", () => {
   const GROCERIES_DEC = { ...GROCERIES_CAT, monthly_limits: limits(80000, 1) };
 
   beforeEach(() => {
-    categoriesApi.listCategories.mockResolvedValue([GROCERIES_DEC, PETS_CAT]);
+    categoriesApi.listCategories.mockResolvedValue([GROCERIES_DEC, SALARY_CAT]);
     budgetsApi.getEnvelopes.mockResolvedValue({ ...DECEMBER, month: "2026-12" });
   });
 
@@ -318,7 +334,7 @@ describe("A month's own amount", () => {
   });
 
   it("No default to use", async () => {
-    categoriesApi.listCategories.mockResolvedValue([{ ...GROCERIES_DEC, name: "Groceries", monthly_limits: limits(null, 1) }, PETS_CAT]);
+    categoriesApi.listCategories.mockResolvedValue([{ ...GROCERIES_DEC, name: "Groceries", monthly_limits: limits(null, 1) }, SALARY_CAT]);
     renderPage("/budgets?month=2026-12");
     const form = await openEditor("Groceries");
     expect(within(form).getByRole("button", { name: "Remove December's amount" })).toBeInTheDocument();
@@ -333,51 +349,93 @@ describe("A month's own amount", () => {
   });
 });
 
-describe("Removing a pot", () => {
+describe("Removing a rule", () => {
   it("Confirm the removal", async () => {
     const form = await openEditor("Groceries");
-    await userEvent.click(within(form).getByRole("button", { name: "Remove pot" }));
-    const dialog = await screen.findByRole("dialog", { name: "Remove Groceries's pot?" });
+    await userEvent.click(within(form).getByRole("button", { name: "Remove rule" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove Groceries's rule?" });
     expect(dialog).toHaveTextContent(
-      "The €400 rule, 1 month amount and its fills will be removed. €120 goes back to To assign.",
+      "The €400 amount and 1 month amount will be removed. Its fills and balance stay, and it becomes a pot without a rule.",
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(categoriesApi.removeCategoryBudget).not.toHaveBeenCalled();
   });
 
-  it("A negative pot", async () => {
-    categoriesApi.getPotRemoval.mockResolvedValue({ fill_count: 1, override_count: 0, balance_cents: -12000 });
-    const form = await openEditor("Medical");
-    await userEvent.click(within(form).getByRole("button", { name: "Remove pot" }));
-    expect(await screen.findByRole("dialog", { name: "Remove Medical's pot?" })).toHaveTextContent("To assign goes down by €120.");
+  it("Nothing to list", async () => {
+    categoriesApi.listCategories.mockResolvedValue([...CATEGORIES.filter((c) => c.id !== 7), { ...STREAMING_CAT, bills: [] }]);
+    const sheet = await openSheet("Streaming");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Remove rule" }));
+    expect(categoriesApi.removeCategoryBudget).toHaveBeenCalledWith(7);
+    expect(await screen.findByText("Streaming has no rule now.")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(categoriesApi.setCategoryBudget).toHaveBeenCalledWith(7, { kind: "bills" });
   });
 
   it("Unsaved edits don't change the dialog", async () => {
     const form = await openEditor("Groceries");
     await userEvent.selectOptions(within(form).getByLabelText("Rule"), "yearly");
-    await userEvent.click(within(form).getByRole("button", { name: "Remove pot" }));
-    expect(await screen.findByRole("dialog", { name: "Remove Groceries's pot?" })).toHaveTextContent("The €400 rule");
+    await userEvent.click(within(form).getByRole("button", { name: "Remove rule" }));
+    expect(await screen.findByRole("dialog", { name: "Remove Groceries's rule?" })).toHaveTextContent("The €400 amount");
+  });
+
+  it("Nothing to remove", async () => {
+    const form = await openEditor("Gifts");
+    expect(within(form).queryByRole("button", { name: "Remove rule" })).toBeNull();
   });
 
   it("Remove a budget from the sheet", async () => {
     budgetsApi.getEnvelopes
       .mockResolvedValueOnce(month())
-      .mockResolvedValue({
-        ...month([MEDICAL]),
-        no_pot: [
-          { category_id: 1, category_name: "Groceries", parent_id: null, spent_cents: 28000 },
-          { category_id: 9, category_name: "Pets", parent_id: null, spent_cents: 3500 },
-        ],
-      });
+      .mockResolvedValue(month([{ ...GROCERIES, kind: "manual", rule: { amount_cents: null } }, MEDICAL]));
     const form = await openEditor("Groceries");
-    await userEvent.click(within(form).getByRole("button", { name: "Remove pot" }));
-    await userEvent.click(within(await screen.findByRole("dialog", { name: "Remove Groceries's pot?" })).getByRole("button", { name: "Remove pot" }));
+    await userEvent.click(within(form).getByRole("button", { name: "Remove rule" }));
+    await userEvent.click(
+      within(await screen.findByRole("dialog", { name: "Remove Groceries's rule?" })).getByRole("button", { name: "Remove rule" }),
+    );
 
     expect(categoriesApi.removeCategoryBudget).toHaveBeenCalledWith(1);
-    expect(await screen.findByText("Groceries has no pot now.")).toBeInTheDocument();
-    const group = await screen.findByRole("button", { name: /No pot \(2\)/ });
-    expect(group).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByRole("button", { name: /^Groceries/ }).closest("li")).toHaveClass("bg-accent/5");
+    expect(await screen.findByText("Groceries has no rule now.")).toBeInTheDocument();
+    const row = document.querySelector('[data-pot="1"]');
+    await waitFor(() => expect(row).toHaveTextContent("No rule"));
+    expect(row).toHaveClass("bg-accent/5");
+  });
+});
+
+describe("Covering subcategories", () => {
+  const HOME_CAT = { id: 11, name: "Home", parent: null, budget_kind: "manual", covers_subcategories: true, monthly_limits: limits(null), yearly_history: [] };
+  const PLANTS_CAT = { id: 12, name: "Plants", parent: 11, budget_kind: "manual", monthly_limits: limits(null), yearly_history: [] };
+
+  it("Splitting from the sheet", async () => {
+    categoriesApi.listCategories.mockResolvedValue([HOME_CAT, PLANTS_CAT]);
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([pot(11, "Home", "manual", { spenders: [{ category_id: 12, category_name: "Plants", spent_cents: 1800 }] })]),
+    );
+    categoriesApi.getSplitPreview.mockResolvedValue({
+      pots: [
+        { category_id: 11, category_name: "Home", balance_cents: 5000 },
+        { category_id: 12, category_name: "Plants", balance_cents: -1800 },
+      ],
+    });
+    categoriesApi.splitCategory.mockResolvedValue({});
+    const sheet = await openSheet("Home");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Split into subcategory pots" }));
+    const dialog = await screen.findByRole("dialog", { name: "Split Home?" });
+    const balances = within(dialog).getByRole("list", { name: "Balances after splitting" });
+    expect(balances).toHaveTextContent(/Plants.*−?-?€18/);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Split" }));
+    expect(categoriesApi.splitCategory).toHaveBeenCalledWith(11);
+    expect(await screen.findByText("Home's subcategories have their own pots now.")).toBeInTheDocument();
+  });
+
+  it("Making one pot", async () => {
+    categoriesApi.listCategories.mockResolvedValue([{ ...HOME_CAT, covers_subcategories: false }, PLANTS_CAT]);
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([pot(11, "Home", "manual", { groups: true }), pot(12, "Plants", "manual", { parent_id: 11 })]),
+    );
+    categoriesApi.combineCategory.mockResolvedValue({});
+    const sheet = await openSheet("Home");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Make one pot for Home" }));
+    expect(categoriesApi.combineCategory).toHaveBeenCalledWith(11);
   });
 });
 
@@ -454,9 +512,9 @@ describe("A Bills pot", () => {
 
   it("removes a Bills pot next to Edit bills", async () => {
     const sheet = await openSheet("Streaming");
-    await userEvent.click(within(sheet).getByRole("button", { name: "Remove pot" }));
-    expect(await screen.findByRole("dialog", { name: "Remove Streaming's pot?" })).toHaveTextContent(
-      "Its 3 bills and its fills will be removed.",
+    await userEvent.click(within(sheet).getByRole("button", { name: "Remove rule" }));
+    expect(await screen.findByRole("dialog", { name: "Remove Streaming's rule?" })).toHaveTextContent(
+      "Its 3 bills will be removed. Its fills and balance stay",
     );
   });
 

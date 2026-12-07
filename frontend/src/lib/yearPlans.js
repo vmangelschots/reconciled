@@ -9,8 +9,8 @@ export const KIND_NAME = {
   yearly: "Yearly",
   target: "By date",
   bills: "Bills",
-  manual: "Manual",
-  none: "no pot",
+  manual: "No rule",
+  none: "no rule",
 };
 
 // The rules with an amount a month, as the month view has them.
@@ -61,7 +61,7 @@ export function planCaption(row) {
           : `${whole(row.default_cents)} a month`;
     return `${rule}${extra}`;
   }
-  if (row.kind === "manual") return "Manual";
+  if (row.kind === "manual") return "No rule";
   if (row.kind === "yearly") return "a year";
   if (row.kind === "target" && row.due) {
     const [m, d] = row.due.split("-").map(Number);
@@ -72,7 +72,7 @@ export function planCaption(row) {
     const count = row.bills?.length ?? 0;
     return `${count} ${count === 1 ? "bill" : "bills"}`;
   }
-  if (row.kind === "none") return "no pot";
+  if (row.kind === "none") return "no rule";
   return "";
 }
 

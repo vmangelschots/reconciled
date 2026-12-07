@@ -40,9 +40,11 @@ export function moveMoney({ month, from, to, amountCents, lowerYearly = false })
   });
 }
 
-// { start_month: "YYYY-MM" | null, removed_caps, monthly, budget_money_cents }.
-export function getBudgetSettings() {
-  return apiFetch("/api/budgets/settings/");
+// { start_month: "YYYY-MM" | null, removed_caps, monthly, budget_money_cents,
+// income_suggestions }. Before the switch-over, `startMonth` is the month the
+// Income suggestions look back from (next month by default).
+export function getBudgetSettings(startMonth) {
+  return apiFetch(startMonth ? `/api/budgets/settings/?start_month=${startMonth}` : "/api/budgets/settings/");
 }
 
 // Moves the start month. Moving it later answers 400 with `fills_removed`
@@ -55,7 +57,7 @@ export function setBudgetStartMonth(startMonth, confirm = false) {
 }
 
 // Starts envelopes: kinds maps each monthly budget's id to "top_up" or
-// "add_monthly".
-export function switchOver(startMonth, kinds) {
-  return apiFetch("/api/budgets/switch-over/", { method: "POST", body: { start_month: startMonth, kinds } });
+// "add_monthly"; income lists the categories to make Income.
+export function switchOver(startMonth, kinds, income = []) {
+  return apiFetch("/api/budgets/switch-over/", { method: "POST", body: { start_month: startMonth, kinds, income } });
 }

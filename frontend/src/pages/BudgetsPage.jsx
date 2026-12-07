@@ -345,9 +345,9 @@ function MonthPage({ searchParams, setSearchParams, categories, setCategories })
     }
   }
 
-  async function handleSwitchOver(start, kinds) {
+  async function handleSwitchOver(start, kinds, income) {
     try {
-      await switchOver(start, kinds);
+      await switchOver(start, kinds, income);
       toast.success(`Envelopes start in ${monthLabel(start)}.`);
       await listCategories().then(setCategories);
       if (start === month) await reload();
