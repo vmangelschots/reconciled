@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Envelopes give each budgeted category a pot of money that is really there.
+Envelopes give every category a pot of money that is really there.
 They track what was filled into each pot, what was spent from it and what
 it holds, against the money in the household's liquid accounts. The money
 that is not in any pot is To assign.
@@ -25,7 +25,8 @@ and loan accounts SHALL NOT be budget accounts.
 - **THEN** no pot, To assign or waiting figure changes
 
 ### Requirement: A pot's balance
-Every category with a budget SHALL have a pot. Its balance at the end of a
+Every category SHALL spend from a pot, except Income categories and tabs
+(see "Which pot a category spends from"). A pot's balance at the end of a
 month SHALL be its fills from the start month through that month, minus
 the net outflow from the start month through that month's last day of the
 categories that spend from it. A month SHALL show each pot's Filled and
@@ -54,45 +55,90 @@ month. No pot SHALL be emptied or reset at the turn of the year.
 - **THEN** it has 300.00 available before any fill in January 2028
 
 ### Requirement: Which pot a category spends from
-A category with a pot SHALL spend from its own pot. A subcategory without a
-pot SHALL spend from its parent's pot when the parent has one. A category
-with no pot of its own or from its parent SHALL spend from To assign.
+A subcategory of a parent that covers its subcategories SHALL spend from
+the parent's pot. Every other category SHALL spend from its own pot, except
+an Income category, which SHALL change To assign, and a tab, which is
+outside envelopes (see the `repayment-tabs` capability). Nothing
+categorized SHALL spend from To assign directly.
 
 #### Scenario: A subcategory spends from its parent
-- **WHEN** "Household" has a pot and its subcategory "Cleaning" has none,
-  and 30.00 is spent in "Cleaning"
+- **WHEN** "Household" covers its subcategories and 30.00 is spent in its
+  subcategory "Cleaning"
 - **THEN** "Household"'s Spent includes the 30.00
 
-#### Scenario: No pot anywhere
-- **WHEN** "Gifts" and its parent have no pot, and 35.00 is spent in
-  "Gifts"
-- **THEN** To assign is 35.00 lower and no pot changes
+#### Scenario: A pot without a rule
+- **WHEN** "Gifts" has no rule, its parent doesn't cover it, and 35.00 is
+  spent in "Gifts"
+- **THEN** "Gifts"'s Spent includes the 35.00 and To assign is unchanged
 
-### Requirement: A pot on a parent or on its subcategories
-A top-level category and its subcategories SHALL NOT both have a pot. The
-system SHALL reject giving a subcategory a pot while its parent has one,
-and giving a parent a pot while one of its subcategories has one, saying
-which category holds the pot.
+### Requirement: A parent covers its subcategories or groups them
+A top-level category with subcategories SHALL either cover them, being one
+pot for itself and all of them, or group them, each subcategory being its
+own pot and the parent's own pot holding only what was booked on the parent
+itself. Removing a parent's rule SHALL NOT change whether it covers.
 
-#### Scenario: A parent with a pot
-- **WHEN** "Food" has a pot and the user tries to give "Restaurant", its
-  subcategory, a pot
-- **THEN** the system rejects it, saying "Food" holds the pot
+#### Scenario: The rule goes, the pot stays
+- **WHEN** "Food" covers "Takeout" and the user removes "Food"'s rule
+- **THEN** "Food" still covers "Takeout", with the same fills and balance
 
-#### Scenario: Subcategories with pots
-- **WHEN** "Home"'s subcategories "Energy" and "Water" have pots and the
-  user tries to give "Home" a pot
+### Requirement: A rule on a parent or on its subcategories
+A parent with a rule SHALL cover its subcategories. The system SHALL reject
+a rule on a subcategory of a covering parent, and covering while a
+subcategory has a rule, naming the category that holds the rule.
+
+#### Scenario: A parent with a rule
+- **WHEN** "Food" has a rule and the user tries to give "Restaurant", its
+  subcategory, a rule
+- **THEN** the system rejects it, saying "Food" holds the rule
+
+#### Scenario: Subcategories with rules
+- **WHEN** "Home"'s subcategories "Energy" and "Water" have rules and the
+  user tries to give "Home" a rule
 - **THEN** the system rejects it, naming "Energy" and "Water"
+
+### Requirement: Make one pot or split it
+A grouping parent whose subcategories have no rule SHALL offer "Make one pot
+for <Parent>", which SHALL make it cover them and add each subcategory's
+fills into the parent's fill for the same month. A covering parent SHALL
+offer "Split into subcategory pots", which SHALL make it group them; the
+parent SHALL keep its fills, and each subcategory's pot SHALL count its
+spending since the start month. Before splitting, a dialog SHALL show the
+balance each pot will have.
+
+#### Scenario: Making one pot
+- **WHEN** "Car"'s subcategories "Fuel" (filled 200.00 in January) and
+  "Maintenance" (filled 50.00) have no rule and the user makes one pot
+- **THEN** "Car"'s January fill is 250.00 and "Car"'s balance is the sum of
+  the three balances before
+
+#### Scenario: Splitting
+- **WHEN** "Food" covers "Takeout", which spent 180.00 since the start
+  month, and the user splits it
+- **THEN** the dialog says "Takeout" will be at -180.00, and after
+  confirming "Takeout" is its own pot at -180.00 and "Food" keeps its fills
+
+### Requirement: Income categories
+A category SHALL be able to be an Income category instead of a pot. Money
+in or out of an Income category SHALL change To assign. Subcategories of an
+Income parent SHALL be Income too. A subcategory of a covering parent SHALL
+NOT be Income. Making a pot Income SHALL first say that its fills are
+removed and its balance goes back to To assign.
+
+#### Scenario: Making Salary income
+- **WHEN** "Salary" is a pot without a rule holding 4,200.00 from salaries
+  and the user makes it Income
+- **THEN** a dialog says its fills are removed and 4,200.00 goes back to
+  To assign, and after confirming "Salary" has no pot
 
 ### Requirement: To assign
 To assign SHALL be the budget accounts' money, minus every pot's balance
 with the fills of every month including later months, minus the money
-waiting for a category. Income, spending from To assign and money moving
-to or from a non-budget account without a category SHALL change it.
+waiting for a category. Money in Income categories and money moving to or
+from a non-budget account without a category SHALL change it.
 
 #### Scenario: Salary comes in
-- **WHEN** a 4,200.00 salary categorized "Salary", a category without a
-  pot, comes into "Crelan"
+- **WHEN** a 4,200.00 salary categorized "Salary", an Income category, comes
+  into "Crelan"
 - **THEN** To assign is 4,200.00 higher
 
 #### Scenario: Filling next month early
@@ -145,13 +191,18 @@ SHALL reject fills.
 ### Requirement: Autofill
 A pot's menu SHALL offer Autofill, showing the amount its rule proposes for
 the viewed month (see the `fill-rules` capability). Choosing it SHALL set
-the month's fill to that amount. A Manual pot SHALL NOT offer Autofill.
+the month's fill to that amount. A pot without a rule SHALL offer Autofill
+only when its proposal is above its fill.
 
 #### Scenario: Autofill Groceries
 - **WHEN** "Groceries" tops up to 800.00, had 188.00 available at the end of
   January, and February's fill is 0.00
 - **THEN** its menu offers "Autofill (€612)", and choosing it sets
   February's fill to 612.00
+
+#### Scenario: Autofill a pot without a rule
+- **WHEN** "Gifts" has no rule, February's fill is 0.00 and it is at -35.00
+- **THEN** its menu offers "Autofill (€35)", which brings it to 0.00
 
 #### Scenario: Autofill again changes nothing
 - **WHEN** the user chooses Autofill on "Groceries" a second time in
@@ -186,6 +237,11 @@ how much was filled across how many pots, with Undo.
 #### Scenario: A pot filled more by hand
 - **WHEN** the user had filled "Medical" with 200.00 and it proposes 150.00
 - **THEN** Fill all leaves it at 200.00
+
+#### Scenario: Pots without a rule
+- **WHEN** "Gifts" has no rule and is at -35.00, and "Garden" has no rule
+  and is at 20.00
+- **THEN** Fill all raises "Gifts"'s fill by 35.00 and leaves "Garden" alone
 
 #### Scenario: Undo
 - **WHEN** the user chooses Undo on Fill all's toast
@@ -347,7 +403,8 @@ Without a start month, the Budgets page SHALL show the switch-over instead
 of the month view. It SHALL ask for the start month and, for each monthly
 budget, whether it tops up to or adds its amount, Top up to first. It SHALL
 list the subcategory budgets under a parent with a budget, which are
-removed. All pots SHALL start empty.
+removed. Every category without a budget SHALL become a pot without a rule,
+except those made Income. All pots SHALL start empty.
 
 #### Scenario: Switching in December
 - **WHEN** on 6 December 2026 the user opens Budgets, picks January 2027,
@@ -361,6 +418,18 @@ removed. All pots SHALL start empty.
   100.00
 - **THEN** the switch-over says "Restaurant"'s 100.00 budget is removed and
   it spends from "Food"
+
+### Requirement: Income suggested at the switch-over
+The switch-over SHALL list the categories that brought in more than they
+spent in the twelve months before the start month, ticked, and make the
+ticked ones Income.
+
+#### Scenario: Income is suggested
+- **WHEN** "Salary" and "Child benefit" brought in more than they spent in
+  2026 and the user switches over to January 2027
+- **THEN** both are listed ticked as Income, and after switching over they
+  are Income categories and "Gifts", without a budget, is a pot without a
+  rule
 
 ### Requirement: Months before the start
 A month before the start month SHALL show, in place of the envelope table,

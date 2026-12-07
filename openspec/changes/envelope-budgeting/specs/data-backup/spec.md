@@ -5,7 +5,8 @@
 ### Requirement: What a backup holds
 A backup SHALL hold every account; every transaction, with its splits,
 transfer links, value adjustments, notes and category guesses; categories
-and tabs, with each pot's rule; monthly rule amounts with the months their defaults apply from and
+and tabs, with each pot's rule, which categories are Income and which
+parents cover their subcategories; monthly rule amounts with the months their defaults apply from and
 Save up to maximums; every pot's fills per month; yearly budgets;
 bills with the months they count in; the budget settings; year plans with
 their drafts, budgets, bills, income lines and applied records; expected items; loan setups and their
@@ -113,3 +114,15 @@ SHALL get new ids.
   monthly limit, is restored
 - **THEN** it restores with "Groceries" topping up to 400.00, no fills and
   no start month, so the Budgets page asks to switch over
+
+#### Scenario: Categories without a budget in an old backup
+- **WHEN** a backup made before envelopes has "Gifts" without a limit and
+  "Food" with a limit over its subcategories
+- **THEN** "Gifts" restores as a pot without a rule and "Food" covers its
+  subcategories
+
+#### Scenario: Income and covering survive
+- **WHEN** "Salary" is Income, "Food" covers its subcategories and "Home"
+  groups them, and a backup is restored
+- **THEN** "Salary" is still Income, "Food" still covers and "Home" still
+  groups

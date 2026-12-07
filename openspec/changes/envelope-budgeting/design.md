@@ -63,7 +63,7 @@ to_assign     = budget money - sum(pot balance incl. all later fills) - waiting
 ```
 
 Everything not in a pot and not waiting lands in To assign by
-construction. That covers income, spending in categories without a pot,
+construction. That covers money in Income categories,
 external transfers without a category, value adjustments on budget accounts,
 tab rows in budget accounts, and all money from before the start month. So
 the first To assign is the whole liquid balance, which is what the user puts
@@ -75,24 +75,49 @@ minus waiting at the end of M. Today's To assign also subtracts fills of later
 months, so filling January early lowers it straight away (see the
 "Filling next month early" spec scenario).
 
-*Alternative:* booking income into To assign through income categories. It
-was rejected because it needs every income category marked, and any row
-that is not classified breaks the balance. Here the balance holds by
-definition.
+*Alternative:* booking income into To assign as a separate flow. It was
+rejected because any row that is not classified breaks the balance. Here the
+balance holds by definition: an Income category is simply not a pot. Income
+that isn't marked lands in a pot without a rule, where it shows as a
+positive balance instead of disappearing.
 
-### 3. Pot membership and the `none` kind
+### 3. Every category is a pot
 
-`Category.budget_kind` gets the values `none` (the new default), `top_up`,
-`add_monthly`, `yearly`, `target` (By date), `save_up`, `bills` and
-`manual`. A category has a pot when its kind is not `none`. A loan's payment
-category stays `bills`, with its lines from the loans, as today. One helper
-maps each category to the pot it spends from: its own pot, else its parent's,
-else none. The category serializer enforces the parent-or-subcategories
-rule.
+`Category.budget_kind` takes `top_up`, `add_monthly`, `yearly`, `target`
+(By date), `save_up`, `bills`, `manual` and `income`. `manual` is shown as
+"No rule" and is the default; there is no `none`. A loan's payment category
+stays `bills`, with its lines from the loans, as today.
 
-*Alternative:* keeping "monthly without a limit" as "no budget", as today.
-That was rejected because a Manual pot has no amount either and must still
-be a pot. An explicit `none` removes the ambiguity.
+A new boolean `Category.covers_subcategories` says whether a top-level
+category is one pot for its subcategories or groups them. Giving a parent a
+rule sets it; removing the rule leaves it as it is. One helper maps each
+category to where its money goes:
+
+```
+tab or tab group                 -> outside envelopes
+income (or under an income parent) -> To assign
+subcategory of a covering parent -> parent's pot
+anything else                    -> its own pot
+```
+
+The category serializer enforces: no rule on a subcategory of a covering
+parent, no covering while a subcategory has a rule, no Income under a
+covering parent, and subcategories of an Income parent are Income.
+
+Combining a parent adds each subcategory's fills into the parent's fill of
+the same month and deletes theirs, so every balance sum is kept. Splitting
+leaves the fills where they are; each subcategory's pot then counts its own
+spending since the start month, and the split preview returns those
+balances so the dialog can show them.
+
+*Alternative:* an explicit `none` kind for categories outside envelopes,
+spending from To assign. It was rejected because the user wants every
+category to be a pot: money spent anywhere has to come out of an envelope,
+and a pot without a rule covers that with Fill all.
+
+*Alternative:* deriving covering from the rule. It was rejected because
+removing a parent's rule would then split it and push its subcategories'
+past spending into new, negative pots.
 
 ### 4. Rule amounts reuse the existing tables
 
@@ -118,7 +143,8 @@ table tests.
 
 `envelope_month(month, today)` returns the rows (pot, rule summary, Filled,
 Spent, Available, carry, proposal, below-proposal flag, bill states for
-Bills pots), the groups and No pot rows, the headline (To assign, shortfall,
+Bills pots), the groups with their "(direct)" rows, the Income row with
+what it brought in, the headline (To assign, shortfall,
 waiting, totals, verdict) and the attention items (shortfall, below zero,
 By date short, missed bills). It runs a fixed set of grouped queries:
 
@@ -159,8 +185,13 @@ Under `/api/budgets/`:
 - `POST move` takes `{month, from, to | null, amount_cents,
   lower_yearly}`;
 - `GET/PUT settings` keeps `start_month`, with moving it and the switch-over
-  (`POST switch-over` with the start month and Top up to or Add each month
-  per monthly category).
+  (`GET switch-over` returns the monthly budgets, removed caps and the
+  Income suggestions: categories with a net inflow over the twelve months
+  before the start month; `POST switch-over` takes the start month, Top up
+  to or Add each month per monthly category, and the categories to make
+  Income);
+- `GET categories/<id>/split` previews each pot's balance after splitting,
+  `POST categories/<id>/split` and `POST categories/<id>/combine` do it.
 
 Each write returns the month's fresh headline, so the client updates To
 assign without a second request.
@@ -189,8 +220,14 @@ assign without a second request.
   that lowered a yearly amount has no Undo.
 - Fill all is hidden for months before the current one. To assign is
   today's figure in every month, labelled "Today" outside the current one.
-- `BudgetEditor` and `BudgetSheet` get the rule kinds as a segmented choice
-  and Save up to's maximum. Their wording changes from limit to rule.
+- `BudgetEditor` and `BudgetSheet` get the rule kinds, No rule and Income
+  in one choice, and Save up to's maximum. Their wording changes from limit
+  to rule, and Remove pot becomes Remove rule. A parent's editor offers
+  "Make one pot for <Parent>" or "Split into subcategory pots".
+- The table drops the No pot group. A grouping parent lists its own pot as
+  "<Parent> (direct)" when it has a fill, spending or a balance, and Income
+  categories collapse into one "Income" row at the end.
+- `SwitchOver` lists the Income suggestions, ticked.
 - On phones, rows stack as in the spec, and the fill field uses
   `inputMode="decimal"`.
 - The Year view keeps its structure. It gets the new kinds in
@@ -205,7 +242,7 @@ assign without a second request.
 - Yearly: unchanged, spreading what is left of the year's amount;
 - By date: the amount minus what was spent since the previous due date, on
   the due date;
-- Save up to and Manual: nothing.
+- Save up to and No rule: nothing.
 
 The cap-inside-a-parent and Bills-under-a-parent exclusions are deleted.
 Without a start month, Available today is taken as the rule amount minus
@@ -215,7 +252,8 @@ the month's spending, so the forecast behaves as before the switch-over.
 
 `PlanBudget.kind` takes the new values, and `cap_cents` is added. In
 `plans.py`, `_year_cents` covers `add_monthly` and `save_up` (twelve
-months, like monthly) and `manual` (nothing), and drops the cap counting.
+months, like monthly) and `manual` (No rule, nothing), and drops the cap
+counting. Drafts don't set Income or covering; they follow the real budget.
 The actuals add filled-in-year per pot. In `apply.py`, the cap is written.
 "Expenses" wording becomes "planned fills".
 
@@ -225,10 +263,17 @@ The actuals add filled-in-year per pot. In `apply.py`, the cap is written.
   including past shortfalls.] → This is intended: the figures always follow
   the ledger. The two-month-end warning reads past month-ends live, so fixing
   history can make it go away.
-- [Removing a pot deletes its fills, so past months of that pot disappear
-  and their money shows in To assign's history.] → The confirmation dialog
-  says the fills are removed. This is rare, and simpler than tracking when a
-  pot existed.
+- [Income that isn't marked lands in a pot without a rule.] → The
+  switch-over suggests Income for categories that brought in more than they
+  spent, and such a pot shows its money as a positive balance, never lost.
+- [Making a pot Income deletes its fills, so past months of that pot
+  disappear and their money shows in To assign's history.] → The
+  confirmation dialog says so. This is rare, and simpler than tracking when
+  a pot existed.
+- [Every category with spending and no rule goes below zero until it is
+  filled, so the first months show many negative pots.] → Fill all covers
+  them (a pot without a rule proposes what brings it back to zero), and
+  switching over to next month avoids a first month that is half spent.
 - [All households switch at once, and a household that does not want
   envelopes loses limit budgeting.] → The instance has a few invited
   households. Nothing is lost: rules keep every amount, and the switch-over
@@ -265,9 +310,17 @@ The actuals add filled-in-year per pot. In `apply.py`, the cap is written.
    forecast behaves as before.
 4. Update `openspec/config.yaml`'s project context to describe envelope
    budgeting.
+5. A later schema and data migration (every category is a pot): add
+   `Category.covers_subcategories` and the `income` kind; `none` becomes
+   `manual` (No rule); a top-level category with subcategories and a rule
+   becomes covering. Nothing becomes Income by itself; the switch-over
+   suggests it. Reverse: `manual` and `income` become `none`, and the field
+   is dropped. This runs after step 2's migration, which is not deployed
+   yet, so a database that already ran it is handled the same way.
 
 Rollback: the reverse data migration maps `top_up`, `add_monthly` and
-`save_up` to `monthly`, and `manual` and `none` to monthly without limits.
+`save_up` to `monthly`, and `manual`, `income` and `none` to monthly
+without limits.
 It drops fills and caps. Removed subcategory caps are not restored. A
 backup taken before deploying covers that.
 

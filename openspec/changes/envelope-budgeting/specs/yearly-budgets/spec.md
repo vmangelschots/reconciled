@@ -18,7 +18,7 @@ as a due date. The pot's row SHALL show the next due date.
 
 #### Scenario: A subcategory's spending pays the target
 - **WHEN** "Property tax" has a By date pot and 400.00 is spent in its
-  subcategory "Instalments", which has no pot
+  subcategory "Instalments", which it covers
 - **THEN** the 400.00 comes out of "Property tax"'s pot
 
 ### Requirement: Start year is pro-rated
@@ -71,7 +71,7 @@ into the next year.
 
 #### Scenario: Subcategories count against a yearly parent
 - **WHEN** "Holidays" is Yearly and spent 300.00 directly and 500.00 in its
-  subcategory "Flights", which has no pot
+  subcategory "Flights", which it covers
 - **THEN** "Holidays" shows 800.00 spent
 
 ## REMOVED Requirements

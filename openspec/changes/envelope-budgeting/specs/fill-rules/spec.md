@@ -12,7 +12,7 @@ and paying fixed bills or loan installments.
 
 ### Requirement: One rule per pot
 Every pot SHALL have exactly one rule: Top up to, Add each month, Yearly,
-By date, Save up to, Bills or Manual. A loan's payment category SHALL have
+By date, Save up to, Bills or No rule, the default. A loan's payment category SHALL have
 the loan rule, set by its loans. A proposal SHALL never be below zero and
 SHALL be rounded up to the cent. A pot's previous balance in the start month
 SHALL be zero.
@@ -127,14 +127,24 @@ in the viewed month.
   it ended January at 0.00
 - **THEN** February's proposal is 1,150.00
 
-### Requirement: Manual
-A Manual pot SHALL have no rule amount and no proposal. It SHALL only be
-filled by typing a fill or moving money into it, and Fill all SHALL leave it
-as it is.
+### Requirement: No rule
+A pot without a rule SHALL have no rule amount. It SHALL propose what brings
+the month's Available back to zero: the month's spending minus its balance
+at the end of the month before, and zero when that is below zero. Money
+set aside in it SHALL stay until it is spent or moved.
 
 #### Scenario: A pot for a project
-- **WHEN** "Garden" is Manual and the user chooses Fill all
-- **THEN** "Garden"'s fill doesn't change
+- **WHEN** "Garden" has no rule, holds 500.00 and spent nothing this month
+- **THEN** its proposal is 0.00 and Fill all leaves it as it is
+
+#### Scenario: Covering what was spent
+- **WHEN** "Gifts" has no rule, ended January at 0.00 and spent 35.00 in
+  February
+- **THEN** February's proposal is 35.00
+
+#### Scenario: Partly covered by what was left
+- **WHEN** "Gifts" ended January at 20.00 and spent 35.00 in February
+- **THEN** February's proposal is 15.00
 
 ### Requirement: A month's own amount
 A Top up to, Add each month or Save up to rule SHALL be able to have a

@@ -5,14 +5,14 @@
 ### Requirement: What a draft can change
 A draft SHALL let the user change everything the rule editor can for a
 category: its rule, amount, Save up to maximum, due date, bills, month
-amounts, giving it a pot and removing it. A loan category SHALL be locked
+amounts, giving it a rule and removing it. A loan category SHALL be locked
 to its loans in a draft as in the real budget. Tabs SHALL NOT be listed.
 A draft SHALL follow the rule that a parent and its subcategories don't
-both have a pot.
+both have a rule.
 
 #### Scenario: Remove a budget in a draft
-- **WHEN** in draft "Lean" the user removes the pot of "Hobbies"
-- **THEN** the draft lists "Hobbies" without a pot, and the real budget
+- **WHEN** in draft "Lean" the user removes the rule of "Hobbies"
+- **THEN** the draft lists "Hobbies" without a rule, and the real budget
   keeps it
 
 #### Scenario: A loan in a draft
@@ -30,8 +30,8 @@ A row's plan for the year SHALL be its planned fills: for Top up to, Add
 each month and Save up to, the sum of its twelve months, each its own amount
 or else the rule's; for Bills, the bills that count in each month; for a
 loan category, its installments dated in the year; for Yearly, its amount,
-pro-rated in the start month's year; for By date, its amount. A Manual pot
-SHALL have no plan.
+pro-rated in the start month's year; for By date, its amount. A pot without
+a rule SHALL have no plan.
 
 #### Scenario: Monthly with a December exception
 - **WHEN** "Groceries" tops up to 600.00 a month with 800.00 for December
@@ -58,7 +58,7 @@ fills SHALL count every pot once.
   income"
 
 #### Scenario: Caps aren't counted twice
-- **WHEN** "Food" plans 9,600.00 and its subcategories have no pots
+- **WHEN** "Food" plans 9,600.00 and covers its subcategories
 - **THEN** planned fills count 9,600.00 for them
 
 #### Scenario: Over income
@@ -69,8 +69,8 @@ fills SHALL count every pot once.
 ### Requirement: A plan without income or budgets
 Without income lines, the headline SHALL show the year's planned fills and
 "Add income to see what's left to assign", leading to the suggestions. With
-no pots and no income lines either, the Year view SHALL say so and link to
-the month view to give a first category a pot.
+no rules and no income lines either, the Year view SHALL say so and link to
+the month view to give a first category a rule.
 
 #### Scenario: First visit to 2027
 - **WHEN** 2027 has pots with planned fills of 38,900.00 and no income
@@ -79,7 +79,7 @@ the month view to give a first category a pot.
   see what's left to assign", not a negative amount
 
 #### Scenario: Nothing yet
-- **WHEN** the household has no pots and no income lines
+- **WHEN** no pot has a rule and there are no income lines
 - **THEN** the Year view says there is nothing to plan yet, with a link to
   the month view
 

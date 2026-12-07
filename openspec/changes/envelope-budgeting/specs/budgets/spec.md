@@ -6,7 +6,8 @@
 The system SHALL allow the user to set the amount of a Top up to, Add each
 month or Save up to rule (see the `fill-rules` capability), and to give it
 a different amount for a specific month. The system SHALL reject such an
-amount on a Yearly, By date, Bills, loan or Manual pot.
+amount on a Yearly, By date, Bills or loan pot, a pot without a rule or
+an Income category.
 
 #### Scenario: Set a default limit
 - **WHEN** the user sets "Groceries" to top up to 400.00
@@ -78,94 +79,94 @@ removed.
 - **THEN** it adds 150.00 a month, without asking
 
 #### Scenario: Nothing to drop
-- **WHEN** "Gifts" is Manual and the user switches it to Yearly
+- **WHEN** "Gifts" has no rule and the user switches it to Yearly
 - **THEN** it switches without asking
 
 ### Requirement: A parent's budget covers its subcategories
-A top-level category's pot SHALL be spent from by its own transactions and
+A covering parent's pot SHALL be spent from by its own transactions and
 those of all its subcategories, none of which have a pot of their own (see
-the `envelopes` capability). A parent without a pot SHALL be a plain group:
-its subcategories' pots stand on their own.
+the `envelopes` capability). A grouping parent SHALL be a group: its
+subcategories' pots stand on their own, and its own pot holds only what was
+booked on it.
 
 #### Scenario: Subcategories count against the parent
-- **WHEN** "Food" has a pot and this month spent 50.00 directly, 480.00 in
+- **WHEN** "Food" covers its subcategories and this month spent 50.00 directly, 480.00 in
   "Groceries" and 250.00 in "Restaurant"
 - **THEN** "Food" shows 780.00 spent
 
 #### Scenario: A yearly subcategory counts the same
-- **WHEN** "Food" has a pot and 400.00 was spent in its subcategory
-  "Restaurant"
+- **WHEN** "Food" covers its subcategories and 400.00 was spent in its
+  subcategory "Restaurant"
 - **THEN** the 400.00 is in "Food"'s Spent, and "Restaurant" can't have a
-  pot of its own
+  rule of its own
 
 #### Scenario: A parent without a budget is a group
-- **WHEN** "Household" has no pot and its subcategory "Cleaning" has one
-- **THEN** "Cleaning" spends from its own pot, and "Household" has no pot
-  made up from it
+- **WHEN** "Household" groups its subcategories, 20.00 was booked on
+  "Household" and 30.00 on "Cleaning"
+- **THEN** "Cleaning" spends 30.00 from its own pot, and "Household"'s own
+  pot 20.00
 
 ### Requirement: Remove a category's budget
-The system SHALL let the user remove a category's pot, whatever its rule.
-Removing it SHALL delete its rule amounts, yearly amounts and their history,
-bills and every fill. Its balance SHALL go back to To assign, and its
-spending SHALL then come from To assign. The system SHALL reject removing
-the pot of a tab or a loan's payment category.
+The system SHALL let the user remove a pot's rule, whatever it is. Removing
+it SHALL delete its rule amounts, yearly amounts and their history, and
+bills, and SHALL leave a pot without a rule. Its fills, its balance and
+whether a parent covers its subcategories SHALL NOT change. The system SHALL
+reject removing the rule of a loan's payment category.
 
 #### Scenario: Remove a monthly budget
 - **WHEN** "Groceries" tops up to 400.00, has 120.00 available and the user
-  removes its pot
-- **THEN** "Groceries" has no pot, no rule and no fills, and To assign is
-  120.00 higher
+  removes its rule
+- **THEN** "Groceries" is a pot without a rule, keeps its fills and still
+  has 120.00 available
 
 #### Scenario: Remove a yearly budget
 - **WHEN** "Clothing" is Yearly with two years of history and the user
-  removes its pot
-- **THEN** "Clothing" has no pot and no yearly amounts in any year
+  removes its rule
+- **THEN** "Clothing" has no yearly amounts in any year and keeps its fills
 
 #### Scenario: Remove a Bills budget
 - **WHEN** "Streaming" is a Bills pot with three bills and the user removes
-  it
-- **THEN** "Streaming" has no pot and no bills
+  its rule
+- **THEN** "Streaming" is a pot without a rule and has no bills
 
 #### Scenario: A parent becomes a group
-- **WHEN** "Food" has a pot and the user removes it
-- **THEN** "Food" and its subcategories spend from To assign, and each
-  subcategory can get a pot of its own
+- **WHEN** "Food" covers its subcategories and the user removes its rule
+- **THEN** "Food" still covers them as one pot without a rule, and only
+  "Split into subcategory pots" makes it a group
 
 #### Scenario: Not for a loan's category
-- **WHEN** the user tries to remove the pot of "Mortgage", which a loan
+- **WHEN** the user tries to remove the rule of "Mortgage", which a loan
   sets
-- **THEN** the system rejects it and says the loan sets that pot
+- **THEN** the system rejects it and says the loan sets that rule
 
 ### Requirement: Removing a budget asks first
 The Budgets page SHALL ask for confirmation in a dialog before removing a
-pot. The dialog SHALL say what the rule holds that will be removed, that the
-fills are removed, and how much goes back to To assign, even when there is
-nothing else to list. A category without a pot SHALL offer no Remove pot
-action.
+rule that holds amounts, yearly amounts or bills, saying what will be
+removed and that the fills and balance stay. A rule with nothing to remove
+SHALL be removed without asking, with an Undo toast. A pot without a rule
+SHALL offer no Remove rule action.
 
 #### Scenario: Confirm the removal
-- **WHEN** the user chooses Remove pot on "Groceries", which tops up to
-  400.00 with 1 month amount and has 120.00 available
-- **THEN** a dialog says the 400.00 rule, 1 month amount and its fills will
-  be removed and €120 goes back to To assign, and nothing changes until the
+- **WHEN** the user chooses Remove rule on "Groceries", which tops up to
+  400.00 with 1 month amount
+- **THEN** a dialog says the 400.00 amount and 1 month amount will be
+  removed and its fills and balance stay, and nothing changes until the
   user confirms
 
 #### Scenario: Unsaved edits don't change the dialog
 - **WHEN** the user picks Yearly on "Groceries" without saving and then
-  chooses Remove pot
-- **THEN** the dialog still describes its 400.00 rule
-
-#### Scenario: A negative pot
-- **WHEN** the user removes "Medical", which is at -120.00
-- **THEN** the dialog says To assign goes down by €120
+  chooses Remove rule
+- **THEN** the dialog still describes its 400.00 amount
 
 #### Scenario: Nothing to list
-- **WHEN** the user removes "Streaming", a Bills pot without bills or fills
-- **THEN** the dialog says "Streaming" will have no pot
+- **WHEN** the user removes the rule of "Streaming", a Bills pot without
+  bills
+- **THEN** it becomes a pot without a rule without asking, and a toast
+  offers Undo
 
 #### Scenario: Nothing to remove
-- **WHEN** the user opens "Gifts", which has no pot
-- **THEN** its editor shows no Remove pot action
+- **WHEN** the user opens "Gifts", which has no rule
+- **THEN** its editor shows no Remove rule action
 
 ### Requirement: Remove a month's override
 The system SHALL let the user remove a rule's own amount for one month, so
@@ -191,15 +192,16 @@ a month amount that does not exist.
 ## ADDED Requirements
 
 ### Requirement: One fill rule per pot
-Every category with a budget SHALL have a pot and exactly one fill rule:
-Top up to, Add each month, Yearly, By date (see the `yearly-budgets`
-capability), Save up to, Bills (see the `bill-budgets` capability) or
-Manual. A new category SHALL have no pot until the user gives it a rule.
-Tab groups and tabs SHALL have no pot.
+Every category SHALL be a pot with exactly one fill rule, or an Income
+category (see the `envelopes` capability). The rules are Top up to, Add each
+month, Yearly, By date (see the `yearly-budgets` capability), Save up to,
+Bills (see the `bill-budgets` capability) and No rule. A new category SHALL
+be a pot without a rule, or Income under an Income parent, or part of its
+parent's pot under a covering parent. Tab groups and tabs SHALL have no pot.
 
-#### Scenario: New categories have no pot
-- **WHEN** the user creates a category "Groceries"
-- **THEN** "Groceries" has no pot and spends from To assign
+#### Scenario: New categories are pots
+- **WHEN** the user creates a top-level category "Groceries"
+- **THEN** "Groceries" is a pot without a rule
 
 #### Scenario: Make a category yearly
 - **WHEN** the user gives "Clothing" a Yearly rule of 1200.00 a year
@@ -217,8 +219,8 @@ Tab groups and tabs SHALL have no pot.
 ## REMOVED Requirements
 
 ### Requirement: One budget kind per category
-**Reason**: A budget kind is now a pot's fill rule, with more kinds and no
-pot for a new category.
+**Reason**: A budget kind is now a pot's fill rule or Income, and every
+category is a pot.
 **Migration**: See "One fill rule per pot". The switch-over turns monthly
 budgets into Top up to or Add each month.
 
@@ -227,11 +229,11 @@ budgets into Top up to or Add each month.
 pot no longer means anything. A subcategory can't have a pot while its
 parent has one.
 **Migration**: The switch-over removes a subcategory's budget under a
-parent with a budget and lists it. A user who wants a separate amount gives
-the subcategories pots instead of the parent.
+parent with a budget and lists it. A user who wants a separate amount splits
+the parent into subcategory pots.
 
 ### Requirement: Removing a parent's budget names its subcategories
 **Reason**: A subcategory can't hold a pot while its parent has one, so
 there is never a subcategory budget to name.
-**Migration**: None. After removing a parent's pot, its subcategories
-spend from To assign until they get pots of their own.
+**Migration**: None. Removing a parent's rule keeps it covering; splitting
+it shows each subcategory's balance first.

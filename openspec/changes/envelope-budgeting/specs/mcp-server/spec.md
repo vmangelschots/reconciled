@@ -4,8 +4,9 @@
 
 ### Requirement: A month's budget
 A tool SHALL return a month's envelopes with the same figures as the Budgets
-page: per pot its rule, Filled, Spent, Available and Autofill's proposal,
-with bills' paid and unpaid state, plus To assign, the shortfall, the money
+page: per pot its rule or "no rule", Filled, Spent, Available and Autofill's
+proposal, with bills' paid and unpaid state, plus what Income categories
+brought in, To assign, the shortfall, the money
 waiting for a category and the month's totals. Before the start month it
 SHALL say envelopes haven't started and return the month's spending per
 category.
@@ -16,7 +17,7 @@ category.
   Budgets page, along with To assign, the shortfall and the totals
 
 #### Scenario: A parent covers its subcategories
-- **WHEN** "Groceries" has a pot and its subcategories have spending
+- **WHEN** "Groceries" covers its subcategories and they have spending
 - **THEN** the subcategories' spending counts in "Groceries"'s Spent and
   isn't counted a second time in the totals
 

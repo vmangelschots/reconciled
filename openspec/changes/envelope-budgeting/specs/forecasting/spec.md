@@ -7,7 +7,7 @@ For each Top up to and Add each month pot, the forecast SHALL spread its
 Available at the end of today, never below zero, evenly over the current
 month's days after today. A later month SHALL spread the rule's amount for
 that month, its own amount when it has one, over all its days. Save up to
-and Manual pots SHALL NOT be spread.
+pots and pots without a rule SHALL NOT be spread.
 
 #### Scenario: Groceries this month
 - **WHEN** it is 12 November and "Groceries" has 220.00 available
@@ -23,8 +23,7 @@ and Manual pots SHALL NOT be spread.
 - **THEN** the forecast takes 1,000.00 spread over 1 to 31 December
 
 #### Scenario: A cap inside a parent
-- **WHEN** "Food" has a pot that tops up to 900.00, and its subcategory
-  "Takeaway" has none
+- **WHEN** "Food" tops up to 900.00 and covers its subcategory "Takeaway"
 - **THEN** only "Food" is spread
 
 #### Scenario: Saving for electricity
@@ -48,7 +47,7 @@ previous due date. Nothing SHALL be forecast when that is zero or less.
 
 ### Requirement: The forecast says what it counts
 Under the figures, the page SHALL say what the forecast counts: "Bills,
-loans, pots and expected items. Spending without a pot isn't included." It
+loans, pots and expected items. Pots without a rule aren't included." It
 SHALL show the Overview's stale-import line when an active account of the
 pot was last imported more than 7 days ago or never.
 

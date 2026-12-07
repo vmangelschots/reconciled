@@ -20,16 +20,17 @@ before the PR.
 
 ## What Changes
 
-- **BREAKING: Budgets become envelopes.** A category with a budget is now a
-  **pot**. A pot has a balance that carries from month to month, and at the
+- **BREAKING: Budgets become envelopes.** Every category is now a **pot**,
+  except **Income** categories, whose money goes to To assign, and tabs. A pot has a balance that carries from month to month, and at the
   end of the year as well: what was filled minus what was spent. Money left
   over stays in the pot.
 - **Envelopes are covered by real money.** The **budget accounts** are all
   liquid accounts, the Everyday and Savings tiers. Their money is always the
   pots plus **To assign** plus what still waits for a category. To assign is
-  worked out from the balances, so it cannot drift. Income, spending in a
-  category without a pot, and money crossing to or from a non-budget account
-  without a category all land in To assign.
+  worked out from the balances, so it cannot drift. Money in Income
+  categories and money crossing to or from a non-budget account without a
+  category land in To assign. Nothing categorized spends from To assign
+  directly.
 - **Filling is a month's cell.** The user goes to a month and sees each
   pot's **Filled**, **Spent** and **Available**. Typing in Filled moves money
   between that pot and To assign. A pot's menu offers **Autofill**, which
@@ -47,15 +48,17 @@ before the PR.
   the user lowers the amount. Yearly on a date becomes **By date**: what the
   pot still lacks, spread over the months up to the due date. New kinds are
   **Save up to**, which adds an amount each month until a maximum is reached,
-  and **Manual**, a pot without a rule. **Bills** and **loan** categories top
+  and **No rule**, the default: a pot that Fill all only tops up to zero when
+  it is below zero. **Bills** and **loan** categories top
   up to that month's bills or installments. Bill matching, bill states and
   loan schedules are unchanged.
 - **Negative is allowed but watched.** A pot and To assign may go below
   zero. Their negatives together are the **shortfall**. When there is a
   shortfall at two month-ends in a row, it is listed in Needs attention.
-- **Pots live on a top-level category or on its subcategories, not both.**
-  A subcategory without a pot spends from its parent's pot. **BREAKING:**
-  subcategory caps go away.
+- **A parent covers its subcategories or groups them.** A covering parent is
+  one pot for all of them; a grouping parent's subcategories are pots of
+  their own. A parent with a rule covers. The user can make one pot or split
+  it. **BREAKING:** subcategory caps go away.
 - **BREAKING: Transfers split into internal and external.** An internal
   transfer runs between two budget accounts and has no category, as today. An
   external transfer runs between a budget account and an investment, property
@@ -63,7 +66,8 @@ before the PR.
   out of a pot.
 - **Switching over.** The household picks a **start month**. Pots start
   empty, the existing budget becomes the rules, and each monthly budget is
-  set to Top up to or Add each month on the way in. Spending before the start
+  set to Top up to or Add each month on the way in. Categories that brought
+  in more than they spent are suggested as Income. Spending before the start
   month is not in any pot.
 - **Pace and limit warnings go away.** This covers pace markers, "ahead of
   pace", monthly and yearly "over" warnings, target tolerance and target
@@ -96,15 +100,16 @@ Out of scope, for later changes:
   transaction's category spends from.
 - `fill-rules`: covers the rule kinds and what Autofill proposes for each.
   These are Top up to, Add each month, Yearly, By date, Save up to, Bills,
-  loan and Manual. It also covers rule amounts that change from a month on,
+  loan and No rule. It also covers rule amounts that change from a month on,
   and month exceptions.
 
 ### Modified Capabilities
 
 - `budgets`: a category's budget is a pot with one fill rule. The monthly
   limit becomes the rule amount for Top up to, Add each month and Save up to.
-  A parent's pot covers its subcategories without a pot. Caps are removed.
-  Removing a budget removes the pot and its fills.
+  Every category is a pot or Income. A covering parent's pot covers its
+  subcategories. Caps are removed. Removing a budget removes the rule and
+  keeps the pot.
 - `yearly-budgets`: the yearly and on-a-date kinds become the Yearly and By
   date fill rules. A pot's money no longer resets at the year's end. The
   start month becomes the envelopes' start month. Runway, pace, ahead of
@@ -114,7 +119,8 @@ Out of scope, for later changes:
   totals. Bill matching, states, the bill bar, prompts and loan bills stay.
 - `budget-overview`: the month view becomes the envelope table. It has a
   To assign and shortfall headline, Filled, Spent and Available per pot,
-  the pot menu, and Fill all. Pace, override captions and the zero-amount
+  the pot menu, and Fill all. The No pot row gives way to an Income row.
+  Pace, override captions and the zero-amount
   note are removed.
 - `overview`: the budget tile becomes an envelopes tile. Budget pace,
   category warnings and yearly warnings are replaced by negative pots, the
@@ -135,7 +141,8 @@ Out of scope, for later changes:
 
 - **Backend `budgets`:** new `PotFill` model (category, month, amount); new
   kind values on `Category.budget_kind` (`top_up`, `add_monthly`, `save_up`,
-  `manual`, keeping `yearly`, `target` and `bills`); a maximum on
+  `manual` shown as No rule, `income`, keeping `yearly`, `target` and
+  `bills`); `Category.covers_subcategories`; a maximum on
   `CategoryLimit` for Save up to; a data migration from `monthly` to
   `top_up`, removing caps; a new envelope calculation (balances, To assign,
   shortfall, proposals) that replaces the limit logic in `summary.py`,

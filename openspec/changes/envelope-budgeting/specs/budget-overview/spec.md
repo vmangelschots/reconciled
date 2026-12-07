@@ -28,9 +28,9 @@ current one the headline SHALL label it "Today".
   "€320 short"
 
 #### Scenario: No limits yet
-- **WHEN** no category has a pot
+- **WHEN** no pot has a rule
 - **THEN** the headline shows To assign and says to click a category to
-  give it a pot
+  give it a rule
 
 ### Requirement: Needs a look
 The page SHALL list the envelope and bill warnings of the Overview's Needs
@@ -60,13 +60,13 @@ parent isn't listed SHALL read "Parent / Sub". Tab groups and tabs SHALL NOT
 be listed.
 
 #### Scenario: Mixed kinds under one parent
-- **WHEN** "Car" has no pot and its subcategories "Fuel" (Top up to),
-  "Repairs" (Yearly) and "Insurance" (By date) have pots
+- **WHEN** "Car" groups its subcategories "Fuel" (Top up to), "Repairs"
+  (Yearly) and "Insurance" (By date)
 - **THEN** all three are listed under "Car"
 
 #### Scenario: A Bills subcategory
-- **WHEN** "Home" has no pot, and its subcategories are "Energy" (Top up to)
-  and "Internet" (Bills)
+- **WHEN** "Home" groups its subcategories "Energy" (Top up to) and
+  "Internet" (Bills)
 - **THEN** both are listed under "Home"
 
 #### Scenario: Yearly categories outside the budgeted period
@@ -92,33 +92,41 @@ caption.
 - **THEN** its caption says "Top up to €1,000 · this month only"
 
 ### Requirement: Rows without their own budget
-A subcategory without a pot under a parent with one SHALL show what it spent
-in the month and the pot it spends from, without Filled or Available. A
-parent without a pot SHALL show the totals of the pots under it, and what
-was spent directly in it, from To assign.
+A subcategory of a covering parent SHALL show what it spent in the month
+and the pot it spends from, without Filled or Available. A grouping parent
+SHALL show the totals of the pots under it, its own pot included. Its own
+pot SHALL be listed first under it as "<Parent> (direct)" when it has a
+fill, spending or a balance.
 
 #### Scenario: A covered subcategory
-- **WHEN** "Food" has a pot and "Takeout" has none and spent 50.00
+- **WHEN** "Food" covers its subcategories and "Takeout" spent 50.00
 - **THEN** "Takeout" shows "€50 spent" and "From Food"
 
 #### Scenario: A parent that is only a group
-- **WHEN** "Home" has no pot and its subcategories "Energy" and "Water"
-  were filled 300.00 and 40.00
-- **THEN** "Home" shows "€340" filled as the sum of its pots
+- **WHEN** "Home" groups its subcategories "Energy" and "Water", filled
+  300.00 and 40.00, and nothing was booked on "Home" itself
+- **THEN** "Home" shows "€340" filled as the sum of its pots, and no
+  "Home (direct)" row
+
+#### Scenario: Booked on the parent
+- **WHEN** "Home" groups its subcategories and 25.00 was spent on "Home"
+  itself
+- **THEN** "Home (direct)" is listed under "Home" as a pot without a rule,
+  at -25.00
 
 ### Requirement: Categories without a budget collapse
-Top-level categories with no pot, and no subcategory with one, SHALL be
-collapsed into one "No pot" row with their count and total spending, saying
-it came from To assign. The row SHALL expand to list them.
+Income categories SHALL be collapsed at the end of the list into one
+"Income" row with their count and what they brought into To assign in the
+month. The row SHALL expand to list them. There SHALL be no "No pot" row.
 
 #### Scenario: Two without a budget
-- **WHEN** "Gifts" spent 35.00 and "Pets" spent nothing, and neither has a
-  pot
-- **THEN** the list shows "No pot (2)" with "€35 from To assign", and
-  expanding it lists both
+- **WHEN** "Salary" brought in 4,200.00 and "Child benefit" 180.00 in
+  January
+- **THEN** the list ends with "Income (2)" and "€4,380 in", and expanding
+  it lists both
 
 ### Requirement: Budget sheet
-Clicking a pot, No pot or subcategory row's name SHALL open a sheet with
+Clicking a pot, Income or subcategory row's name SHALL open a sheet with
 that category's figures for the month, its rule editor and the viewed
 month's transactions. A Bills pot's sheet SHALL show its bill list instead
 of the editor, and collapse the transactions to "N transactions in
@@ -155,22 +163,24 @@ on a phone. Saving SHALL close it and briefly highlight the row.
   which lists them when chosen
 
 ### Requirement: Removing from the budget sheet
-The editor SHALL offer Remove pot for a category with a pot, and a Bills
+The editor SHALL offer Remove rule for a pot with a rule, and a Bills
 sheet SHALL also offer it next to Edit bills. When the viewed month has its
 own amount, the editor SHALL offer Use default, or Remove <Month>'s amount
 without a default. Either action SHALL close the sheet with a toast saying
-what changed; Use default's toast SHALL offer Undo. A row that lands under
-"No pot" SHALL be shown, with the group open.
+what changed and highlight the row, which stays in its place; Use default's
+toast SHALL offer Undo.
 
 #### Scenario: Remove a budget from the sheet
-- **WHEN** the user opens "Groceries", chooses Remove pot and confirms
-- **THEN** the sheet closes, a toast says "Groceries" has no pot now, and
-  the "No pot" group is open with "Groceries" highlighted in it
+- **WHEN** the user opens "Groceries", chooses Remove rule and confirms
+- **THEN** the sheet closes, a toast says "Groceries" has no rule now, and
+  its row reads "No rule", keeps its Filled and Available and is
+  highlighted
 
 #### Scenario: Remove a Bills budget from the sheet
-- **WHEN** the user opens "Streaming" and chooses Remove pot next to Edit
+- **WHEN** the user opens "Streaming" and chooses Remove rule next to Edit
   bills, then confirms
-- **THEN** the sheet closes and "Streaming" is listed under "No pot"
+- **THEN** the sheet closes and "Streaming" is listed in its place as a pot
+  without a rule
 
 #### Scenario: Use the default for a month
 - **WHEN** the user opens "Groceries" in December, which tops up to 1,000.00
@@ -227,6 +237,23 @@ was short at its end, or that nothing was.
 - **WHEN** the user views a past month that ended with a 150.00 shortfall
 - **THEN** the headline says "Ended €150 short"
 
+### Requirement: Choosing a rule
+The editor SHALL offer the rules and Income in one choice, with No rule
+for a pot that is only filled by hand or by covering what was spent. A
+parent's editor SHALL offer "Make one pot for <Parent>" or "Split into
+subcategory pots" (see the `envelopes` capability).
+
+#### Scenario: Making a pot Income
+- **WHEN** the user opens "Salary" and picks Income
+- **THEN** saving asks first when it has fills, and afterwards "Salary" is
+  listed under "Income"
+
+#### Scenario: Splitting from the sheet
+- **WHEN** the user opens "Food", which covers "Takeout", and chooses
+  "Split into subcategory pots"
+- **THEN** a dialog shows each pot's balance after splitting, and after
+  confirming "Takeout" is listed under "Food" as its own pot
+
 ### Requirement: Pot rows
 A pot's row SHALL show its name with its rule in words beneath, and the
 viewed month's Filled, Spent and Available in three columns. Available SHALL
@@ -258,6 +285,10 @@ and start month.
 #### Scenario: Save up to
 - **WHEN** "Electricity" saves 300.00 a month up to 1,600.00
 - **THEN** its caption reads "€300 a month up to €1,600"
+
+#### Scenario: No rule
+- **WHEN** "Gifts" has no rule
+- **THEN** its caption reads "No rule"
 
 ### Requirement: Editing Filled in place
 A pot's Filled SHALL be a field in the row. Enter or leaving the field SHALL
@@ -299,4 +330,4 @@ a look.
 ### Requirement: A zero amount is explained
 **Reason**: A rule amount of 0 no longer means "nothing may be spent". It
 only means nothing is proposed.
-**Migration**: None. Remove pot stays available in the editor.
+**Migration**: None. Remove rule stays available in the editor.
