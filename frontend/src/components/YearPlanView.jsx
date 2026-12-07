@@ -102,6 +102,8 @@ function rowCaption(row, draft, split) {
   const parts = [planCaption(row)];
   const switched = draft && row.current && row.current.kind !== "none" && row.kind !== "none" && row.current.kind !== row.kind;
   if (draft && row.changed && !switched && currentFigure(row)) parts.push(`was ${currentFigure(row)}`);
+  // What was actually put in the pot, for the current and past years.
+  if (!draft && row.filled_cents != null) parts.push(`${whole(row.filled_cents)} filled`);
   if (split && row.heading_cents != null) {
     parts.push(`${whole(row.actual_cents)} so far`, `${whole(Math.max(row.heading_cents - row.actual_cents, 0))} still to come`);
   }
@@ -182,7 +184,11 @@ function Headline({ view, draft }) {
   const short = totals.left_cents < 0;
   const expensesShare = hasIncome ? Math.min(totals.expenses_cents / Math.max(totals.income_cents, 1), 1) : 1;
   const overShare = hasIncome && short ? Math.min(-totals.left_cents / Math.max(totals.income_cents, 1), 1) : 0;
-  const actual = `${whole(totals.actual_expenses_cents)} spent ${actualPeriod(view.actual, view.year)}`;
+  const period = actualPeriod(view.actual, view.year);
+  const actual =
+    totals.actual_filled_cents != null
+      ? `${whole(totals.actual_filled_cents)} filled · ${whole(totals.actual_expenses_cents)} spent ${period}`
+      : `${whole(totals.actual_expenses_cents)} spent ${period}`;
   return (
     <Panel>
       <div className="flex flex-col gap-2">
@@ -197,7 +203,7 @@ function Headline({ view, draft }) {
         {hasIncome ? (
           <p className="text-3xl font-semibold tracking-tight text-ink-primary">
             <span className={cn("num", short && "text-critical")}>{whole(Math.abs(totals.left_cents))}</span>
-            <span className="text-base font-normal text-ink-muted"> {short ? "short" : "left to save"}</span>
+            <span className="text-base font-normal text-ink-muted"> {short ? "short" : "left to assign"}</span>
             {totals.share != null && !short && (
               <span className="block text-sm font-normal text-ink-muted sm:inline sm:text-base">
                 <span className="hidden sm:inline"> · </span>
@@ -208,11 +214,11 @@ function Headline({ view, draft }) {
         ) : (
           <p className="text-3xl font-semibold tracking-tight text-ink-primary">
             <span className="num">{whole(totals.expenses_cents)}</span>
-            <span className="text-base font-normal text-ink-muted"> planned expenses</span>
+            <span className="text-base font-normal text-ink-muted"> planned fills</span>
           </p>
         )}
         {hasIncome && (
-          <span className="flex h-2 w-full overflow-hidden rounded-full bg-surface-2" role="img" aria-label="Income split into expenses and saving">
+          <span className="flex h-2 w-full overflow-hidden rounded-full bg-surface-2" role="img" aria-label="Income split into planned fills and left to assign">
             <span className="h-full bg-[var(--chart-series-2)]" style={{ width: `${(expensesShare - overShare) * 100}%` }} />
             {short ? (
               <span className="h-full bg-critical" style={{ width: `${overShare * 100}%` }} />
@@ -222,14 +228,14 @@ function Headline({ view, draft }) {
           </span>
         )}
         <span className="text-sm text-ink-secondary">
-          {hasIncome ? `Expenses ${whole(totals.expenses_cents)} · ${actual}` : `${actual} · Add income to see what's left to save.`}
+          {hasIncome ? `Planned fills ${whole(totals.expenses_cents)} · ${actual}` : `${actual} · Add income to see what's left to assign.`}
         </span>
         {totals.heading_expenses_cents != null && (
           <span className="text-sm text-ink-secondary">
             Heading for{" "}
             {hasIncome && totals.heading_left_cents != null ? (
               <span className={cn("num font-medium", totals.heading_left_cents < 0 ? "text-critical" : "text-ink-primary")}>
-                {totals.heading_left_cents < 0 ? `${whole(-totals.heading_left_cents)} short` : `${whole(totals.heading_left_cents)} left to save`}
+                {totals.heading_left_cents < 0 ? `${whole(-totals.heading_left_cents)} short` : `${whole(totals.heading_left_cents)} left to assign`}
               </span>
             ) : (
               <span className="num font-medium text-ink-primary">{whole(totals.heading_expenses_cents)} spent</span>

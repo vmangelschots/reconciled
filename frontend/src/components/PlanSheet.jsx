@@ -5,7 +5,7 @@ import { takeCurrentIntoPlan } from "../api/plans";
 import { cn } from "../lib/cn";
 import { formatMoneyWhole as whole } from "../lib/money";
 import { currentMonth } from "../lib/months";
-import { planCaption, shortMonth } from "../lib/yearPlans";
+import { planCaption, shortMonth, AMOUNT_KINDS } from "../lib/yearPlans";
 import { PlanBudgetEditor } from "./PlanBudgetEditor";
 import { Button, buttonVariants } from "./ui/Button";
 import { DialogTitle } from "./ui/Dialog";
@@ -83,7 +83,7 @@ function PlanSheetBody({ row, plan, view, latestDraft, onSaved, onClose, onChang
   const year = view.year;
   const thisYear = Number(currentMonth().slice(0, 4));
   const monthViewMonth = year < thisYear ? `${year}-12` : currentMonth();
-  const monthly = row.kind === "monthly" || row.kind === "bills";
+  const monthly = AMOUNT_KINDS.includes(row.kind) || row.kind === "bills";
 
   async function useCurrent() {
     setBusy(true);

@@ -14,12 +14,12 @@ describe("year plan wording", () => {
   });
 
   it("says what's left or short", () => {
-    expect(leftLine({ left_cents: 370000 })).toBe("€3,700 left to save");
+    expect(leftLine({ left_cents: 370000 })).toBe("€3,700 left to assign");
     expect(leftLine({ left_cents: -140000 })).toBe("€1,400 short");
   });
 
   it("says what a kind switch removes", () => {
-    expect(removesPhrase({ defaults: 1, overrides: 3, yearly_years: 0, bills: 0 })).toBe("its monthly limits and 3 month overrides");
+    expect(removesPhrase({ defaults: 1, overrides: 3, yearly_years: 0, bills: 0 })).toBe("its monthly amounts and 3 month amounts");
     expect(removesPhrase({ defaults: 0, overrides: 0, yearly_years: 0, bills: 0 })).toBeNull();
   });
 
@@ -30,8 +30,8 @@ describe("year plan wording", () => {
         to_kind: "yearly", to_cents: 300000, per: "year",
       }),
     ).toEqual({
-      title: "Holidays becomes yearly €3,000",
-      detail: "For every month, earlier ones included; its monthly limits go.",
+      title: "Holidays becomes Yearly €3,000",
+      detail: "For every month, earlier ones included; its monthly amounts go.",
       warning: true,
     });
     expect(changeLine({ category_name: "Groceries", from_cents: 65000, to_cents: 60000, per: "month", exceptions: null }))

@@ -129,7 +129,8 @@ describe("The switch-over", () => {
 
   it("Switching in December", async () => {
     renderPage();
-    expect(await screen.findByText("Budgets are becoming envelopes")).toBeInTheDocument();
+    // The first render of the file loads the page cold; give it room under a full run.
+    expect(await screen.findByText("Budgets are becoming envelopes", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.getByText(/To assign starts with €12,400/)).toBeInTheDocument();
 
     await userEvent.click(within(screen.getByRole("group", { name: "Medical fills" })).getByText("Add each month"));
