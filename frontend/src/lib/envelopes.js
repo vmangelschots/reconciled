@@ -285,7 +285,27 @@ export function withFills(envelopes, changes) {
   };
   headline.shortfall_cents = shortfall(headline.to_assign_cents, pots);
   headline.fill_all_cents = toFill(pots).cents;
-  return { ...envelopes, pots, headline };
+  return { ...envelopes, pots, headline, attention: attentionFor(envelopes.attention, pots) };
+}
+
+// Needs a look after a fill: pots below zero follow the pots, and a By date
+// pot's shortfall moves with its fill, as the server words them.
+function attentionFor(attention, pots) {
+  if (!attention) return attention;
+  const byId = Object.fromEntries(pots.map((p) => [p.category_id, p]));
+  const belowZero = pots
+    .filter((p) => p.available_cents < 0)
+    .map((p) => ({ category_id: p.category_id, category_name: p.category_name, below_cents: -p.available_cents }))
+    .sort((x, y) => y.below_cents - x.below_cents || x.category_name.localeCompare(y.category_name));
+  const byDate = (attention.by_date ?? [])
+    .map((item) => {
+      const pot = byId[item.category_id];
+      if (!pot?.rule?.amount_cents) return item;
+      return { ...item, short_cents: pot.rule.amount_cents - pot.available_cents, below: pot.available_cents < 0 };
+    })
+    .filter((item) => !item.below && item.short_cents > 0)
+    .map(({ below: _below, ...item }) => item);
+  return { ...attention, below_zero: belowZero, by_date: byDate };
 }
 
 // Needs a look and Needs attention's envelope and bill warnings, in order.

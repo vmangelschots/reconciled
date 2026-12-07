@@ -52,8 +52,8 @@
 
 ## 8. Integration
 
-- [ ] 8.1 Update `openspec/config.yaml`'s project context to describe envelope budgeting instead of monthly limits; verify that `openspec validate envelope-budgeting --strict` still passes
-- [ ] 8.2 Run the full checks (`python manage.py test`, `npm test`, `npm run lint`, `npm run build`), then walk the switch-over end to end in the running app on a copy of real-shaped demo data: switch over, Fill all, type a fill, move from a yearly pot with and without lowering, see a negative pot and the shortfall, and check the Overview tile and the forecast agree with the Budgets page
+- [x] 8.1 Update `openspec/config.yaml`'s project context to describe envelope budgeting instead of monthly limits; verify that `openspec validate envelope-budgeting --strict` still passes
+- [x] 8.2 Run the full checks (`python manage.py test`, `npm test`, `npm run lint`, `npm run build`), then walk the switch-over end to end in the running app on a copy of real-shaped demo data: switch over, Fill all, type a fill, move from a yearly pot with and without lowering, see a negative pot and the shortfall, and check the Overview tile and the forecast agree with the Budgets page
 
 ## Workflow follow-up
 

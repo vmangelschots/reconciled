@@ -66,6 +66,18 @@ describe("filling", () => {
     expect(next.headline).toMatchObject({ to_assign_cents: 35000, filled_cents: 15000, shortfall_cents: 0, fill_all_cents: 80000 });
   });
 
+  it("keeps Needs a look in step with a fill", () => {
+    const withAttention = {
+      ...data,
+      attention: { shortfall: null, below_zero: [{ category_id: 2, category_name: "Medical", below_cents: 12000 }], by_date: [], bills: [] },
+    };
+    expect(withFills(withAttention, { 2: 5000 }).attention.below_zero).toEqual([
+      { category_id: 2, category_name: "Medical", below_cents: 7000 },
+    ]);
+    expect(withFills(withAttention, { 2: 15000 }).attention.below_zero).toEqual([]);
+    expect(withFills(withAttention, { 1: 0, 2: 15000 }).attention.below_zero).toEqual([]);
+  });
+
   it("counts what Fill all would fill and the shortfall", () => {
     expect(toFill(data.pots)).toEqual({ cents: 95000, count: 2 });
     expect(withFills(data, { 1: 100000 }).headline.shortfall_cents).toBe(50000 + 12000);
