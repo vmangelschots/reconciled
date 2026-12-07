@@ -247,10 +247,9 @@ def assign_category(txn, category, *, confirmed=True, reason=""):
     first if it is a transfer, as choosing a category in the ledger does.
     Returns it refreshed. Callers refuse splits and value adjustments."""
     if txn.transfer_counterpart_id is not None:
-        if transfers.takes_no_category(txn):
-            if category is not None:
-                raise transfers.TransferError(transfers.no_category_message(txn))
-        elif not transfers.category_keeps_link(txn):
+        if transfers.takes_no_category(txn) and category is not None:
+            raise transfers.TransferError(transfers.no_category_message(txn))
+        if not transfers.category_keeps_link(txn):
             transfers.unlink_transfer(txn)
     Transaction.objects.filter(pk=txn.pk).update(
         **category_fields(category, confirmed=confirmed, reason=reason), updated_at=timezone.now()

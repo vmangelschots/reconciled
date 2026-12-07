@@ -495,6 +495,48 @@ describe("TransactionsPage", () => {
       expect(rowPicker("Store A")).not.toHaveTextContent("Savings");
       expect(transactionsApi.updateTransaction).toHaveBeenCalledWith(1, { category: 1 });
     });
+
+    // An external transfer keeps its link with a category on its budget
+    // side - see the account-transfers spec.
+    const FUNDS = { counterpart_id: 9, account_id: 3, account_name: "Funds", external: true };
+
+    it("the ledger shows both", async () => {
+      transactionsApi.listTransactions.mockResolvedValue([
+        { ...TRANSACTIONS[0], category: 1, transfer: { ...FUNDS, takes_category: true } },
+      ]);
+      renderPage();
+      await findTable();
+
+      expect(rowPicker("Store A")).toHaveTextContent("→ Funds · Groceries");
+    });
+
+    it("picking a category on an external transfer keeps it", async () => {
+      transactionsApi.listTransactions.mockResolvedValue([
+        { ...TRANSACTIONS[0], transfer: { ...FUNDS, takes_category: true } },
+      ]);
+      transactionsApi.updateTransaction.mockResolvedValue({});
+      renderPage();
+      await findTable();
+
+      rowPicker("Store A").focus();
+      await userEvent.keyboard("groc{Enter}");
+
+      expect(rowPicker("Store A")).toHaveTextContent("→ Funds · Groceries");
+      expect(transactionsApi.updateTransaction).toHaveBeenCalledWith(1, { category: 1 });
+    });
+
+    it("the investment side offers no categories", async () => {
+      transactionsApi.listTransactions.mockResolvedValue([
+        { ...TRANSACTIONS[0], transfer: { ...FUNDS, takes_category: false } },
+      ]);
+      renderPage();
+      await findTable();
+
+      await userEvent.click(rowPicker("Store A"));
+
+      expect(screen.queryByRole("option", { name: "Groceries" })).not.toBeInTheDocument();
+      expect(screen.getByRole("option", { name: "Uncategorized" })).toBeInTheDocument();
+    });
   });
 
   describe("transfers in the transaction form", () => {
