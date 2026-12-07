@@ -9,12 +9,18 @@ a category when there is any, and the viewed month's total Filled and Spent
 across the pots, with Fill all. Its figures SHALL equal the Overview's
 envelopes tile. The month view's headline SHALL NOT show a year total; year
 totals belong to the Year view (see the `year-plans` capability).
+To assign SHALL always be today's figure; in a month other than the
+current one the headline SHALL label it "Today".
 
 #### Scenario: Same figures as the Overview
 - **WHEN** in January To assign is 1,240.00, there is no shortfall, 85.00
   waits for a category, and the pots were filled 3,130.00 and spent 2,410.00
 - **THEN** the headline shows "€1,240 to assign", "€85 waiting for a
   category" and "€3,130 filled · €2,410 spent"
+
+#### Scenario: Another month
+- **WHEN** it is January, To assign is 1,240.00 and the user views March
+- **THEN** the headline shows "€1,240 to assign" labelled "Today"
 
 #### Scenario: Short
 - **WHEN** To assign is -200.00 and "Medical" is at -120.00

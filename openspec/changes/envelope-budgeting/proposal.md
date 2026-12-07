@@ -35,8 +35,11 @@ before the PR.
   between that pot and To assign. A pot's menu offers **Autofill**, which
   fills the pot as its rule says, and **Move**, which moves money to another
   pot or to To assign. When moving out of a yearly pot, Move can also lower
-  the yearly amount. **Fill all** autofills every pot of the month. A month
-  can be filled ahead, for example January in late December.
+  the yearly amount. A pot below zero also offers **Cover from…**, which
+  moves money into it. **Fill all** autofills every pot of the month. A
+  month can be filled ahead, for example January in late December. A cell
+  takes simple sums such as `600+12`, and actions show a toast with Undo
+  instead of asking first.
 - **BREAKING: Budget kinds become fill rules.** "Monthly" splits into **Top
   up to** (fill until the pot holds the amount) and **Add each month**.
   **Yearly** fills what is still unfilled of the year's amount, spread over

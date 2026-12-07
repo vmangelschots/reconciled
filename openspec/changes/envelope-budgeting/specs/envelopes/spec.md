@@ -172,7 +172,8 @@ SHALL show how much is still to fill.
 - **THEN** no Filled cell is marked
 
 ### Requirement: Fill all
-The month view SHALL offer Fill all, which SHALL raise each pot's fill
+The month view SHALL offer Fill all from the current month on, which SHALL
+raise each pot's fill
 that is below its proposal to the proposal, and SHALL NOT lower any fill.
 Fill all SHALL fill even when To assign goes below zero. A toast SHALL say
 how much was filled across how many pots, with Undo.
@@ -190,6 +191,30 @@ how much was filled across how many pots, with Undo.
 - **WHEN** the user chooses Undo on Fill all's toast
 - **THEN** every fill it changed is back to what it was
 
+#### Scenario: No Fill all in a past month
+- **WHEN** the user views a month before the current one
+- **THEN** the month view offers no Fill all, and its fills can still be
+  typed
+
+### Requirement: Sums in a Filled cell
+A Filled cell SHALL accept a sum of amounts with `+`, `-`, `*`, `/` and
+parentheses, worked out when the cell is saved and rounded to cents. A
+cell that isn't a number or a sum SHALL keep its old fill and say so.
+
+#### Scenario: A sum
+- **WHEN** the user types "600+12" in "Groceries"'s Filled cell and presses
+  Enter
+- **THEN** the fill is 612.00
+
+#### Scenario: Dividing a year
+- **WHEN** the user types "1200/12"
+- **THEN** the fill is 100.00
+
+#### Scenario: Not a sum
+- **WHEN** the user types "600+" and presses Enter
+- **THEN** the fill stays what it was and the page says it couldn't read
+  the amount
+
 ### Requirement: Move money between pots
 A pot's menu SHALL offer Move. Move SHALL ask for an amount and a
 destination: another pot or To assign. It SHALL lower the source's fill
@@ -204,6 +229,35 @@ same amount, in one step.
 #### Scenario: Back to To assign
 - **WHEN** the user moves 50.00 from "Gifts" to To assign
 - **THEN** "Gifts"'s fill is 50.00 lower and To assign is 50.00 higher
+
+### Requirement: Cover a pot below zero
+The menu of a pot below zero SHALL offer "Cover from…", which SHALL ask for
+a source, another pot or To assign, and an amount that SHALL default to
+what brings the pot back to zero. It SHALL move the amount from the source
+into the pot as Move does.
+
+#### Scenario: Cover Medical
+- **WHEN** "Medical" is at -120.00 and the user covers it from "Gifts" with
+  the amount offered
+- **THEN** "Medical"'s fill is 120.00 higher, it is at 0.00, and "Gifts"'s
+  fill is 120.00 lower
+
+### Requirement: Undo instead of asking
+Autofill, Fill all, Move and Cover from SHALL NOT ask for confirmation.
+Each SHALL show a toast saying what it did, with Undo, which SHALL put
+back every fill it changed. A Move that lowered a yearly amount SHALL show
+its toast without Undo.
+
+#### Scenario: Undo a move
+- **WHEN** the user moves 200.00 from "Clothing (Angela)" to "Car" and
+  chooses Undo on the toast
+- **THEN** both fills are back to what they were
+
+#### Scenario: No Undo after lowering
+- **WHEN** the user moves 200.00 out of "Clothing (Angela)" with "Lower the
+  yearly amount" ticked
+- **THEN** the toast says the yearly amount is now 1,000.00 and offers no
+  Undo
 
 ### Requirement: Moving out of a yearly pot can lower its amount
 When the source of a Move is a Yearly pot, the dialog SHALL offer "Lower the

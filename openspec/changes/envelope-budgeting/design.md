@@ -178,6 +178,17 @@ assign without a second request.
 - `SwitchOver` is shown while there is no start month.
 - Saves update the cell and headline from the response, with no
   full-page reload.
+- `FillCell` reads sums (`+ - * /`, parentheses) with a small parser of its
+  own, never `eval`, and rounds to cents.
+- `MoveDialog` has a "cover" mode for a pot below zero: the destination is
+  fixed, the source is picked, and the amount starts at what brings the pot
+  to zero.
+- Autofill, Fill all, Move and Cover from show a toast with Undo instead of
+  a confirmation. Undo sends the previous fills through `PUT fills`; the
+  client knows them from the rows, so no new endpoint is needed. A Move
+  that lowered a yearly amount has no Undo.
+- Fill all is hidden for months before the current one. To assign is
+  today's figure in every month, labelled "Today" outside the current one.
 - `BudgetEditor` and `BudgetSheet` get the rule kinds as a segmented choice
   and Save up to's maximum. Their wording changes from limit to rule.
 - On phones, rows stack as in the spec, and the fill field uses
