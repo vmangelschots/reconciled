@@ -48,7 +48,7 @@
 
 - [x] 7.1 Change the MCP month budget tool to return pots, To assign, the shortfall, waiting and proposals, and the before-the-start answer, updating the tool description; verify with `mcpserver` tests for "Current month", "A parent covers its subcategories", "Yearly budgets" and "Before the start"
 - [x] 7.2 Add fills, rule kinds, maximums, `removed_caps` and the start month to the backup format, restoring older backups as Top up to without fills or start month; verify with backup tests for "Fills survive" and "A backup from before envelopes"
-- [ ] 7.3 Update the demo seed to start envelopes three months back with every rule kind filled and one pot below zero; verify with the seed tests for "Seeding an empty installation" and "Seeding twice changes nothing"
+- [x] 7.3 Update the demo seed to start envelopes three months back with every rule kind filled and one pot below zero; verify with the seed tests for "Seeding an empty installation" and "Seeding twice changes nothing"
 
 ## 8. Integration
 
