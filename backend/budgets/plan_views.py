@@ -261,6 +261,7 @@ class PlanCategoryView(PlanCategoryBase):
                     months=months,
                     amount_cents=_int(request.data.get("amount_cents"), "amount_cents", 0, required=False),
                     due=due,
+                    cap_cents=_int(request.data.get("cap_cents"), "cap_cents", 0, required=False),
                 )
         except PlanError as exc:
             return refused(exc)

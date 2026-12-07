@@ -9,7 +9,7 @@ since.
 from django.utils import timezone
 
 from .models import AMOUNT_KINDS, Category, IncomeLine, PlanBill, PlanBudget, YearPlan
-from .plans import NONE, YEARLY_KINDS, current_budgets, current_plan_row
+from .plans import NONE, YEARLY_KINDS, current_budgets, current_plan_row, plan_budgets
 
 
 class PlanError(ValueError):
@@ -41,6 +41,7 @@ def _plan_budget_from(budget, plan):
     if budget.kind in AMOUNT_KINDS:
         default = budget.default_cents
         plan_budget.default_cents = default
+        plan_budget.cap_cents = budget.cap_cents
         plan_budget.month_cents = {
             str(m): cents for m, cents in enumerate(budget.months, start=1) if cents is not None and cents != default
         }
@@ -138,13 +139,43 @@ def plan_budget_for(plan, category, today):
     return copy_current_budget(plan, budget)
 
 
-def set_budget(plan, category, today, kind, default_cents=None, months=None, amount_cents=None, due=None):
+def _pot_conflict(plan, category, today):
+    """Why `category` can't have a pot in the draft, or None: a pot sits on
+    a parent or on its subcategories, never both - see "What a draft can
+    change"."""
+    budgets = plan_budgets(plan, today)
+    if category.parent_id is not None:
+        parent = budgets.get(category.parent_id)
+        if parent is not None and parent.has_budget:
+            return f"{category.parent.name} holds the pot in this draft, and its subcategories spend from it."
+    with_pots = sorted(
+        sub.name for sub in category.subcategories.all()
+        if budgets.get(sub.id) is not None and budgets[sub.id].has_budget
+    )
+    if with_pots:
+        return f"{', '.join(with_pots)} have pots in this draft. Remove them to give {category.name} one."
+    return None
+
+
+def set_budget(plan, category, today, kind, default_cents=None, months=None, amount_cents=None, due=None,
+               cap_cents=None):
     """Set a draft's budget for `category`: its kind, a monthly default with
-    month exceptions ({"12": cents}), or a yearly amount and due date."""
+    month exceptions ({"12": cents}) and Save up to's maximum, or a yearly
+    amount and due date."""
     plan_budget = plan_budget_for(plan, category, today)
+    if plan_budget.kind == NONE:
+        conflict = _pot_conflict(plan, category, today)
+        if conflict:
+            raise PlanError(conflict)
     if kind in AMOUNT_KINDS:
         if default_cents is None:
             raise PlanError("A monthly budget needs an amount.")
+        if kind == Category.BudgetKind.SAVE_UP:
+            if cap_cents is None:
+                raise PlanError("Save up to needs a maximum.")
+            if cap_cents < default_cents:
+                raise PlanError("The maximum can't be below the amount a month.")
+        plan_budget.cap_cents = cap_cents if kind == Category.BudgetKind.SAVE_UP else None
         months = months or {}
         early = [m for m in months if int(m) < plan.from_month]
         if early:
@@ -163,9 +194,10 @@ def set_budget(plan, category, today, kind, default_cents=None, months=None, amo
             raise PlanError("A yearly budget on a date needs a due date.")
         plan_budget.amount_cents = amount_cents
         plan_budget.due_month, plan_budget.due_day = due if kind == Category.BudgetKind.TARGET else (None, None)
-        plan_budget.default_cents = None
+        plan_budget.default_cents = plan_budget.cap_cents = None
         plan_budget.month_cents = {}
-    elif kind == Category.BudgetKind.BILLS:
+    elif kind in (Category.BudgetKind.BILLS, Category.BudgetKind.MANUAL):
+        plan_budget.cap_cents = None
         plan_budget.default_cents = plan_budget.amount_cents = plan_budget.due_month = plan_budget.due_day = None
         plan_budget.month_cents = {}
     if kind != Category.BudgetKind.BILLS:
@@ -181,6 +213,7 @@ def remove_budget(plan, category, today):
     plan_budget.bills.all().delete()
     plan_budget.kind = NONE
     plan_budget.default_cents = plan_budget.amount_cents = plan_budget.due_month = plan_budget.due_day = None
+    plan_budget.cap_cents = None
     plan_budget.month_cents = {}
     plan_budget.save()
     _touch(plan)

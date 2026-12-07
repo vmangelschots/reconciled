@@ -513,3 +513,48 @@ class ReviewFollowUpTests(PlanApiCase):
         row = self.rows(lean)["Hobbies"]
         self.assertEqual((row["plan_cents"], row["change_cents"]), (48000, -12000))
         self.assertIsNone(row["changed_since_copy"])
+
+
+class EnvelopeRulesInDraftsTests(PlanApiCase):
+    """Year plans for the envelope rules - see openspec/specs/year-plans."""
+
+    def setUp(self):
+        super().setUp()
+        self.plan = self.create(name="2027 plan")
+        self.electricity = Category.objects.create(name="Electricity")
+
+    def test_save_up_to_in_a_draft(self):
+        response = self.set_budget(self.plan, self.electricity, kind="save_up", default_cents=30000, cap_cents=160000)
+        self.assertEqual(response.status_code, 200, response.content)
+        row = self.rows(self.plan)["Electricity"]
+        self.assertEqual((row["kind"], row["default_cents"], row["cap_cents"]), ("save_up", 30000, 160000))
+        # Saved up again each year: twelve months of 300.00.
+        self.assertEqual(row["plan_cents"], 360000)
+        self.assertEqual(Category.objects.get(pk=self.electricity.pk).budget_kind, "none")
+
+    def test_a_maximum_below_the_amount(self):
+        response = self.set_budget(self.plan, self.electricity, kind="save_up", default_cents=30000, cap_cents=10000)
+        self.assertEqual(response.status_code, 400)
+
+    def test_applying_writes_the_maximum(self):
+        self.set_budget(self.plan, self.electricity, kind="save_up", default_cents=30000, cap_cents=160000)
+        self.assertEqual(self.apply(self.plan).status_code, 200)
+        self.electricity.refresh_from_db()
+        limit = CategoryLimit.objects.get(category=self.electricity, month=None)
+        self.assertEqual(
+            (self.electricity.budget_kind, limit.limit_cents, limit.cap_cents), ("save_up", 30000, 160000)
+        )
+
+    def test_a_pot_on_a_parent_or_its_subcategories(self):
+        restaurant = Category.objects.create(name="Restaurant", parent=self.groceries)
+        response = self.set_budget(self.plan, restaurant, kind="manual")
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Groceries holds the pot", response.json()["detail"])
+
+    def test_a_manual_pot_has_no_plan(self):
+        garden = Category.objects.create(name="Garden")
+        self.assertEqual(self.set_budget(self.plan, garden, kind="manual").status_code, 200)
+        self.assertEqual(self.rows(self.plan)["Garden"]["plan_cents"], 0)
+        self.assertEqual(
+            self.client.get(reverse("plan-apply", args=[self.plan.id])).status_code, 200
+        )

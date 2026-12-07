@@ -92,6 +92,9 @@ def _change_for(category, budget, plan_budget, from_month, year):
         before = default_in_effect(defaults_of(category), date(year, from_month, 1)) if real == draft_kind else None
         change["from_cents"] = before.limit_cents if before else None
         change["to_cents"] = plan_budget.default_cents
+        if draft_kind == Category.BudgetKind.SAVE_UP:
+            change["from_cap_cents"] = before.cap_cents if before else None
+            change["to_cap_cents"] = plan_budget.cap_cents
         draft_exceptions = {int(k): v for k, v in plan_budget.month_cents.items() if int(k) >= from_month}
         real_exceptions = {
             limit.month.month: limit.limit_cents
@@ -105,7 +108,11 @@ def _change_for(category, budget, plan_budget, from_month, year):
                 "set": sorted(m for m in draft_exceptions if real_exceptions.get(m) != draft_exceptions[m]),
                 "removed": sorted(m for m in real_exceptions if m not in draft_exceptions),
             }
-        if change["from_cents"] == change["to_cents"] and change["exceptions"] is None and not change["give"] and not change["kind_switch"]:
+        same_cap = change.get("from_cap_cents") == change.get("to_cap_cents")
+        if (
+            change["from_cents"] == change["to_cents"] and same_cap and change["exceptions"] is None
+            and not change["give"] and not change["kind_switch"]
+        ):
             later = [
                 d for d in defaults_of(category)
                 if d.from_month is not None and d.from_month.year == year and d.from_month.month > from_month
@@ -134,6 +141,10 @@ def _change_for(category, budget, plan_budget, from_month, year):
         change["from_cents"] = sum(k[2] for k in real_keys)
         change["to_cents"] = sum(k[2] for k in draft_keys)
         change["per"] = "month"
+    elif draft_kind == Category.BudgetKind.MANUAL:
+        # Filled by hand: nothing to change but giving it or switching to it.
+        if not change["give"] and not change["kind_switch"]:
+            return None
     else:
         change["per"] = "year"
         values = budget if budget is not None and real in YEARLY_KINDS else None
@@ -171,9 +182,12 @@ def _write(category, plan_budget, change, from_month, year):
         category.bills.all().delete()
         category.limits.filter(month__isnull=True, from_month__gt=first, from_month__lte=year_end).delete()
         before = default_in_effect(defaults_of(category), first)
-        if before is None or before.limit_cents != plan_budget.default_cents:
+        # Save up to's maximum goes with the amount, from the same month.
+        cap = plan_budget.cap_cents if kind == Category.BudgetKind.SAVE_UP else None
+        if before is None or (before.limit_cents, before.cap_cents) != (plan_budget.default_cents, cap):
             CategoryLimit.objects.update_or_create(
-                category=category, month=None, from_month=first, defaults={"limit_cents": plan_budget.default_cents}
+                category=category, month=None, from_month=first,
+                defaults={"limit_cents": plan_budget.default_cents, "cap_cents": cap},
             )
         category.limits.filter(month__gte=first, month__lte=year_end).delete()
         for key, cents in plan_budget.month_cents.items():

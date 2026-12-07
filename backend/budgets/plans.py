@@ -18,7 +18,7 @@ from transactions.models import Transaction
 from .defaults import defaults_of
 from .loan_bills import loan_lines
 from .loan_categories import loan_categories
-from .models import AMOUNT_KINDS, Bill, BudgetSettings, Category, IncomeLine, PlanBudget, YearPlan
+from .models import AMOUNT_KINDS, Bill, BudgetSettings, Category, IncomeLine, PlanBudget, PotFill, YearPlan
 from .summary import YEARLY_KINDS, budgeted_categories, default_in_effect, spent_by_category
 from .yearly import prorated_cents, target_counts, values_for_year
 
@@ -49,6 +49,8 @@ class YearBudget:
     kept: dict = field(default_factory=dict)
     amount_cents: int | None = None
     due: str | None = None
+    # Save up to's maximum.
+    cap_cents: int | None = None
     bills: list = field(default_factory=list)
     year_cents: int = 0
 
@@ -61,6 +63,7 @@ class YearBudget:
         return {
             "kind": self.kind,
             "months": list(self.months),
+            "cap_cents": self.cap_cents,
             "amount_cents": self.amount_cents,
             "due": self.due,
             "year_cents": self.year_cents,
@@ -146,6 +149,8 @@ def current_budgets(year, today, display_month=1):
                 budget.months[m - 1] = overrides.get(m, row.limit_cents if row else None)
             shown = default_in_effect(defaults, first_of(year, display_month))
             budget.default_cents = shown.limit_cents if shown else None
+            if kind == Category.BudgetKind.SAVE_UP and shown is not None:
+                budget.cap_cents = shown.cap_cents
             budget.exceptions = {str(m): cents for m, cents in overrides.items()}
             if all(value is None for value in budget.months):
                 budget.kind = NONE
@@ -195,6 +200,7 @@ def draft_budget(plan_budget, current, year, from_month, start):
     budget = YearBudget(category_id=plan_budget.category_id, kind=kind)
     if kind in AMOUNT_KINDS:
         budget.default_cents = plan_budget.default_cents
+        budget.cap_cents = plan_budget.cap_cents if kind == Category.BudgetKind.SAVE_UP else None
         budget.exceptions = {
             key: cents for key, cents in plan_budget.month_cents.items() if int(key) >= from_month
         }
@@ -236,8 +242,8 @@ def plan_budgets(plan, today, current=None):
 
 
 def counted_cents(budgets, categories):
-    """The year's expenses: each top-level budget once (its subcategories'
-    caps inside it), and a subcategory's own budget only under a parent
+    """The year's planned fills: every pot once. A pot sits on a parent or
+    on its subcategories, so a subcategory's counts only under a parent
     without one."""
     parents = {category.id: category.parent_id for category in categories}
     total = 0
@@ -316,6 +322,16 @@ def year_view(year, today, plan=None):
 
     kind, start, end = actual_range(year, today)
     spent = spent_by_category(categories, start, end)
+    # What was actually filled into each pot, for the current and past
+    # years - see "Actual figures".
+    filled = None
+    if kind != "last_12":
+        filled = {
+            r["category_id"]: r["total"]
+            for r in PotFill.objects.filter(month__gte=start, month__lt=end)
+            .values("category_id")
+            .annotate(total=Sum("amount_cents"))
+        }
     in_progress = year == today.year
     month_spent = {}
     if in_progress:
@@ -359,6 +375,7 @@ def year_view(year, today, plan=None):
             "counted": budget.has_budget and not is_covered,
             "plan_cents": budget.year_cents,
             "actual_cents": actual_cents,
+            "filled_cents": filled.get(category.id, 0) if filled is not None and budget.has_budget else None,
             "heading_cents": heading(budget, actual_cents, category.id) if in_progress and budget.has_budget else None,
             "current": None,
             "change_cents": None,
@@ -422,6 +439,7 @@ def year_view(year, today, plan=None):
         "share": round((income_cents - expenses_cents) * 100 / income_cents) if income_cents > 0 else None,
         "actual_income_cents": sum(r["actual_cents"] or 0 for r in income_rows),
         "actual_expenses_cents": sum(r["actual_cents"] for r in rows if r["counted"]) + outside,
+        "actual_filled_cents": sum(filled.values()) if filled is not None else None,
         "change_left_cents": None,
         "heading_left_cents": None,
         "heading_expenses_cents": None,

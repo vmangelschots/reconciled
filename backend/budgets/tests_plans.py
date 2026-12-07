@@ -295,3 +295,51 @@ class ChangesAgainstCurrentTests(TestCase):
         totals = year_view(2027, TODAY, self.plan)["totals"]
 
         self.assertEqual(totals["change_left_cents"], 60000)
+
+
+class EnvelopeYearViewTests(TestCase):
+    def setUp(self):
+        from accounts.models import Account
+
+        BudgetSettings.objects.create(pk=1, start_month=date(2027, 1, 1))
+        self.account = Account.objects.create(name="Crelan", account_type="checking", starting_balance_cents=0)
+
+    def test_filled_and_spent(self):
+        from transactions.models import Transaction
+
+        from .models import PotFill
+
+        clothing = Category.objects.create(name="Clothing", budget_kind="yearly")
+        YearlyBudget.objects.create(category=clothing, from_year=2027, amount_cents=120000)
+        for month in range(1, 6):
+            PotFill.objects.create(category=clothing, month=date(2027, month, 1), amount_cents=10000)
+        Transaction.objects.create(
+            account=self.account, date=date(2027, 3, 3), amount_cents=-65000, payee="x", category=clothing
+        )
+
+        view = year_view(2027, date(2027, 6, 14))
+        row = view["rows"][0]
+
+        self.assertEqual((row["plan_cents"], row["filled_cents"], row["actual_cents"]), (120000, 50000, 65000))
+        self.assertEqual(view["totals"]["actual_filled_cents"], 50000)
+
+    def test_no_filled_figure_for_a_future_year(self):
+        clothing = Category.objects.create(name="Clothing", budget_kind="yearly")
+        YearlyBudget.objects.create(category=clothing, from_year=2027, amount_cents=120000)
+        view = year_view(2027, TODAY)
+        self.assertIsNone(view["rows"][0]["filled_cents"])
+        self.assertIsNone(view["totals"]["actual_filled_cents"])
+
+    def test_caps_arent_counted_twice(self):
+        food = Category.objects.create(name="Food")
+        make_limit(category=food, limit_cents=80000)
+        Category.objects.create(name="Takeaway", parent=food)
+        self.assertEqual(year_view(2027, TODAY)["totals"]["expenses_cents"], 960000)
+
+    def test_first_visit_to_2027(self):
+        groceries = Category.objects.create(name="Groceries")
+        make_limit(category=groceries, limit_cents=60000)
+        view = year_view(2027, TODAY)
+        self.assertFalse(view["has_income"])
+        self.assertTrue(view["has_budgets"])
+        self.assertEqual(view["totals"]["expenses_cents"], 720000)
