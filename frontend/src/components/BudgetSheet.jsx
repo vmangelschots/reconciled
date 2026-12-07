@@ -290,9 +290,7 @@ function PotFigures({ pot, month, onAutofill }) {
           <ProgressBar label={extra.text} {...extra.bar} />
         </div>
       )}
-      {pot.kind === "manual" && !(toFill > 0) ? (
-        <p className="text-xs text-ink-muted">No rule: fill it by hand, or Fill all covers what it spends.</p>
-      ) : toFill == null ? null : toFill > 0 ? (
+      {pot.kind === "manual" && !(toFill > 0) ? null : toFill == null ? null : toFill > 0 ? (
         <p className="flex items-center gap-2 text-xs text-ink-secondary">
           {money(toFill)} still to fill for {monthName(month)}
           <Button size="sm" variant="outline" className="h-7" onClick={onAutofill}>

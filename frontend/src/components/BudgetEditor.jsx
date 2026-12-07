@@ -478,7 +478,8 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
           ))}
         </select>
       </label>
-      <p className="-mt-1 text-xs text-ink-muted">{KIND_HINT[kind]}.</p>
+      {/* No rule and Income explain themselves below. */}
+      {kind !== "manual" && kind !== "income" && <p className="-mt-1 text-xs text-ink-muted">{KIND_HINT[kind]}.</p>}
 
       <div className="flex flex-col items-start gap-3 text-sm text-ink-secondary">
         {kind === "top_up" && (

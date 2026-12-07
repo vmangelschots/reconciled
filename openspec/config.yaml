@@ -19,9 +19,12 @@ context: |
   spirit of Firefly III.
 
   Budgeting model: envelope budgeting (see openspec/specs/envelopes). From a
-  start month, Everyday and Savings money is To assign; categories with a pot
-  are filled each month by a rule (Top up to, Add each month, Save up to,
-  Yearly, By date, Bills or Manual) and balances carry over. A pot can go
+  start month, Everyday and Savings money is To assign. Every category is a
+  pot, filled each month by its rule (Top up to, Add each month, Save up to,
+  Yearly, By date or Bills) or, without a rule, by hand or by Fill all
+  covering what it spent; balances carry over. Income categories have no pot:
+  their money goes into To assign. A parent with a rule is one pot covering
+  its subcategories; otherwise it groups their pots. A pot can go
   below zero; the shortfall says how much money is missing. Fills are
   bookkeeping only: no money moves between accounts. On top of that, a
   PocketSmith-style cash-flow forecast projects future account balances
