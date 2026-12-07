@@ -135,8 +135,9 @@ def current_budgets(year, today, display_month=1):
             budget.kind = Category.BudgetKind.BILLS
             budget.locked = True
             budget.months = loan_months.get(category.id, [None] * 12)
-        elif kind in (NONE, Category.BudgetKind.MANUAL):
-            pass
+        elif kind in (Category.BudgetKind.MANUAL, Category.BudgetKind.INCOME):
+            # No rule to plan: a pot without a rule, or Income.
+            budget.kind = NONE
         elif kind in AMOUNT_KINDS:
             defaults = defaults_of(category)
             overrides = {

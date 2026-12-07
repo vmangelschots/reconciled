@@ -147,13 +147,13 @@ def _pot_conflict(plan, category, today):
     if category.parent_id is not None:
         parent = budgets.get(category.parent_id)
         if parent is not None and parent.has_budget:
-            return f"{category.parent.name} holds the pot in this draft, and its subcategories spend from it."
+            return f"{category.parent.name} holds the rule in this draft, and its subcategories spend from its pot."
     with_pots = sorted(
         sub.name for sub in category.subcategories.all()
         if budgets.get(sub.id) is not None and budgets[sub.id].has_budget
     )
     if with_pots:
-        return f"{', '.join(with_pots)} have pots in this draft. Remove them to give {category.name} one."
+        return f"{', '.join(with_pots)} have rules in this draft. Remove them to give {category.name} one."
     return None
 
 
@@ -162,6 +162,12 @@ def set_budget(plan, category, today, kind, default_cents=None, months=None, amo
     """Set a draft's budget for `category`: its kind, a monthly default with
     month exceptions ({"12": cents}) and Save up to's maximum, or a yearly
     amount and due date."""
+    if category.budget_kind == Category.BudgetKind.INCOME:
+        raise PlanError(f"{category.name} is Income. Change that in the budget, not in a draft.")
+    if kind == Category.BudgetKind.MANUAL:
+        # No rule in a draft is the draft without a budget for it.
+        remove_budget(plan, category, today)
+        return plan_budget_for(plan, category, today)
     plan_budget = plan_budget_for(plan, category, today)
     if plan_budget.kind == NONE:
         conflict = _pot_conflict(plan, category, today)

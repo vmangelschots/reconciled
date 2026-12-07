@@ -146,7 +146,20 @@ def _seed_rows():
     electricity = Category.objects.create(name="Electricity", budget_kind="save_up")
     CategoryLimit.objects.create(category=electricity, limit_cents=30000, cap_cents=160000)
 
-    Category.objects.create(name="Salary")
+    # Salary is Income: it goes to To assign, not into a pot.
+    Category.objects.create(name="Salary", budget_kind="income")
+
+    # Pots without a rule, under a parent that groups them: Fill all covers
+    # what they spend - see openspec/specs/fill-rules, "No rule".
+    home = Category.objects.create(name="Home")
+    garden = Category.objects.create(name="Garden", parent=home)
+    Category.objects.create(name="Furniture", parent=home)
+    gifts = Category.objects.create(name="Gifts")
+    for months_back, cents, payee, category in ((1, -4500, "Tuincentrum", garden), (2, -2500, "Bookshop", gifts)):
+        Transaction.objects.create(
+            account=crelan, date=_months_back(month, months_back).replace(day=12), amount_cents=cents, payee=payee,
+            category=category,
+        )
     house = Account.objects.create(name="House A", account_type="loan", starting_balance_cents=-9000000)
     Loan.objects.create(
         account=house,

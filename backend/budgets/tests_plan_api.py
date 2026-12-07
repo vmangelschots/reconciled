@@ -530,7 +530,7 @@ class EnvelopeRulesInDraftsTests(PlanApiCase):
         self.assertEqual((row["kind"], row["default_cents"], row["cap_cents"]), ("save_up", 30000, 160000))
         # Saved up again each year: twelve months of 300.00.
         self.assertEqual(row["plan_cents"], 360000)
-        self.assertEqual(Category.objects.get(pk=self.electricity.pk).budget_kind, "none")
+        self.assertEqual(Category.objects.get(pk=self.electricity.pk).budget_kind, "manual")
 
     def test_a_maximum_below_the_amount(self):
         response = self.set_budget(self.plan, self.electricity, kind="save_up", default_cents=30000, cap_cents=10000)
@@ -547,9 +547,9 @@ class EnvelopeRulesInDraftsTests(PlanApiCase):
 
     def test_a_pot_on_a_parent_or_its_subcategories(self):
         restaurant = Category.objects.create(name="Restaurant", parent=self.groceries)
-        response = self.set_budget(self.plan, restaurant, kind="manual")
+        response = self.set_budget(self.plan, restaurant, kind="add_monthly", default_cents=1000)
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Groceries holds the pot", response.json()["detail"])
+        self.assertIn("Groceries holds the rule", response.json()["detail"])
 
     def test_a_manual_pot_has_no_plan(self):
         garden = Category.objects.create(name="Garden")

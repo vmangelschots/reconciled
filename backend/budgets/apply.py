@@ -13,7 +13,7 @@ with the real budget's own rules:
 - bills that count from F on end the month before F (or go, when they start
   at F or later within Y), and the draft's bills start at F;
 - a yearly amount is the year's row (from_year = Y);
-- "none" removes the budget.
+- "none" removes the rule; the pot stays.
 
 The draft's income becomes Current's for Y.
 """
@@ -24,6 +24,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .bill_changes import month_before
+from .covering import combine
 from .defaults import defaults_of
 from .loan_categories import loan_categories
 from .models import AMOUNT_KINDS, Bill, Category, CategoryLimit, IncomeLine, YearlyBudget, YearPlan
@@ -163,10 +164,11 @@ def _write(category, plan_budget, change, from_month, year):
     year_end = date(year, 12, 1)
     kind = plan_budget.kind
     if kind == NONE:
+        # No rule in the draft: the pot stays, without a rule.
         category.limits.all().delete()
         category.yearly_budgets.all().delete()
         category.bills.all().delete()
-        category.budget_kind = Category.BudgetKind.NONE
+        category.budget_kind = Category.BudgetKind.MANUAL
         category.save(update_fields=["budget_kind", "updated_at"])
         return
     if change["kind_switch"] is not None and change["kind_switch"]["removes"] is not None:
@@ -229,6 +231,9 @@ def _write(category, plan_budget, change, from_month, year):
     if category.budget_kind != kind:
         category.budget_kind = kind
         category.save(update_fields=["budget_kind", "updated_at"])
+    if category.parent_id is None and not category.covers_subcategories and category.subcategories.exists():
+        # A parent with a rule covers its subcategories.
+        combine(category)
 
 
 def _income_changes(plan):

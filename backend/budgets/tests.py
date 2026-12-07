@@ -336,8 +336,8 @@ class TabsAreNotBudgetedTests(TestCase):
 
         month = self.client.get(reverse("envelopes"), {"month": "2026-10"}).json()
 
-        self.assertEqual([c["category_name"] for c in month["no_pot"]], ["Groceries"])
-        self.assertEqual(month["pots"], [])
+        self.assertEqual(month["income"], [])
+        self.assertEqual([p["category_name"] for p in month["pots"]], ["Groceries"])
         self.assertEqual(month["headline"]["waiting_cents"], 0)
 
     def test_no_limit_on_a_tab(self):
@@ -396,9 +396,14 @@ class BudgetKindTests(TestCase):
     def _category(self, category):
         return next(c for c in self.client.get(reverse("category-list")).json() if c["id"] == category.id)
 
-    def test_new_categories_have_no_pot(self):
+    def test_new_categories_are_pots(self):
         response = self.client.post(reverse("category-list"), {"name": "Groceries"}, format="json")
-        self.assertEqual(response.json()["budget_kind"], "none")
+        self.assertEqual(response.json()["budget_kind"], "manual")
+
+    def test_a_new_category_under_income_is_income(self):
+        salary = Category.objects.create(name="Salary", budget_kind="income")
+        response = self.client.post(reverse("category-list"), {"name": "Bonus", "parent": salary.id}, format="json")
+        self.assertEqual(response.json()["budget_kind"], "income")
 
     def test_make_a_category_yearly(self):
         response = self._set_budget(self.clothing, kind="yearly", amount_cents=120000)
@@ -517,9 +522,9 @@ class RemoveBudgetTests(TestCase):
         response = self._remove(self.groceries)
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["budget_kind"], "none")
+        self.assertEqual(response.json()["budget_kind"], "manual")
         self.assertEqual(response.json()["monthly_limits"], {"default_cents": None, "cap_cents": None, "defaults": [], "override_count": 0})
-        self.assertNotIn("Groceries", self._rows(date(2026, 12, 1)))
+        self.assertIsNone(self._rows(date(2026, 12, 1))["Groceries"])
 
     def test_remove_a_yearly_budget(self):
         clothing = Category.objects.create(name="Clothing", budget_kind="yearly")
@@ -528,7 +533,7 @@ class RemoveBudgetTests(TestCase):
 
         response = self._remove(clothing)
 
-        self.assertEqual(response.json()["budget_kind"], "none")
+        self.assertEqual(response.json()["budget_kind"], "manual")
         self.assertEqual(response.json()["yearly_history"], [])
         self.assertFalse(YearlyBudget.objects.exists())
 
@@ -539,22 +544,24 @@ class RemoveBudgetTests(TestCase):
 
         response = self._remove(streaming)
 
-        self.assertEqual(response.json()["budget_kind"], "none")
+        self.assertEqual(response.json()["budget_kind"], "manual")
         self.assertEqual(response.json()["bills"], [])
         self.assertFalse(Bill.objects.exists())
 
     def test_a_parent_becomes_a_group(self):
         food = Category.objects.create(name="Food")
         restaurant = Category.objects.create(name="Restaurant", parent=food)
-        make_limit(category=food, month=None, limit_cents=100000)
+        self.client.put(reverse("category-set-budget", args=[food.id]), {"kind": "top_up", "amount_cents": 100000}, format="json")
 
         self._remove(food)
         food.refresh_from_db()
 
-        self.assertEqual(pot_of([food, restaurant]), {food.id: None, restaurant.id: None})
-        self.assertEqual(self.client.put(
-            reverse("category-set-budget", args=[restaurant.id]), {"kind": "manual"}, format="json"
-        ).status_code, 200)
+        # Removing the rule keeps it covering; only splitting makes it a group.
+        self.assertTrue(food.covers_subcategories)
+        self.assertEqual(pot_of([food, restaurant]), {food.id: food.id, restaurant.id: food.id})
+        self.assertEqual(self.client.post(reverse("category-split", args=[food.id])).status_code, 200)
+        food.refresh_from_db()
+        self.assertEqual(pot_of([food, restaurant]), {food.id: food.id, restaurant.id: restaurant.id})
 
     def test_not_for_a_tab(self):
         tabs = Category.objects.create(name="Tabs", is_tab_group=True)

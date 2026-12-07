@@ -5,7 +5,7 @@ changed, and Undo sends that back as a batch."""
 
 from django.db import transaction
 
-from .envelopes import has_pot, pot_months
+from .envelopes import has_pot, is_income, pot_months
 from .models import BudgetSettings, Category, PotFill, YearlyBudget
 from .yearly import values_for_year
 
@@ -25,7 +25,9 @@ def start_month():
 
 def check(category, month, start):
     if not has_pot(category):
-        raise FillError(f"{category.name} has no pot. Give it a budget first.")
+        if is_income(category):
+            raise FillError(f"{category.name} is Income, so it has no pot to fill.")
+        raise FillError(f"{category.name} spends from {category.parent.name}'s pot. Fill that one.")
     if month < start:
         raise FillError(f"Envelopes start in {start:%B %Y}, so {month:%B %Y} can't be filled.")
 
@@ -66,9 +68,10 @@ def autofill(category, month):
     """Set a pot's fill to its rule's proposal. Returns the new fill."""
     start = start_month()
     check(category, month, start)
-    if category.budget_kind == Kind.MANUAL:
-        raise FillError(f"{category.name} is filled by hand, so it has no Autofill.")
     pot = pot_months(month, start)[category.id]
+    if category.budget_kind == Kind.MANUAL and not pot.below_proposal:
+        # A pot without a rule only offers Autofill to bring it back to zero.
+        raise FillError(f"{category.name} has no rule and isn't below zero, so there is nothing to fill.")
     if pot.proposal_cents is None:
         raise FillError(f"{category.name}'s rule has no amount to fill.")
     # The proposal is what the pot should get this month, whatever it

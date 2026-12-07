@@ -17,14 +17,14 @@ PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
 
 KIND_NAMES = {
-    Category.BudgetKind.NONE: "no pot",
     Category.BudgetKind.TOP_UP: "top up to",
     Category.BudgetKind.ADD_MONTHLY: "add each month",
     Category.BudgetKind.SAVE_UP: "save up to",
     Category.BudgetKind.YEARLY: "yearly",
     Category.BudgetKind.TARGET: "by date",
     Category.BudgetKind.BILLS: "bills",
-    Category.BudgetKind.MANUAL: "manual",
+    Category.BudgetKind.MANUAL: "no rule",
+    Category.BudgetKind.INCOME: "income",
 }
 
 

@@ -30,10 +30,10 @@ class Category(HouseholdOwned):
     is_tab_group = models.BooleanField(default=False)
 
     class BudgetKind(models.TextChoices):
-        """A pot's fill rule, or `none` for a category without a pot - see
+        """A pot's fill rule, `manual` being No rule, or `income` for a
+        category whose money goes to To assign instead of a pot - see
         openspec/specs/envelopes and fill-rules."""
 
-        NONE = "none"
         TOP_UP = "top_up"
         ADD_MONTHLY = "add_monthly"
         SAVE_UP = "save_up"
@@ -42,11 +42,17 @@ class Category(HouseholdOwned):
         TARGET = "target"
         # A list of fixed monthly bills - see budgets/bills.py.
         BILLS = "bills"
+        # No rule: proposes only what brings the pot back to zero.
         MANUAL = "manual"
+        INCOME = "income"
 
     # Top up to, Add each month and Save up to amounts live in CategoryLimit,
     # yearly ones in YearlyBudget, bills in Bill - see openspec/specs/fill-rules.
-    budget_kind = models.CharField(max_length=16, choices=BudgetKind.choices, default=BudgetKind.NONE)
+    budget_kind = models.CharField(max_length=16, choices=BudgetKind.choices, default=BudgetKind.MANUAL)
+    # A top-level category's choice: one pot for itself and its subcategories,
+    # or a group of their own pots - see "A parent covers its subcategories or
+    # groups them". A parent with a rule always covers.
+    covers_subcategories = models.BooleanField(default=False, db_default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -202,6 +208,8 @@ class Bill(HouseholdScoped):
 # month overrides.
 AMOUNT_KINDS = {Category.BudgetKind.TOP_UP, Category.BudgetKind.ADD_MONTHLY, Category.BudgetKind.SAVE_UP}
 YEARLY_KINDS = {Category.BudgetKind.YEARLY, Category.BudgetKind.TARGET}
+# Kinds without a fill rule: a pot without a rule, and Income, which has no pot.
+NO_RULE_KINDS = {Category.BudgetKind.MANUAL, Category.BudgetKind.INCOME}
 
 
 class PotFill(HouseholdScoped):
@@ -292,14 +300,16 @@ class YearPlan(HouseholdOwned):
 
 class PlanBudget(HouseholdScoped):
     """A draft's budget for one category, in the shape of the budget editor:
-    a kind ("none" for no budget), a monthly default with exceptions per
+    a kind ("none" for no rule), a monthly default with exceptions per
     month ("1".."12" -> cents), or a yearly amount and due date. `base` is
     Current's budget for the category when it was copied (see plans.py)."""
 
     household_path = "plan__household"
 
-    NONE = Category.BudgetKind.NONE
-    KIND_CHOICES = Category.BudgetKind.choices
+    # A draft without a rule for the category; applying it leaves a pot
+    # without a rule (Category.BudgetKind.MANUAL).
+    NONE = "none"
+    KIND_CHOICES = [(NONE, "No rule"), *Category.BudgetKind.choices]
 
     plan = models.ForeignKey(YearPlan, on_delete=models.CASCADE, related_name="budgets")
     category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="plan_budgets")

@@ -29,7 +29,8 @@ from .plan_edits import (
 from .plans import YEARLY_KINDS, add_months, budgeted_categories, current_plan_row, spent_by_category, year_view
 from .utils import parse_due
 
-KINDS = set(Category.BudgetKind.values) - {Category.BudgetKind.NONE}
+# Income is set in the budget itself, never in a draft.
+KINDS = set(Category.BudgetKind.values) - {Category.BudgetKind.INCOME}
 
 
 def plan_meta(plan):

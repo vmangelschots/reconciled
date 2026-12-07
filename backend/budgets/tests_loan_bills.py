@@ -58,7 +58,7 @@ class AdoptAndReleaseTests(LoanTestCase):
     def test_clearing_the_only_loans_category(self):
         loan = self.set_up(category=self.mortgage_category)
         edit_loan(loan, date(2026, 10, 21), payment_category=None)
-        self.assertEqual(self.kind(), "none")
+        self.assertEqual(self.kind(), "manual")
         self.assertFalse(CategoryLimit.objects.exists())
 
     def test_moving_to_another_category(self):
@@ -67,13 +67,13 @@ class AdoptAndReleaseTests(LoanTestCase):
         make_limit(category=rent, month=None, limit_cents=1000)
         edit_loan(loan, date(2026, 10, 21), payment_category=rent)
         rent.refresh_from_db()
-        self.assertEqual((self.kind(), rent.budget_kind), ("none", "bills"))
+        self.assertEqual((self.kind(), rent.budget_kind), ("manual", "bills"))
         self.assertFalse(rent.limits.exists())
 
     def test_removing_the_only_loan(self):
         loan = self.set_up(category=self.mortgage_category)
         remove_loan(loan)
-        self.assertEqual(self.kind(), "none")
+        self.assertEqual(self.kind(), "manual")
 
     def test_removing_one_of_two(self):
         loan = self.set_up(category=self.mortgage_category)

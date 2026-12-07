@@ -41,27 +41,40 @@ def month_end(month):
 # --- Which pot a category spends from ---------------------------------------
 
 
+def is_income(category):
+    """An Income category, or a subcategory of one: no pot, its money goes
+    to To assign."""
+    parent = category.parent if category.parent_id else None
+    return category.budget_kind == Kind.INCOME or (parent is not None and parent.budget_kind == Kind.INCOME)
+
+
+def is_covered(category):
+    """A subcategory without a rule of its own under a parent that covers
+    its subcategories. A loan's payment category keeps its own pot: its
+    loans set its rule."""
+    parent = category.parent if category.parent_id else None
+    return parent is not None and parent.covers_subcategories and category.budget_kind == Kind.MANUAL
+
+
 def has_pot(category):
-    return category.budget_kind != Kind.NONE
-
-
-def pot_categories():
-    """The categories that have a pot, tabs and tab groups never."""
-    return budgeted_categories().exclude(budget_kind=Kind.NONE)
+    """Whether `category` is a pot of its own (tabs aren't budgeted at all)."""
+    return not is_income(category) and not is_covered(category)
 
 
 def pot_of(categories):
     """{category id: id of the pot it spends from, or None for To assign}:
-    its own pot, else its parent's - see "Which pot a category spends
-    from"."""
+    a covered subcategory its parent's, an Income category none, every
+    other category its own - see "Which pot a category spends from"."""
     by_id = {c.id: c for c in categories}
     mapping = {}
     for category in categories:
-        if has_pot(category):
-            mapping[category.id] = category.id
-            continue
         parent = by_id.get(category.parent_id)
-        mapping[category.id] = parent.id if parent is not None and has_pot(parent) else None
+        if category.budget_kind == Kind.INCOME or (parent is not None and parent.budget_kind == Kind.INCOME):
+            mapping[category.id] = None
+        elif parent is not None and parent.covers_subcategories and category.budget_kind == Kind.MANUAL:
+            mapping[category.id] = parent.id
+        else:
+            mapping[category.id] = category.id
     return mapping
 
 
@@ -196,7 +209,7 @@ def rules_for(pots, month, start, loan_lines=None):
                     kind, amount_cents=amount, due_month=row.due_month, due_day=row.due_day,
                     full_year_cents=row.amount_cents if amount != row.amount_cents else None,
                 )
-        elif kind == Kind.MANUAL:
+        elif kind in (Kind.MANUAL, Kind.INCOME):
             rules[pot.id] = Rule(kind)
         else:
             rules[pot.id] = Rule(
@@ -231,7 +244,7 @@ def pot_months(month, start, loan_lines=None):
     """{pot id: PotMonth} for `month` (on or after the start month)."""
     categories = list(budgeted_categories().select_related("parent"))
     mapping = pot_of(categories)
-    pots = [c for c in categories if has_pot(c)]
+    pots = [c for c in categories if mapping[c.id] == c.id]
     rules = rules_for(pots, month, start, loan_lines)
     before = previous_month(month)
     carry = balances_at(mapping, start, before)
@@ -252,7 +265,7 @@ def pot_months(month, start, loan_lines=None):
             spent_cents=spent_cents,
             carry_cents=carry_cents,
             available_cents=carry_cents + filled_cents - spent_cents,
-            proposal_cents=proposal(rules[pot.id], month, carry_cents, filled_in_year.get(pot.id, 0)),
+            proposal_cents=proposal(rules[pot.id], month, carry_cents, filled_in_year.get(pot.id, 0), spent_cents),
             filled_before_in_year_cents=filled_in_year.get(pot.id, 0),
             spenders=[c.id for c in categories if mapping[c.id] == pot.id and c.id != pot.id],
         )
@@ -336,6 +349,8 @@ def envelope_month(month, today, settings=None):
     )
     outflow = outflow_by_category(month, month_range(month))
 
+    # A top-level pot with subcategory pots under it groups them.
+    grouping = {c.parent_id for c in categories if c.parent_id is not None and mapping[c.id] == c.id}
     rows = []
     for pot in sorted(pots.values(), key=lambda p: p.category.name.lower()):
         category = pot.category
@@ -344,6 +359,8 @@ def envelope_month(month, today, settings=None):
             "category_name": category.name,
             "parent_id": category.parent_id,
             "kind": category.budget_kind,
+            "covers_subcategories": category.covers_subcategories,
+            "groups": category.id in grouping,
             "rule": {
                 "amount_cents": pot.rule.amount_cents,
                 "cap_cents": pot.rule.cap_cents,
@@ -381,12 +398,13 @@ def envelope_month(month, today, settings=None):
             )
         rows.append(row)
 
-    no_pot = [
+    # Income categories: what each brought into To assign this month.
+    income = [
         {
             "category_id": c.id,
             "category_name": c.name,
             "parent_id": c.parent_id,
-            "spent_cents": outflow.get(c.id, 0),
+            "in_cents": -outflow.get(c.id, 0),
         }
         for c in sorted(categories, key=lambda c: c.name.lower())
         if mapping[c.id] is None
@@ -425,16 +443,16 @@ def envelope_month(month, today, settings=None):
                 )
         by_date.sort(key=lambda i: (i["due_date"], i["category_name"].lower()))
 
-    # Missed bills read their parent's name from the rows, which may be a
-    # category without a pot.
-    bill_attention_rows = rows + [{**c, "kind": Kind.NONE} for c in no_pot]
+    # Missed bills read their parent's name from the rows, which may be an
+    # Income category.
+    bill_attention_rows = rows + [{**c, "kind": Kind.INCOME} for c in income]
 
     return {
         **base,
         "started": True,
         "current": month == today.replace(day=1),
         "pots": rows,
-        "no_pot": no_pot,
+        "income": income,
         "headline": {
             "to_assign_cents": to_assign_cents,
             "shortfall_cents": short_today,

@@ -18,15 +18,16 @@ def _kind(row):
     "get_budget",
     "Month budget",
     """
-    A month's envelopes, with the same figures as the Budgets page. Every pot (a category with a budget) has a rule
-    (kind and its amounts), the month's filled, spent and available (its balance at the month's end, which may be
-    below zero), and the proposal Autofill would fill for the current month or a later one. Subcategories without a
-    pot of their own spend from their parent's pot (spenders), so their spending is already in its spent and is not
-    counted again in the totals. Yearly and By date pots also give what was filled of the year's amount
+    A month's envelopes, with the same figures as the Budgets page. Every category is a pot, except Income
+    categories and tabs. A pot has a rule (kind and its amounts, or "no rule"), the month's filled, spent and
+    available (its balance at the month's end, which may be below zero), and the proposal Autofill would fill for the
+    current month or a later one; a pot without a rule proposes what brings it back to zero. Subcategories of a
+    parent that covers them spend from its pot (spenders), so their spending is already in its spent and is not
+    counted again in the totals; a parent that groups its subcategories has `groups` true. Yearly and By date pots also give what was filled of the year's amount
     (filled_this_year_cents). Bills pots list each bill with its state. `headline` has To assign (money in the
     Everyday and Savings accounts that no pot holds; it may be below zero), the shortfall (To assign and every pot
     below zero together), money waiting for a category, the month's filled and spent across pots, and a verdict.
-    `no_pot` lists categories that spend from To assign. `attention` lists a lasting shortfall, pots below zero, By
+    `income` lists the Income categories with what each brought into To assign this month. `attention` lists a lasting shortfall, pots below zero, By
     date pots still short of a date within 30 days, and missed bills. Before the start month the answer says
     envelopes haven't started and gives the month's spending per category instead.
     """,

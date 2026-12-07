@@ -88,3 +88,42 @@ class SwitchToEnvelopesTests(TransactionTestCase):
         Category = apps.get_model("budgets", "Category")
         self.assertEqual(Category.objects.get(pk=self.ids["Groceries"]).budget_kind, "top_up")
         self.assertEqual(Category.objects.get(pk=self.ids["Gifts"]).budget_kind, "none")
+
+
+class EveryCategoryAPotTests(SwitchToEnvelopesTests):
+    """Every category is a pot - see openspec/specs/envelopes, "Which pot a
+    category spends from" and "A parent covers its subcategories or groups
+    them". Starts from the same data, migrated through 0015."""
+
+    pots = [("budgets", "0016_every_category_a_pot")]
+
+    def test_kinds_caps_drafts_and_start_month(self):
+        """0015 on its own still does what it did."""
+        super().test_kinds_caps_drafts_and_start_month()
+
+    def test_no_pot_becomes_no_rule_and_parents_cover(self):
+        apps = self.migrate(self.pots)
+        Category = apps.get_model("budgets", "Category")
+        rows = {c.name: (c.budget_kind, c.covers_subcategories) for c in Category.objects.all()}
+        self.assertEqual(
+            rows,
+            {
+                "Groceries": ("top_up", False),
+                "Gifts": ("manual", False),
+                # A parent with a rule covers; one without groups.
+                "Food": ("top_up", True),
+                "Restaurant": ("manual", False),
+                "Home": ("manual", False),
+                "Energy": ("top_up", False),
+            },
+        )
+
+    def test_round_trip_through_0016(self):
+        self.migrate(self.pots)
+        apps = self.migrate(self.after)
+        Category = apps.get_model("budgets", "Category")
+        self.assertEqual(Category.objects.get(pk=self.ids["Gifts"]).budget_kind, "none")
+        apps = self.migrate(self.pots)
+        Category = apps.get_model("budgets", "Category")
+        self.assertEqual(Category.objects.get(pk=self.ids["Gifts"]).budget_kind, "manual")
+        self.assertTrue(Category.objects.get(pk=self.ids["Food"]).covers_subcategories)

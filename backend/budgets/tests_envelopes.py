@@ -69,7 +69,9 @@ class PotBalanceTests(EnvelopeTestCase):
         self.assertEqual((pot.carry_cents, pot.available_cents), (30000, 30000))
 
     def test_a_subcategory_spends_from_its_parent(self):
-        household = Category.objects.create(name="Household", budget_kind=Category.BudgetKind.MANUAL)
+        household = Category.objects.create(
+            name="Household", budget_kind=Category.BudgetKind.MANUAL, covers_subcategories=True
+        )
         cleaning = Category.objects.create(name="Cleaning", parent=household)
         self.txn(-3000, date(2027, 1, 9), cleaning)
         pot = self.pot(household, JAN)
@@ -117,7 +119,7 @@ class ToAssignTests(EnvelopeTestCase):
         self.savings = Account.objects.create(name="Spaarrekening", account_type="savings", starting_balance_cents=1000000)
         self.funds = Account.objects.create(name="Funds", account_type="investment", starting_balance_cents=800000)
         self.txn(240000, date(2026, 12, 1))
-        self.salary = Category.objects.create(name="Salary")
+        self.salary = Category.objects.create(name="Salary", budget_kind=Category.BudgetKind.INCOME)
 
     def test_checking_and_savings(self):
         self.assertEqual(budget_money(), 1240000)
@@ -150,11 +152,17 @@ class ToAssignTests(EnvelopeTestCase):
         salary.save()
         self.assertEqual((waiting(JAN), to_assign(JAN)), (0, 1660000))
 
-    def test_no_pot_anywhere(self):
+    def test_a_pot_without_a_rule(self):
         family = Category.objects.create(name="Family")
         gifts = Category.objects.create(name="Gifts", parent=family)
         self.txn(-3500, date(2027, 1, 8), gifts)
-        self.assertEqual(to_assign(JAN), 1240000 - 3500)
+        self.assertEqual(to_assign(JAN), 1240000)
+        self.assertEqual(self.pot(gifts, JAN).spent_cents, 3500)
+
+    def test_a_subcategory_of_income_is_income(self):
+        benefits = Category.objects.create(name="Child benefit", parent=self.salary, budget_kind=Category.BudgetKind.INCOME)
+        self.txn(18000, date(2027, 1, 20), benefits)
+        self.assertEqual(to_assign(JAN), 1240000 + 18000)
 
     def test_a_fill_moves_money_out_of_to_assign(self):
         self.fill(self.groceries, JAN, 80000)
@@ -292,11 +300,19 @@ class MonthRowsTests(EnvelopeMonthTestCase):
         row = next(p for p in self.month(JAN, date(2027, 1, 20))["pots"] if p["category_name"] == "Streaming")
         self.assertEqual((row["proposal_cents"], row["bills"][0]["name"]), (1799, "Netflix"))
 
-    def test_no_pot_rows_and_spenders(self):
+    def test_income_rows_groups_and_spenders(self):
         family = Category.objects.create(name="Family")
         Category.objects.create(name="Gifts", parent=family)
+        self.groceries.covers_subcategories = True
+        self.groceries.save()
         Category.objects.create(name="Cleaning", parent=self.groceries)
+        salary = Category.objects.create(name="Salary", budget_kind=Category.BudgetKind.INCOME)
+        self.txn(420000, date(2027, 1, 15), salary)
         month = self.month(JAN, date(2027, 1, 20))
-        self.assertEqual([c["category_name"] for c in month["no_pot"]], ["Family", "Gifts"])
-        groceries = next(p for p in month["pots"] if p["category_name"] == "Groceries")
-        self.assertEqual([s["category_name"] for s in groceries["spenders"]], ["Cleaning"])
+        self.assertEqual([(c["category_name"], c["in_cents"]) for c in month["income"]], [("Salary", 420000)])
+        pots = {p["category_name"]: p for p in month["pots"]}
+        self.assertTrue({"Family", "Gifts", "Groceries"} <= set(pots))
+        self.assertNotIn("Salary", pots)
+        self.assertTrue(pots["Family"]["groups"])
+        self.assertFalse(pots["Groceries"]["groups"])
+        self.assertEqual([s["category_name"] for s in pots["Groceries"]["spenders"]], ["Cleaning"])

@@ -3,7 +3,7 @@ from rest_framework import serializers
 from transactions.models import Transaction
 
 from . import utils
-from .models import YEARLY_KINDS, Category
+from .models import NO_RULE_KINDS, YEARLY_KINDS, Category
 from .summary import default_in_effect
 from .yearly import values_for_year
 
@@ -37,6 +37,7 @@ class CategorySerializer(serializers.ModelSerializer):
             "is_tab",
             "transaction_count",
             "budget_kind",
+            "covers_subcategories",
             "yearly",
             "yearly_history",
             "monthly_limits",
@@ -46,7 +47,29 @@ class CategorySerializer(serializers.ModelSerializer):
             "updated_at",
         ]
         # The kind changes only through PUT .../budget/, with its amount.
-        read_only_fields = ["budget_kind", "created_at", "updated_at"]
+        # Covering changes through POST .../combine/ and .../split/.
+        read_only_fields = ["budget_kind", "covers_subcategories", "created_at", "updated_at"]
+
+    def create(self, validated_data):
+        """A new category is a pot without a rule; under an Income parent it
+        is Income too - see openspec/specs/budgets, "One fill rule per pot"."""
+        parent = validated_data.get("parent")
+        if parent is not None and parent.budget_kind == Category.BudgetKind.INCOME:
+            validated_data["budget_kind"] = Category.BudgetKind.INCOME
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        """Moving under an Income parent makes a category Income; moving out
+        from under one makes it a pot without a rule."""
+        Kind = Category.BudgetKind
+        if "parent" in validated_data and validated_data["parent"] != instance.parent:
+            new_parent, old_parent = validated_data["parent"], instance.parent
+            if new_parent is not None and new_parent.budget_kind == Kind.INCOME:
+                instance.fills.all().delete()
+                validated_data["budget_kind"] = Kind.INCOME
+            elif old_parent is not None and old_parent.budget_kind == Kind.INCOME:
+                validated_data["budget_kind"] = Kind.MANUAL
+        return super().update(instance, validated_data)
 
     def get_is_tab(self, category):
         return category.is_tab
@@ -144,15 +167,15 @@ class CategorySerializer(serializers.ModelSerializer):
         return attrs
 
     def _validate_pots(self, parent):
-        """A category with a pot can't move under a parent with one - see
-        openspec/specs/envelopes, "A pot on a parent or on its
-        subcategories"."""
+        """A category with a rule can't move under a parent that covers its
+        subcategories - see openspec/specs/envelopes, "A rule on a parent or
+        on its subcategories"."""
         instance = self.instance
         if instance is None or parent is None or parent.id == instance.parent_id:
             return
-        if instance.budget_kind != Category.BudgetKind.NONE and parent.budget_kind != Category.BudgetKind.NONE:
+        if instance.budget_kind not in NO_RULE_KINDS and parent.covers_subcategories:
             raise serializers.ValidationError(
-                {"parent": f"{parent.name} holds a pot, so a subcategory with its own pot can't go under it."}
+                {"parent": f"{parent.name} holds the rule for its subcategories, so a category with its own rule can't go under it."}
             )
 
     def _validate_covered_tabs(self, attrs, parent):

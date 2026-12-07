@@ -17,7 +17,7 @@ from households.models import Household, Membership
 from transactions.models import Transaction
 
 DEMO = "demo"
-EXPECTED = {"accounts": 4, "loans": 1, "transactions": 4, "categories": 7, "bills": 3, "limits": 3, "yearly": 2}
+EXPECTED = {"accounts": 4, "loans": 1, "transactions": 6, "categories": 11, "bills": 3, "limits": 3, "yearly": 2}
 PASSWORD = "demo-pass-123"
 
 
@@ -90,6 +90,11 @@ class SeedDemoTests(TestCase):
             )
             month = envelope_month(today.replace(day=1), today)
             self.assertEqual([p["category_name"] for p in month["attention"]["below_zero"]], ["Medical"])
+            # An Income salary, a parent that groups pots without a rule.
+            self.assertEqual([c["category_name"] for c in month["income"]], ["Salary"])
+            pots = {p["category_name"]: p for p in month["pots"]}
+            self.assertTrue(pots["Home"]["groups"])
+            self.assertEqual((pots["Garden"]["kind"], pots["Gifts"]["kind"]), ("manual", "manual"))
 
     def months_after(self, start, today):
         month = start

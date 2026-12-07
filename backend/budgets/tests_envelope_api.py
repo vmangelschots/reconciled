@@ -79,8 +79,17 @@ class FillTests(EnvelopeApiTestCase):
         self.assertFalse(PotFill.objects.exists())
 
     def test_a_category_without_a_pot(self):
+        salary = Category.objects.create(name="Salary", budget_kind=Category.BudgetKind.INCOME)
+        self.assertEqual(self.put_fill(salary, "2027-01", 1000).status_code, 400)
+        food = Category.objects.create(name="Food", covers_subcategories=True)
+        takeout = Category.objects.create(name="Takeout", parent=food)
+        response = self.put_fill(takeout, "2027-01", 1000)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Food", response.json()["detail"])
+
+    def test_a_pot_without_a_rule_is_filled(self):
         gifts = Category.objects.create(name="Gifts")
-        self.assertEqual(self.put_fill(gifts, "2027-01", 1000).status_code, 400)
+        self.assertEqual(self.put_fill(gifts, "2027-01", 1000).status_code, 200)
 
     def test_not_started(self):
         BudgetSettings.objects.update(start_month=None)
@@ -113,6 +122,13 @@ class AutofillTests(EnvelopeApiTestCase):
         garden = Category.objects.create(name="Garden", budget_kind=Category.BudgetKind.MANUAL)
         self.assertEqual(self.autofill(garden).status_code, 400)
 
+    def test_autofill_a_pot_without_a_rule(self):
+        gifts = Category.objects.create(name="Gifts")
+        Transaction.objects.create(account=self.crelan, date=date(2027, 1, 20), amount_cents=-3500, payee="x", category=gifts)
+        response = self.autofill(gifts)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(fill(gifts, date(2027, 2, 1)), 3500)
+
 
 class FillAllTests(EnvelopeApiTestCase):
     def setUp(self):
@@ -140,6 +156,21 @@ class FillAllTests(EnvelopeApiTestCase):
     def test_a_pot_for_a_project(self):
         self.post("fill-all", {"month": "2027-01"})
         self.assertEqual(fill(self.garden, JAN), 5000)
+
+    def test_pots_without_a_rule(self):
+        gifts = Category.objects.create(name="Gifts")
+        Transaction.objects.create(account=self.crelan, date=date(2027, 1, 5), amount_cents=-3500, payee="x", category=gifts)
+        Transaction.objects.create(account=self.crelan, date=date(2027, 1, 5), amount_cents=-3000, payee="x", category=self.garden)
+        self.post("fill-all", {"month": "2027-01"})
+        self.assertEqual((fill(gifts, JAN), fill(self.garden, JAN)), (3500, 5000))
+
+    def test_booked_on_the_parent(self):
+        home = Category.objects.create(name="Home")
+        Category.objects.create(name="Energy", parent=home)
+        Transaction.objects.create(account=self.crelan, date=date(2027, 1, 5), amount_cents=-2500, payee="x", category=home)
+        pots = {p["category_name"]: p for p in self.client.get(reverse("envelopes"), {"month": "2027-01"}).json()["pots"]}
+        self.assertTrue(pots["Home"]["groups"])
+        self.assertEqual((pots["Home"]["available_cents"], pots["Home"]["kind"]), (-2500, "manual"))
 
     def test_undo(self):
         PotFill.objects.create(category=self.medical, month=JAN, amount_cents=1000)
@@ -247,6 +278,19 @@ class SwitchOverTests(EnvelopeApiTestCase):
         removed = self.client.get(reverse("budget-settings")).json()["removed_caps"]
         self.assertEqual([(c["name"], c["parent_name"]) for c in removed], [("Restaurant", "Food")])
 
+    def test_income_is_suggested(self):
+        salary = Category.objects.create(name="Salary")
+        benefit = Category.objects.create(name="Child benefit")
+        gifts = Category.objects.create(name="Gifts")
+        for category, cents in ((salary, 420000), (benefit, 18000), (gifts, -3500)):
+            Transaction.objects.create(account=self.crelan, date=date(2026, 6, 25), amount_cents=cents, payee="x", category=category)
+        suggested = self.client.get(reverse("budget-settings"), {"start_month": "2027-01"}).json()["income_suggestions"]
+        self.assertEqual([s["category_name"] for s in suggested], ["Child benefit", "Salary"])
+        response = self.switch(start_month="2027-01", income=[salary.id, benefit.id])
+        self.assertEqual(response.status_code, 200)
+        kinds = dict(Category.objects.values_list("name", "budget_kind"))
+        self.assertEqual((kinds["Salary"], kinds["Child benefit"], kinds["Gifts"]), ("income", "income", "manual"))
+
     def test_only_once(self):
         self.switch(start_month="2027-01")
         self.assertEqual(self.switch(start_month="2027-02").status_code, 400)
@@ -298,7 +342,7 @@ class RemovePotTests(EnvelopeApiTestCase):
     def test_confirm_the_removal(self):
         self.assertEqual(
             self.client.get(self.url(self.groceries)).json(),
-            {"fill_count": 1, "override_count": 1, "balance_cents": 12000},
+            {"fill_count": 1, "override_count": 1, "year_count": 0, "bill_count": 0, "balance_cents": 12000},
         )
         self.assertTrue(PotFill.objects.filter(category=self.groceries).exists())
 
@@ -306,9 +350,9 @@ class RemovePotTests(EnvelopeApiTestCase):
         before = self.to_assign()
         self.assertEqual(self.client.delete(self.url(self.groceries)).status_code, 200)
         self.groceries.refresh_from_db()
-        self.assertEqual(self.groceries.budget_kind, "none")
-        self.assertFalse(PotFill.objects.filter(category=self.groceries).exists())
-        self.assertEqual(self.to_assign(), before + 12000)
+        self.assertEqual(self.groceries.budget_kind, "manual")
+        self.assertTrue(PotFill.objects.filter(category=self.groceries).exists())
+        self.assertEqual(self.to_assign(), before)
 
     def test_a_negative_pot(self):
         Transaction.objects.create(
@@ -319,7 +363,8 @@ class RemovePotTests(EnvelopeApiTestCase):
     def test_nothing_to_list(self):
         streaming = Category.objects.create(name="Streaming", budget_kind=Category.BudgetKind.BILLS)
         self.assertEqual(
-            self.client.get(self.url(streaming)).json(), {"fill_count": 0, "override_count": 0, "balance_cents": 0}
+            self.client.get(self.url(streaming)).json(),
+            {"fill_count": 0, "override_count": 0, "year_count": 0, "bill_count": 0, "balance_cents": 0},
         )
 
     def test_a_parent_becomes_a_group(self):

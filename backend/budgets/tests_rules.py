@@ -45,9 +45,22 @@ class ProposalTests(SimpleTestCase):
                 self.assertEqual(proposal(rule, month, carry, filled), expected)
 
     def test_no_proposal(self):
-        for rule in (Rule("manual"), Rule("none"), Rule("top_up"), Rule("yearly")):
+        for rule in (Rule("income"), Rule("top_up"), Rule("yearly")):
             with self.subTest(rule.kind):
                 self.assertIsNone(proposal(rule, m(3)))
+
+    def test_no_rule(self):
+        cases = [
+            # (carry, spent, expected) - "A pot for a project", "Covering what
+            # was spent", "Partly covered by what was left", carried below zero.
+            (50000, 0, 0),
+            (0, 3500, 3500),
+            (2000, 3500, 1500),
+            (-3500, 0, 3500),
+        ]
+        for carry, spent, expected in cases:
+            with self.subTest(carry=carry, spent=spent):
+                self.assertEqual(proposal(Rule("manual"), m(2), carry, 0, spent), expected)
 
     def test_the_last_month_takes_the_rest(self):
         clothing = Rule("yearly", amount_cents=100000)
@@ -71,4 +84,4 @@ class SummaryTests(SimpleTestCase):
         )
         self.assertEqual(summary(Rule("yearly", amount_cents=120000)), "€1,200.00 a year")
         self.assertEqual(summary(Rule("target", amount_cents=40000, due_month=11, due_day=1)), "€400.00 by 1 Nov")
-        self.assertEqual(summary(Rule("manual")), "Manual")
+        self.assertEqual(summary(Rule("manual")), "No rule")

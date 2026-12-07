@@ -147,7 +147,7 @@ class BuildBackupTests(BackupTestCase):
     def test_the_envelope(self):
         backup = build_backup()
         self.assertEqual(backup["app"], "reconciled")
-        self.assertEqual(backup["format_version"], 4)
+        self.assertEqual(backup["format_version"], 5)
         self.assertEqual(backup["migrations"]["imports"], "0004_backfill_imported_accounts")
         self.assertEqual(set(backup["migrations"]), set(DATA_APPS))
         # A transfer (2 sides), the split (its parts are inside it), the AI
@@ -202,7 +202,7 @@ class ReadBackupTests(BackupTestCase):
         self.assertRefused(content[: len(content) // 2], UNREADABLE)
 
     def test_a_newer_format_version_is_refused(self):
-        self.assertRefused(self.envelope(format_version=5), NEWER)
+        self.assertRefused(self.envelope(format_version=6), NEWER)
 
     def test_a_backup_from_a_newer_app_is_refused(self):
         migrations = {**json.loads(self.file_content())["migrations"], "accounts": "0099_from_the_future"}
@@ -398,15 +398,47 @@ class RestoreBackupTests(BackupTestCase):
         envelope["format_version"] = 3
         envelope["data"] = [r for r in envelope["data"] if r["model"] != "budgets.potfill"]
         for row in envelope["data"]:
-            if row["model"] == "budgets.category" and row["fields"]["budget_kind"] in ("top_up", "none"):
+            if row["model"] == "budgets.category" and row["fields"]["budget_kind"] in ("top_up", "manual"):
                 row["fields"]["budget_kind"] = "monthly"
+            if row["model"] == "budgets.category":
+                row["fields"].pop("covers_subcategories", None)
             if row["model"] == "budgets.budgetsettings":
                 row["fields"].pop("removed_caps", None)
         restore_backup(read_backup(json.dumps(envelope)))
         self.assertEqual(Category.objects.get(name="Groceries").budget_kind, "top_up")
-        self.assertEqual(Category.objects.get(name="Salary").budget_kind, "none")
+        # "Categories without a budget in an old backup".
+        self.assertEqual(Category.objects.get(name="Salary").budget_kind, "manual")
         self.assertFalse(PotFill.objects.exists())
         self.assertIsNone(BudgetSettings.load().start_month)
+
+    def test_categories_without_a_budget_in_an_old_backup(self):
+        food = Category.objects.create(name="Food")
+        Category.objects.create(name="Takeout", parent=food)
+        make_limit(category=food, limit_cents=50000)
+        envelope = json.loads(self.file_content())
+        envelope["format_version"] = 4
+        for row in envelope["data"]:
+            if row["model"] == "budgets.category":
+                row["fields"].pop("covers_subcategories", None)
+                if row["fields"]["budget_kind"] == "manual":
+                    row["fields"]["budget_kind"] = "none"
+        restore_backup(read_backup(json.dumps(envelope)))
+        self.assertEqual(Category.objects.get(name="Salary").budget_kind, "manual")
+        food = Category.objects.get(name="Food")
+        self.assertTrue(food.covers_subcategories)
+
+    def test_income_and_covering_survive(self):
+        Category.objects.filter(name="Salary").update(budget_kind="income")
+        food = Category.objects.create(name="Food", covers_subcategories=True)
+        Category.objects.create(name="Takeout", parent=food)
+        home = Category.objects.create(name="Home")
+        Category.objects.create(name="Energy", parent=home)
+        content = self.file_content()
+        self.mess_up()
+        restore_backup(read_backup(content))
+        self.assertEqual(Category.objects.get(name="Salary").budget_kind, "income")
+        self.assertTrue(Category.objects.get(name="Food").covers_subcategories)
+        self.assertFalse(Category.objects.get(name="Home").covers_subcategories)
 
     def test_expected_items_survive(self):
         content = self.file_content()
@@ -535,7 +567,7 @@ class BackupApiTests(BackupTestCase):
 
     def test_restore_from_a_newer_version(self):
         envelope = json.loads(self.client.get(reverse("backup")).content)
-        envelope["format_version"] = 5
+        envelope["format_version"] = 6
         response = self.upload(json.dumps(envelope).encode())
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["detail"], NEWER)

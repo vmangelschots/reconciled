@@ -20,7 +20,7 @@ class BudgetToolTests(ToolTestCase):
         super().setUp()
         BudgetSettings.objects.update_or_create(defaults={"start_month": date(2026, 10, 1)})
         account = Account.objects.create(name="Crelan", account_type="checking", starting_balance_cents=0)
-        self.groceries = Category.objects.create(name="Groceries")
+        self.groceries = Category.objects.create(name="Groceries", covers_subcategories=True)
         self.market = Category.objects.create(name="Market", parent=self.groceries)
         make_limit(category=self.groceries, limit_cents=40000)
         self.streaming = Category.objects.create(name="Streaming", budget_kind=Category.BudgetKind.BILLS)

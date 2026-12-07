@@ -50,12 +50,16 @@ def months_to_due(month, due_month):
     return 12 - month.month + due_month + 1
 
 
-def proposal(rule, month, carry_cents=0, filled_before_in_year_cents=0):
+def proposal(rule, month, carry_cents=0, filled_before_in_year_cents=0, spent_cents=0):
     """The proposed fill for `month` in cents, or None when the rule
-    proposes nothing (Manual, no pot, or no amount set)."""
+    proposes nothing (Income, or no amount set). A pot without a rule
+    proposes what brings it back to zero: the month's spending minus what
+    carried in - see "No rule"."""
     kind = rule.kind
-    if kind in (Kind.NONE, Kind.MANUAL):
+    if kind == Kind.INCOME:
         return None
+    if kind == Kind.MANUAL:
+        return max(0, spent_cents - carry_cents)
     if kind == Kind.BILLS:
         return max(0, rule.payments_cents - carry_cents)
     amount = rule.amount_cents
@@ -83,7 +87,7 @@ def summary(rule):
 
     kind = rule.kind
     if kind == Kind.MANUAL:
-        return "Manual"
+        return "No rule"
     if kind == Kind.BILLS:
         return f"Bills {euros(rule.payments_cents)}"
     if rule.amount_cents is None:
