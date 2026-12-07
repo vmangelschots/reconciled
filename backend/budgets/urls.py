@@ -2,13 +2,12 @@ from django.urls import path
 from rest_framework.routers import DefaultRouter
 
 from . import envelope_views, plan_views
-from .views import BudgetSettingsView, BudgetSummaryView, CategoryViewSet, SwitchOverView
+from .views import BudgetSettingsView, CategoryViewSet, SwitchOverView
 
 router = DefaultRouter()
 router.register("categories", CategoryViewSet, basename="category")
 
 urlpatterns = router.urls + [
-    path("budgets/summary/", BudgetSummaryView.as_view(), name="budget-summary"),
     path("budgets/settings/", BudgetSettingsView.as_view(), name="budget-settings"),
     # Envelopes - see openspec/specs/envelopes.
     path("budgets/switch-over/", SwitchOverView.as_view(), name="switch-over"),

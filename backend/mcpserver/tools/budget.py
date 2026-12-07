@@ -1,8 +1,9 @@
-"""The month's budget. See openspec/specs/mcp-server, "A month's budget"."""
+"""The month's envelopes. See openspec/specs/mcp-server, "A month's budget"."""
 
 from budgets import utils
-from budgets.models import Category
 from budgets.month import month_budget
+from reports.spending import month_spending
+from budgets.models import Category
 
 from .. import format as fmt
 from ..registry import Arg, current_month, tool
@@ -10,30 +11,51 @@ from .reference import KIND_NAMES
 
 
 def _kind(row):
-    row = dict(row)
-    if "kind" in row:
-        row["kind"] = KIND_NAMES.get(row["kind"], row["kind"])
-    return row
+    return {**row, "kind": KIND_NAMES.get(row["kind"], row["kind"])}
 
 
 @tool(
     "get_budget",
     "Month budget",
     """
-    A month's budget, with the same figures as the Budgets page. For each monthly or bills category: its limit,
-    spent, remaining and whether it is over. A parent with a limit covers its subcategories (covers_subcategories),
-    so a covered subcategory's spending is already in its parent and isn't counted again in the totals; a
-    subcategory's own limit is then only a cap inside its parent. Bills categories list each bill with its state
-    (paid, due, late, missed). Yearly and yearly-on-a-date budgets are under `yearly`, with the year's amount and
-    what was spent so far. For the current month, `pace` is the share of the month passed and totals.marker is
-    where spending is expected to be by today as a share of the limits (bills due so far plus the passed share of
-    every other limit). `attention` lists what is over, ahead of pace, or missed.
+    A month's envelopes, with the same figures as the Budgets page. Every pot (a category with a budget) has a rule
+    (kind and its amounts), the month's filled, spent and available (its balance at the month's end, which may be
+    below zero), and the proposal Autofill would fill for the current month or a later one. Subcategories without a
+    pot of their own spend from their parent's pot (spenders), so their spending is already in its spent and is not
+    counted again in the totals. Yearly and By date pots also give what was filled of the year's amount
+    (filled_this_year_cents). Bills pots list each bill with its state. `headline` has To assign (money in the
+    Everyday and Savings accounts that no pot holds; it may be below zero), the shortfall (To assign and every pot
+    below zero together), money waiting for a category, the month's filled and spent across pots, and a verdict.
+    `no_pot` lists categories that spend from To assign. `attention` lists a lasting shortfall, pots below zero, By
+    date pots still short of a date within 30 days, and missed bills. Before the start month the answer says
+    envelopes haven't started and gives the month's spending per category instead.
     """,
     [Arg("month", "month", "The month, YYYY-MM. Defaults to the current month.")],
 )
 def get_budget(month=None):
     month = month or current_month()
     budget = month_budget(month, utils.today())
-    budget["categories"] = [_kind(r) for r in budget["categories"]]
-    budget["yearly"] = {**budget["yearly"], "categories": [_kind(r) for r in budget["yearly"]["categories"]]}
-    return {"month": fmt.month(month), **fmt.present(budget)}
+    if not budget["started"]:
+        start = budget["start_month"]
+        spent, uncategorized = month_spending(month)
+        names = dict(Category.objects.filter(id__in=spent).values_list("id", "name"))
+        return {
+            "month": fmt.month(month),
+            "started": False,
+            "message": (
+                f"Envelopes start in {start:%B %Y}." if start else "Envelopes haven't started: no start month is set."
+            ),
+            "start_month": fmt.month(start) if start else None,
+            "spending": fmt.present(
+                {
+                    "categories": sorted(
+                        ({"category_id": cid, "category_name": names.get(cid), "spent_cents": cents}
+                         for cid, cents in spent.items()),
+                        key=lambda r: -r["spent_cents"],
+                    ),
+                    "uncategorized_spent_cents": uncategorized,
+                }
+            ),
+        }
+    budget["pots"] = [_kind(r) for r in budget["pots"]]
+    return fmt.present({**budget, "month": fmt.month(month), "start_month": fmt.month(budget["start_month"])})

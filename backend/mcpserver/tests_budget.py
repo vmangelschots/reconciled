@@ -5,7 +5,7 @@ from datetime import date
 from unittest import mock
 
 from accounts.models import Account
-from budgets.models import Bill, Category, CategoryLimit
+from budgets.models import Bill, BudgetSettings, Category, PotFill, YearlyBudget
 from mcpserver import format as fmt
 from transactions.models import Transaction
 
@@ -18,6 +18,7 @@ TODAY = date(2026, 11, 19)
 class BudgetToolTests(ToolTestCase):
     def setUp(self):
         super().setUp()
+        BudgetSettings.objects.update_or_create(defaults={"start_month": date(2026, 10, 1)})
         account = Account.objects.create(name="Crelan", account_type="checking", starting_balance_cents=0)
         self.groceries = Category.objects.create(name="Groceries")
         self.market = Category.objects.create(name="Market", parent=self.groceries)
@@ -29,40 +30,55 @@ class BudgetToolTests(ToolTestCase):
         make(account=account, date=date(2026, 11, 8), amount_cents=-3000, payee="Markt", category=self.market)
         make(account=account, date=date(2026, 11, 5), amount_cents=-1799, payee="Netflix", category=self.streaming)
 
-    def test_matches_the_budgets_page(self, _today):
+    def test_current_month(self, _today):
         tool = self.tool("get_budget")
-        page = self.api.get("/api/budgets/summary/", {"month": "2026-11"}).json()
+        page = self.api.get("/api/budgets/envelopes/", {"month": "2026-11"}).json()
         self.assertEqual(tool["month"], "2026-11")
-        by_id = {r["category_id"]: r for r in tool["categories"]}
-        for row in page["categories"]:
+        by_id = {r["category_id"]: r for r in tool["pots"]}
+        for row in page["pots"]:
             with self.subTest(category=row["category_name"]):
                 mine = by_id[row["category_id"]]
-                self.assertEqual(mine["limit"], fmt.money(row["limit_cents"]))
-                self.assertEqual(mine["spent"], fmt.money(row["spent_cents"]))
-                self.assertEqual(mine["remaining"], fmt.money(row["remaining_cents"]))
-                self.assertEqual(mine["over_limit"], row["over_limit"])
-        self.assertEqual(tool["totals"]["limit"], fmt.money(page["totals"]["limit_cents"]))
-        self.assertEqual(tool["totals"]["spent"], fmt.money(page["totals"]["spent_cents"]))
-        self.assertEqual(tool["pace"], page["pace"])
-        self.assertEqual(tool["totals"]["marker"], page["totals"]["marker"])
+                for key in ("filled", "spent", "available", "proposal"):
+                    self.assertEqual(mine[key], fmt.money(row[f"{key}_cents"]), key)
+        for key in ("to_assign", "shortfall", "waiting", "filled", "spent"):
+            self.assertEqual(tool["headline"][key], fmt.money(page["headline"][f"{key}_cents"]), key)
 
     def test_a_parent_covers_its_subcategories(self, _today):
-        rows = {r["category_name"]: r for r in self.tool("get_budget")["categories"]}
+        body = self.tool("get_budget")
+        rows = {r["category_name"]: r for r in body["pots"]}
         self.assertEqual(rows["Groceries"]["spent"], "150.00 EUR")
-        self.assertTrue(rows["Groceries"]["covers_subcategories"])
-        self.assertTrue(rows["Market"]["covered_by_parent"])
+        self.assertEqual([s["category_name"] for s in rows["Groceries"]["spenders"]], ["Market"])
+        self.assertNotIn("Market", rows)
         # Groceries 150 + Netflix 17.99, the market spending not twice.
-        self.assertEqual(self.tool("get_budget")["totals"]["spent"], "167.99 EUR")
+        self.assertEqual(body["headline"]["spent"], "167.99 EUR")
 
     def test_bills(self, _today):
-        rows = {r["category_name"]: r for r in self.tool("get_budget")["categories"]}
+        rows = {r["category_name"]: r for r in self.tool("get_budget")["pots"]}
         streaming = rows["Streaming"]
         self.assertEqual(streaming["kind"], "bills")
         self.assertEqual(streaming["bills"][0]["name"], "Netflix")
         self.assertEqual(streaming["bills"][0]["paid_on"], "2026-11-05")
         self.assertEqual(streaming["unpaid"], "0.00 EUR")
 
-    def test_another_month(self, _today):
-        body = self.tool("get_budget", month="2026-10")
-        self.assertEqual(body["month"], "2026-10")
-        self.assertIsNone(body["pace"])
+    def test_yearly_budgets(self, _today):
+        clothing = Category.objects.create(name="Clothing", budget_kind=Category.BudgetKind.YEARLY)
+        YearlyBudget.objects.create(category=clothing, from_year=2026, amount_cents=120000)
+        PotFill.objects.create(category=clothing, month=date(2026, 10, 1), amount_cents=30000)
+        PotFill.objects.create(category=clothing, month=date(2026, 11, 1), amount_cents=10000)
+        row = next(r for r in self.tool("get_budget")["pots"] if r["category_name"] == "Clothing")
+        self.assertEqual(
+            (row["rule"]["amount"], row["filled_this_year"], row["available"]),
+            # Starting in October, 2026 holds three months of the year's amount.
+            ("300.00 EUR", "400.00 EUR", "400.00 EUR"),
+        )
+
+    def test_before_the_start(self, _today):
+        Transaction.objects.create(
+            account=Account.objects.get(name="Crelan"), date=date(2026, 9, 4), amount_cents=-2500, payee="AH",
+            category=self.groceries,
+        )
+        body = self.tool("get_budget", month="2026-09")
+        self.assertFalse(body["started"])
+        self.assertEqual(body["message"], "Envelopes start in October 2026.")
+        spent = {c["category_name"]: c["spent"] for c in body["spending"]["categories"]}
+        self.assertEqual(spent, {"Groceries": "25.00 EUR"})

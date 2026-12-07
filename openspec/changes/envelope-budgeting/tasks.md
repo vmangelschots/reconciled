@@ -12,7 +12,7 @@
 - [x] 2.2 Write the pot mapping and balances in `budgets/envelopes.py`: which pot a category spends from, fills and net outflow from the start month, Filled/Spent/Available per month, carry into the new year, refunds; verify with tests for "Groceries in January", "Left over carries on", "A refund goes back into the pot", "Clothing at New Year", "A subcategory spends from its parent", "Starting in January 2027" and the yearly-budgets scenarios "Spending in any month counts" and "A new year keeps what is left"
 - [x] 2.3 Add budget money, waiting and To assign (design 2), now and at a month-end, with internal transfers, splits and value adjustments handled as specified; verify with tests for "Checking and savings", "Moving to savings changes nothing", "Salary comes in", "Filling next month early", "Into an investment account without a category", "An uncategorized salary", "Categorized later" and "No pot anywhere"
 - [x] 2.4 Add the shortfall, its two-month-end check, pots below zero, By date pots still short, the verdict and below-proposal flags, and fold in the existing bill rows and missed bills; verify with tests for "Two parts", "Nothing short", "Short at two month-ends", "Bridged in time", "Two pots below zero", "Property tax", "Far off", "Pots to fill", "Everything filled", "A pot below zero" and "A finished month"
-- [ ] 2.5 Make `month.py` return `envelope_month` and delete the limit totals, pace, `attention_categories`, `attention_yearly`, runway and target-state code; verify the whole `budgets` test suite passes with the removed requirements' tests deleted and no import of the removed functions left (`grep`)
+- [x] 2.5 Make `month.py` return `envelope_month` and delete the limit totals, pace, `attention_categories`, `attention_yearly`, runway and target-state code; verify the whole `budgets` test suite passes with the removed requirements' tests deleted and no import of the removed functions left (`grep`)
 
 ## 3. Envelope API
 
@@ -46,7 +46,7 @@
 
 ## 7. MCP, backup and demo
 
-- [ ] 7.1 Change the MCP month budget tool to return pots, To assign, the shortfall, waiting and proposals, and the before-the-start answer, updating the tool description; verify with `mcpserver` tests for "Current month", "A parent covers its subcategories", "Yearly budgets" and "Before the start"
+- [x] 7.1 Change the MCP month budget tool to return pots, To assign, the shortfall, waiting and proposals, and the before-the-start answer, updating the tool description; verify with `mcpserver` tests for "Current month", "A parent covers its subcategories", "Yearly budgets" and "Before the start"
 - [x] 7.2 Add fills, rule kinds, maximums, `removed_caps` and the start month to the backup format, restoring older backups as Top up to without fills or start month; verify with backup tests for "Fills survive" and "A backup from before envelopes"
 - [ ] 7.3 Update the demo seed to start envelopes three months back with every rule kind filled and one pot below zero; verify with the seed tests for "Seeding an empty installation" and "Seeding twice changes nothing"
 

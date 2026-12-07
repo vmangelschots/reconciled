@@ -14,7 +14,7 @@ from households.testing import TestCase
 from transactions.models import Transaction
 
 from .models import Bill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBudget, YearlyBudget, YearPlan
-from .summary import budget_rows, monthly_limits
+from .summary import monthly_limits
 
 
 def limit(category, month):
@@ -221,7 +221,7 @@ class DraftEditTests(PlanApiCase):
 
         bill = Bill.objects.get(category=gym)
         self.assertEqual((bill.from_month, bill.until_month), (date(2027, 1, 1), date(2027, 12, 1)))
-        self.assertIsNone(budget_rows(date(2028, 1, 1))[[r["category_name"] for r in budget_rows(date(2028, 1, 1))].index("Gym")]["limit_cents"])
+        self.assertNotIn(gym.id, monthly_limits(date(2028, 1, 1), loan_lines={})[0])
 
     def test_use_the_new_value(self):
         CategoryLimit.objects.filter(category=self.groceries).update(limit_cents=70000)

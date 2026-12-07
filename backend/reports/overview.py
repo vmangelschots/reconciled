@@ -7,10 +7,8 @@ from django.utils import timezone
 
 from accounts.models import TIER_ORDER, Account, Loan, tier_position
 from banksync.models import BankAccountLink, BankConnection, BankCredentials
-from budgets.attention import attention_bills, attention_categories, attention_yearly
-from budgets.summary import budget_rows, budget_totals, yearly_spent_cents
+from budgets.month import month_budget
 from budgets.utils import month_range
-from budgets.yearly import yearly_rows
 from imports.models import ImportSession
 from transactions.categorize import needs_review, uncategorized
 from transactions.covered import account_label
@@ -124,9 +122,39 @@ def import_freshness(accounts):
 
 
 
+def _envelopes_tile(envelopes, spent_by_category, uncategorized_cents):
+    """The envelopes tile: the Budgets page's headline figures, or before the
+    start month the month's spending - see openspec/specs/overview,
+    "Envelopes tile"."""
+    if not envelopes["started"]:
+        return {
+            "started": False,
+            "start_month": envelopes["start_month"],
+            "spent_cents": sum(spent_by_category.values()) + uncategorized_cents,
+        }
+    headline = envelopes["headline"]
+    return {
+        "started": True,
+        "start_month": envelopes["start_month"],
+        **{key: headline[key] for key in ("to_assign_cents", "shortfall_cents", "waiting_cents", "filled_cents",
+                                          "spent_cents")},
+    }
+
+
+def _envelope_attention(envelopes):
+    """Needs attention's envelope items in their order: a lasting shortfall,
+    pots below zero, By date pots still short, then missed bills."""
+    attention = envelopes.get("attention") or {}
+    return {
+        "shortfall": attention.get("shortfall"),
+        "below_zero": attention.get("below_zero", []),
+        "by_date": attention.get("by_date", []),
+        "bills": attention.get("bills", []),
+    }
+
+
 def month_overview(month, today):
     """Callers bring loan matches up to date first (sync_loans)."""
-    current = month == today.replace(day=1)
     month_end = month_range(month)
 
     accounts = list(Account.objects.visible().filter(archived=False).order_by(tier_position(), "name", "id"))
@@ -162,12 +190,8 @@ def month_overview(month, today):
         money_out=Sum(Case(When(amount_cents__lt=0, then="amount_cents"), default=0, output_field=BigIntegerField())),
     )
 
-    rows = budget_rows(month, today)
-    yearly = yearly_rows(month, today)
-    yearly_spent = yearly_spent_cents(month)
-    _, uncategorized_cents = month_spending(month)
-    days_in_month = (month_end - month).days
-    pace = today.day / days_in_month if current else None
+    envelopes = month_budget(month, today)
+    spent_by_category, uncategorized_cents = month_spending(month)
 
     # A transfer between two active accounts is listed once, by its
     # outgoing leg.
@@ -196,19 +220,11 @@ def month_overview(month, today):
             "in_cents": totals["money_in"] or 0,
             "out_cents": -(totals["money_out"] or 0),
         },
-        "budget": {
-            **budget_totals(rows, pace),
-            "uncategorized_cents": uncategorized_cents,
-            "yearly_spent_cents": yearly_spent,
-            "pace": pace,
-            "days_left": days_in_month - today.day + 1 if current else None,
-        },
+        "envelopes": _envelopes_tile(envelopes, spent_by_category, uncategorized_cents),
         "attention": {
             "review_count": needs_review().count(),
             "uncategorized_count": uncategorized().count(),
-            "categories": attention_categories(rows, pace),
-            "yearly": attention_yearly(yearly, current),
-            "bills": attention_bills(rows),
+            **_envelope_attention(envelopes),
             "missed_loans": _attention_missed_loans(today),
             "reconnect": _attention_reconnect(),
             "bank_sync_stopped": BankCredentials.objects.filter(stopped=True).exists(),

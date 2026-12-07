@@ -61,9 +61,12 @@ def list_accounts(include_archived=False):
     "Categories",
     """
     The household's categories as a tree: top-level categories with their subcategories. Each has a budget
-    kind: monthly (a monthly limit), yearly (a yearly amount), yearly on a date (one amount due on a day each
-    year) or bills (a list of fixed monthly bills). A budget on a parent covers everything under it. Tab groups
-    hold tabs: money other people owe you or you owe them, which isn't budgeted.
+    kind, the rule its pot is filled by: no pot (it spends from To assign, or from its parent's pot), top up to
+    (refill to an amount each month), add each month (a fixed amount each month), save up to (an amount each
+    month up to a maximum), yearly (a yearly amount spread over the year), by date (one amount due on a day each
+    year), bills (a list of fixed monthly bills) or manual (filled by hand). A pot sits on a parent or on its
+    subcategories, never both; a parent's pot covers everything under it. Tab groups hold tabs: money other
+    people owe you or you owe them, which isn't budgeted.
     """,
 )
 def list_categories():

@@ -4,8 +4,7 @@ openspec/specs/forecasting.
 
 Nothing is stored. Every item comes from the code that owns its rules
 (bill states from budgets/bills.py, installment states from
-transactions/loans.py, budget figures from budgets/summary.py and
-budgets/yearly.py, expected items from forecasting/expected.py), so the
+transactions/loans.py, pots from budgets/envelopes.py, expected items from forecasting/expected.py), so the
 forecast never disagrees with the Budgets page or a loan's schedule.
 
 The current month knows what already happened: what is paid, posted or
@@ -16,18 +15,14 @@ take every item on its day.
 from datetime import date, timedelta
 
 from accounts.models import Loan
-from budgets.bills import due_date
+from budgets.bills import bill_rows, due_date
+from budgets.envelopes import outflow_by_pot, pot_months, pot_of
+from budgets.loan_bills import loan_lines as month_loan_lines
 from budgets.loan_categories import loan_categories
-from budgets.models import AMOUNT_KINDS, BudgetSettings, Category
-from budgets.summary import (
-    budget_rows,
-    budgeted_categories,
-    has_budget,
-    monthly_limits,
-    subcategories_by_parent,
-)
+from budgets.models import BudgetSettings, Category
+from budgets.summary import budgeted_categories, monthly_limits, subcategories_by_parent
 from budgets.utils import month_range
-from budgets.yearly import budgeted_period, prorated_cents, target_counts, values_for_year, yearly_rows
+from budgets.yearly import budgeted_period, prorated_cents, target_counts, values_for_year
 from reports.balances import net_worth_at, tier_balance
 from transactions.loans import DUE, MISSED, UPCOMING, installment_states
 
@@ -69,41 +64,41 @@ def _when(day, today):
 
 
 class _Budgets:
-    """Budget figures shared by the collectors, loaded once."""
+    """Budget figures shared by the collectors, loaded once: this month's
+    bill lines and, once envelopes have started, each pot's Available."""
 
     def __init__(self, today):
         self.today = today
         self.categories = list(budgeted_categories().select_related("parent").prefetch_related("bills", "yearly_budgets"))
         self.by_id = {c.id: c for c in self.categories}
-        self.children = subcategories_by_parent(self.categories)
         self.loan_ids = loan_categories()
         self.this_month = today.replace(day=1)
-        self.rows = budget_rows(self.this_month, today)
-        self.rows_by_id = {r["category_id"]: r for r in self.rows}
+        self.start = BudgetSettings.load().start_month
+        self.mapping = pot_of(self.categories)
+        loans = month_loan_lines(self.this_month, today)
+        self.rows_by_id = bill_rows(
+            [c for c in self.categories if c.budget_kind == Category.BudgetKind.BILLS],
+            subcategories_by_parent(self.categories),
+            self.this_month,
+            today,
+            loans,
+        )
+        started = self.start is not None and self.this_month >= self.start
+        self.pots = pot_months(self.this_month, self.start, loans) if started else None
+        self.spent_this_month = outflow_by_pot(self.mapping, self.this_month, month_range(self.this_month))
 
     def bills_category(self, category):
         return category.budget_kind == Category.BudgetKind.BILLS and category.id not in self.loan_ids
 
-    def open_lines(self, category_id):
-        """This month's bill lines of a Bills category still to be paid."""
-        row = self.rows_by_id.get(category_id) or {}
-        return [line for line in row.get("bills", []) if line["state"] in OPEN_BILL_STATES]
-
     def bills_counting(self, category, month):
         return [b for b in category.bills.all() if b.counts_in(month)]
 
-    def sub_bills_cents(self, category, month):
-        """What the Bills subcategories of `category` still forecast in
-        `month`: the open lines this month, every bill later."""
-        total = 0
-        for sub in self.children.get(category.id, []):
-            if sub.budget_kind != Category.BudgetKind.BILLS:
-                continue
-            if month == self.this_month:
-                total += sum(line["amount_cents"] for line in self.open_lines(sub.id))
-            elif sub.id not in self.loan_ids:
-                total += sum(b.amount_cents for b in self.bills_counting(sub, month))
-        return total
+    def left_this_month(self, category, amount_cents):
+        """What a pot still takes this month: its Available today, or before
+        envelopes start, its amount minus the month's spending."""
+        if self.pots is not None:
+            return max(self.pots[category.id].available_cents, 0)
+        return max((amount_cents or 0) - self.spent_this_month.get(category.id, 0), 0)
 
 
 def _bill_items(budgets, today, end):
@@ -184,26 +179,29 @@ def _budget_item(name, category_id, month, spread, end, total_cents, until, kind
     return item
 
 
+SPREAD_KINDS = {Category.BudgetKind.TOP_UP, Category.BudgetKind.ADD_MONTHLY}
+
+
 def _monthly_budget_items(budgets, today, end):
+    """Top up to and Add each month pots: this month what is left of them
+    over the days after today, later months their amount over the month.
+    Save up to and Manual pots aren't spread - see openspec/specs/forecasting."""
     items = []
     tomorrow = today + timedelta(days=1)
     for month in _months(tomorrow, end):
         last = month_range(month) - timedelta(days=1)
-        if month == budgets.this_month:
-            limits = {r["category_id"]: r["limit_cents"] for r in budgets.rows if r["limit_cents"] is not None}
-            spent = {r["category_id"]: r["spent_cents"] for r in budgets.rows}
-            first = tomorrow
-        else:
-            limits, _ = monthly_limits(month, loan_lines={})
-            spent = {}
-            first = month
+        amounts, _ = monthly_limits(month, loan_lines={})
         for category in budgets.categories:
-            if category.budget_kind not in AMOUNT_KINDS or category.id not in limits:
+            if category.budget_kind not in SPREAD_KINDS:
                 continue
-            if category.parent is not None and has_budget(category.parent, limits):
+            if month == budgets.this_month:
+                if budgets.pots is None and category.id not in amounts:
+                    continue
+                total, first = budgets.left_this_month(category, amounts.get(category.id)), tomorrow
+            elif category.id in amounts:
+                total, first = max(amounts[category.id], 0), month
+            else:
                 continue
-            left = max(limits[category.id] - spent.get(category.id, 0), 0)
-            total = max(left - budgets.sub_bills_cents(category, month), 0)
             item = _budget_item(category.name, category.id, month, _spread(total, first, last), end, total, last,
                                 "monthly")
             if item:
@@ -211,64 +209,62 @@ def _monthly_budget_items(budgets, today, end):
     return items
 
 
-def _covered_yearly(category, limits):
-    return category.parent is not None and has_budget(category.parent, limits)
+def _due_dates(values, after, end):
+    """A By date pot's due dates in (after, end]."""
+    year = after.year
+    while True:
+        due = due_date(date(year, values.due_month, 1), values.due_day)
+        if due > end:
+            return
+        if due > after:
+            yield due
+        year += 1
 
 
 def _yearly_items(budgets, today, end):
-    """Yearly budgets spread over the rest of the year, targets on their due
-    date - this year from the Budgets page's figures, later years from their
-    amounts."""
+    """Yearly pots spread what is left of the year's amount over the rest of
+    the year, and later years' amounts over those years; By date pots are an
+    outflow on each due date, the first less what was spent since the due
+    date before it."""
     items = []
     tomorrow = today + timedelta(days=1)
-    start = BudgetSettings.load().start_month
-    limits_now, _ = monthly_limits(budgets.this_month, loan_lines={})
-    this_year = yearly_rows(budgets.this_month, today)
-    for row in this_year["categories"]:
-        category = budgets.by_id.get(row["category_id"])
-        if category is None or _covered_yearly(category, limits_now):
+    start = budgets.start
+    for category in budgets.categories:
+        kind = category.budget_kind
+        if kind not in YEARLY_KINDS:
             continue
-        link = {"category": category.id, "month": budgets.this_month}
-        if row["kind"] == Category.BudgetKind.TARGET:
-            if row["state"] not in ("upcoming", "due_soon", "not_seen"):
-                continue
-            left = max(row["amount_cents"] - row["spent_cents"], 0)
-            day, late_since = _when(row["due_date"], today)
-            if left and day <= end:
-                items.append(_item(day, -left, category.name, "target", {"due": row["due_date"]},
-                                   {"category": category.id, "month": row["due_date"].replace(day=1)}, late_since))
+        rows = category.yearly_budgets.all()
+        if not rows:
             continue
-        year_end = date(today.year, 12, 31)
-        sub_bills = sum(budgets.sub_bills_cents(category, m) for m in _months(today, year_end))
-        total = max(row["budget_cents"] - row["spent_cents"] - sub_bills, 0)
-        item = _budget_item(category.name, category.id, budgets.this_month, _spread(total, tomorrow, year_end), end,
-                            total, year_end, "yearly")
-        if item:
-            items.append(item)
-
-    for year in range(today.year + 1, end.year + 1):
-        period = budgeted_period(year, start)
-        if period is None:
-            continue
-        january = date(year, 1, 1)
-        limits, _ = monthly_limits(january, loan_lines={})
-        for category in budgets.categories:
-            if category.budget_kind not in YEARLY_KINDS or _covered_yearly(category, limits):
-                continue
-            values = values_for_year(category.yearly_budgets.all(), year)
-            if values is None:
-                continue
-            link = {"category": category.id, "month": january}
-            if category.budget_kind == Category.BudgetKind.TARGET:
-                due = date(year, values.due_month, values.due_day)
-                if target_counts(due, start) and due <= end:
-                    items.append(_item(due, -values.amount_cents, category.name, "target", {"due": due},
+        if kind == Category.BudgetKind.TARGET:
+            first = True
+            for due in _due_dates(values_for_year(rows, today.year), today, end):
+                values = values_for_year(rows, due.year)
+                if values is None or not target_counts(due, start):
+                    continue
+                left = values.amount_cents
+                if first:
+                    previous = due_date(date(due.year - 1, values.due_month, 1), values.due_day)
+                    spent = outflow_by_pot(budgets.mapping, previous + timedelta(days=1))
+                    left -= spent.get(category.id, 0)
+                first = False
+                if left > 0:
+                    items.append(_item(due, -left, category.name, "target", {"due": due},
                                        {"category": category.id, "month": due.replace(day=1)}))
+            continue
+        for year in range(today.year, end.year + 1):
+            period = budgeted_period(year, start)
+            values = values_for_year(rows, year)
+            if period is None or values is None:
                 continue
-            sub_bills = sum(budgets.sub_bills_cents(category, m) for m in _months(period[0], period[1]))
-            total = max(prorated_cents(values.amount_cents, year, start) - sub_bills, 0)
-            item = _budget_item(category.name, category.id, link["month"], _spread(total, period[0], period[1]), end,
-                                total, period[1], "yearly")
+            total = prorated_cents(values.amount_cents, year, start)
+            first = period[0]
+            if year == today.year:
+                spent = outflow_by_pot(budgets.mapping, max(period[0], date(year, 1, 1)), date(year + 1, 1, 1))
+                total = max(total - spent.get(category.id, 0), 0)
+                first = max(first, tomorrow)
+            item = _budget_item(category.name, category.id, first.replace(day=1), _spread(total, first, period[1]),
+                                end, total, period[1], "yearly")
             if item:
                 items.append(item)
     return items

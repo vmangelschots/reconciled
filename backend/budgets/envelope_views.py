@@ -10,6 +10,7 @@ from transactions.loans import sync_loans
 
 from . import utils
 from .envelopes import envelope_month
+from .month import month_budget
 from .fills import FillError, autofill, fill_all, move, set_batch, set_fill
 from .models import Category
 from .utils import parse_month
@@ -34,7 +35,7 @@ def _cents(value, name="amount_cents"):
 
 def envelope_response(month, today=None):
     today = today or utils.today()
-    result = envelope_month(month, today)
+    result = month_budget(month, today)
     return {**result, "month": month_text(result["month"]), "start_month": month_text(result["start_month"])}
 
 

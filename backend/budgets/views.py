@@ -5,7 +5,6 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from transactions.loans import sync_loans
 from transactions.models import Transaction
 
 from . import utils
@@ -16,7 +15,6 @@ from .models import AMOUNT_KINDS, YEARLY_KINDS, Bill, BudgetSettings, Category, 
 from .envelopes import outflow_by_category, pot_of
 from .summary import budgeted_categories, monthly_limits
 from .serializers import CategorySerializer
-from .month import month_budget
 from .utils import parse_due, parse_month
 
 POT_KINDS = set(Category.BudgetKind.values) - {Category.BudgetKind.NONE}
@@ -357,24 +355,6 @@ class CategoryViewSet(viewsets.ModelViewSet):
             errors.append(error)
             cleaned.append({"id": bill_id, "name": name, "day": day, "amount_cents": amount})
         return ([e for e in errors] if any(errors) else []), cleaned
-
-
-class BudgetSummaryView(APIView):
-    def get(self, request):
-        month_param = request.query_params.get("month")
-        if not month_param:
-            return Response({"detail": "month query param (YYYY-MM) is required."}, status=400)
-        try:
-            period_start = parse_month(month_param)
-            if period_start is None:
-                raise ValueError(month_param)
-        except ValueError:
-            return Response({"detail": "month must be in YYYY-MM format."}, status=400)
-        today = utils.today()
-        # Loan bills are paid when their installment is matched, so bring
-        # the matches up to date first - see openspec/specs/loan-schedules.
-        sync_loans(today)
-        return Response({"month": month_param, **month_budget(period_start, today)})
 
 
 def _format_month(value):

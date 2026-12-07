@@ -216,6 +216,7 @@ class PotMonth:
     carry_cents: int
     available_cents: int
     proposal_cents: int | None
+    filled_before_in_year_cents: int = 0
     spenders: list = field(default_factory=list)
 
     @property
@@ -249,6 +250,7 @@ def pot_months(month, start, loan_lines=None):
             carry_cents=carry_cents,
             available_cents=carry_cents + filled_cents - spent_cents,
             proposal_cents=proposal(rules[pot.id], month, carry_cents, filled_in_year.get(pot.id, 0)),
+            filled_before_in_year_cents=filled_in_year.get(pot.id, 0),
             spenders=[c.id for c in categories if mapping[c.id] == pot.id and c.id != pot.id],
         )
     return result
@@ -352,6 +354,11 @@ def envelope_month(month, today, settings=None):
             "available_cents": pot.available_cents,
             "proposal_cents": pot.proposal_cents,
             "below_proposal": pot.below_proposal,
+            # Yearly and By date pots: what was filled of the year's amount.
+            "filled_this_year_cents": (
+                pot.filled_before_in_year_cents + pot.filled_cents
+                if category.budget_kind in (Kind.YEARLY, Kind.TARGET) else None
+            ),
             "loan": category.id in loans,
             "spenders": [
                 {"category_id": cid, "category_name": by_id[cid].name, "spent_cents": outflow.get(cid, 0)}

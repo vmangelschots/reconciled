@@ -8,7 +8,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from accounts.models import Account
-from budgets.models import Category
+from budgets.models import BudgetSettings, Category
 
 from .adjustments import set_value
 from .models import Transaction
@@ -230,11 +230,11 @@ class AdjustmentsAreNotIncomeTests(AdjustmentTestCase):
     def test_not_in_the_months_change(self):
         overview = self.client.get(reverse("report-overview"), {"month": "2026-10"}).json()
         self.assertEqual(overview["in_out"], {"in_cents": 0, "out_cents": 0})
-        self.assertEqual(overview["budget"]["uncategorized_cents"], 0)
         report = self.client.get(reverse("report-spending"), {"start": "2026-10", "end": "2026-10"}).json()
         self.assertEqual(report["months"], [])
-        summary = self.client.get(reverse("budget-summary"), {"month": "2026-10"}).json()
-        self.assertEqual(summary["uncategorized_spent_cents"], 0)
+        BudgetSettings.objects.update_or_create(defaults={"start_month": date(2026, 10, 1)})
+        month = self.client.get(reverse("envelopes"), {"month": "2026-10"}).json()
+        self.assertEqual(month["headline"]["waiting_cents"], 0)
 
     def test_a_negative_adjustment_is_not_money_out_or_uncategorized_spend(self):
         funds = self.account("Funds", "investment", 20000)
@@ -243,8 +243,9 @@ class AdjustmentsAreNotIncomeTests(AdjustmentTestCase):
         Transaction.objects.create(account=checking, date=date(2026, 3, 5), amount_cents=euros(-50), payee="Shop")
         report = self.client.get(reverse("report-spending"), {"start": "2026-03", "end": "2026-03"}).json()
         self.assertEqual(report["in_out"], [{"month": "2026-03", "in_cents": 0, "out_cents": euros(50)}])
-        summary = self.client.get(reverse("budget-summary"), {"month": "2026-03"}).json()
-        self.assertEqual(summary["uncategorized_spent_cents"], euros(50))
+        BudgetSettings.objects.update_or_create(defaults={"start_month": date(2026, 3, 1)})
+        month = self.client.get(reverse("envelopes"), {"month": "2026-03"}).json()
+        self.assertEqual(month["headline"]["waiting_cents"], euros(-50))
 
     def test_not_waiting_for_review(self):
         review = self.client.get(reverse("transaction-review-groups")).json()
