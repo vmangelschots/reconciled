@@ -12,7 +12,7 @@ from .bill_changes import apply_bills
 from .defaults import set_default
 from .loan_categories import active_loans, loan_categories
 from .models import AMOUNT_KINDS, YEARLY_KINDS, Bill, BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
-from .envelopes import outflow_by_category, pot_of
+from .envelopes import budget_money, outflow_by_category, pot_of
 from .summary import budgeted_categories, monthly_limits
 from .serializers import CategorySerializer
 from .utils import parse_due, parse_month
@@ -365,7 +365,7 @@ class BudgetSettingsView(APIView):
     """The envelopes' start month - see openspec/specs/envelopes, "The start
     month". GET: {start_month, removed_caps, monthly}, `monthly` being the
     budgets the switch-over asks about. PUT {start_month, confirm}: moves it.
-    It can't be cleared, and moving it later answers 409 with the fills it
+    It can't be cleared, and moving it later answers 400 with the fills it
     would remove until `confirm` is true."""
 
     def get(self, request):
@@ -396,7 +396,7 @@ class BudgetSettingsView(APIView):
                         for f in removed
                     ],
                 },
-                status=409,
+                status=400,
             )
         with transaction.atomic():
             removed.delete()
@@ -420,6 +420,9 @@ def settings_response(settings):
         "start_month": _format_month(settings.start_month),
         "removed_caps": settings.removed_caps,
         "monthly": monthly,
+        # What To assign starts with: all the Everyday and Savings money,
+        # for the switch-over's "Good to know".
+        "budget_money_cents": budget_money() if settings.start_month is None else None,
     }
 
 

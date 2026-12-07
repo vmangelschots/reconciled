@@ -365,7 +365,7 @@ class EnvelopesTileTests(TestCase):
         self.assertEqual(
             tile,
             {"started": True, "start_month": "2026-08-01", "to_assign_cents": 100000 - 80000, "shortfall_cents": 0,
-             "waiting_cents": 0, "filled_cents": 80000, "spent_cents": 24100},
+             "waiting_cents": 0, "filled_cents": 80000, "spent_cents": 24100, "uncategorized_cents": 0},
         )
 
     def test_same_figures_as_the_budgets_page(self):
@@ -390,7 +390,8 @@ class EnvelopesTileTests(TestCase):
     def test_not_started_yet(self):
         BudgetSettings.objects.update(start_month=None)
         self.txn(-8500, date(2026, 10, 3), self.groceries)
-        self.assertEqual(self.body()["envelopes"], {"started": False, "start_month": None, "spent_cents": 8500})
+        self.assertEqual(self.body()["envelopes"], {"started": False, "start_month": None, "spent_cents": 8500,
+                                                     "uncategorized_cents": 0})
 
     def test_everything_that_needs_attention(self):
         self.fill(self.groceries, date(2026, 8, 1), 130000)

@@ -11,7 +11,7 @@ import { formatMoneyWhole as whole } from "../lib/money";
 
 vi.mock("../api/reports", () => ({ getSpendingCell: vi.fn() }));
 vi.mock("../api/transactions", () => ({ updateTransaction: vi.fn(), getReviewCount: vi.fn() }));
-vi.mock("../api/budgets", () => ({ getBudgetSummary: vi.fn(), setBudgetStartMonth: vi.fn() }));
+vi.mock("../api/budgets", () => ({ getEnvelopes: vi.fn(), getBudgetSettings: vi.fn(), setBudgetStartMonth: vi.fn() }));
 vi.mock("../api/categories", async () => {
   const actual = await vi.importActual("../api/categories");
   return { ...actual, listCategories: vi.fn() };
@@ -128,12 +128,14 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 9, 24));
   categoriesApi.listCategories.mockResolvedValue(CATEGORIES);
-  budgetsApi.getBudgetSummary.mockResolvedValue({
-    categories: [], uncategorized_spent_cents: 0, yearly_spent_cents: 0,
-    yearly: { year: 2026, through: "2026-10-24", start_month: null, starts: null, categories: [] },
-    totals: { has_limits: false, limit_cents: 0, spent_cents: 0, outside_cents: 0, yearly_spent_cents: 0, uncategorized_cents: 0, marker: null },
-    pace: null, days_left: 8, attention: { categories: [], yearly: [] },
-  });
+  budgetsApi.getEnvelopes.mockImplementation(async (month) => ({
+    month, start_month: "2026-01", started: true, current: true, pots: [], no_pot: [],
+    headline: {
+      to_assign_cents: 0, shortfall_cents: 0, waiting_cents: 0, filled_cents: 0, spent_cents: 0, fill_all_cents: 0,
+      verdict: { kind: "open", to_fill: 0, below_zero: 0 },
+    },
+    attention: { shortfall: null, below_zero: [], by_date: [], bills: [] },
+  }));
   plansApi.listPlans.mockResolvedValue(LIST);
   plansApi.getCurrentPlan.mockResolvedValue(view());
   plansApi.getPlan.mockResolvedValue(draftView());
@@ -648,7 +650,7 @@ describe("Ways in from the month view", () => {
     renderPage("/budgets");
 
     await screen.findByRole("button", { name: "Year" });
-    await waitFor(() => expect(budgetsApi.getBudgetSummary).toHaveBeenCalled());
+    await waitFor(() => expect(budgetsApi.getEnvelopes).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Plan the rest of the year" })).toBeNull();
   });
 });

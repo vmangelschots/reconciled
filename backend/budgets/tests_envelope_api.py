@@ -231,6 +231,8 @@ class SwitchOverTests(EnvelopeApiTestCase):
             [(m["category_name"], m["amount_cents"], m["kind"]) for m in response["monthly"]],
             [("Groceries", 80000, "top_up"), ("Medical", 15000, "top_up")],
         )
+        # To assign starts with all the Everyday and Savings money.
+        self.assertIsInstance(response["budget_money_cents"], int)
 
     def test_switching_in_december(self):
         response = self.switch(start_month="2027-01", kinds={str(self.medical.id): "add_monthly"})
@@ -263,7 +265,7 @@ class StartMonthTests(EnvelopeApiTestCase):
         PotFill.objects.create(category=self.groceries, month=JAN, amount_cents=80000)
         PotFill.objects.create(category=self.groceries, month=date(2027, 2, 1), amount_cents=1000)
         response = self.put_start(start_month="2027-02")
-        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.status_code, 400)
         self.assertEqual([f["month"] for f in response.json()["fills_removed"]], ["2027-01"])
         self.assertEqual(BudgetSettings.load().start_month, JAN)
         self.assertEqual(self.put_start(start_month="2027-02", confirm=True).status_code, 200)

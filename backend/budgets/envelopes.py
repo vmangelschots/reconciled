@@ -168,7 +168,7 @@ def to_assign_at(start, month, mapping=None):
 def rules_for(pots, month, start, loan_lines=None):
     """{pot id: Rule} for `month`. A yearly amount in the start month's
     year is the share from the start month through December."""
-    amounts, _ = monthly_limits(month, loan_lines)
+    amounts, own = monthly_limits(month, loan_lines)
     caps = {}
     save_up = [p.id for p in pots if p.budget_kind == Kind.SAVE_UP]
     defaults = {}
@@ -193,12 +193,15 @@ def rules_for(pots, month, start, loan_lines=None):
             else:
                 amount = prorated_cents(row.amount_cents, month.year, start) if kind == Kind.YEARLY else row.amount_cents
                 rules[pot.id] = Rule(
-                    kind, amount_cents=amount, due_month=row.due_month, due_day=row.due_day
+                    kind, amount_cents=amount, due_month=row.due_month, due_day=row.due_day,
+                    full_year_cents=row.amount_cents if amount != row.amount_cents else None,
                 )
         elif kind == Kind.MANUAL:
             rules[pot.id] = Rule(kind)
         else:
-            rules[pot.id] = Rule(kind, amount_cents=amounts.get(pot.id), cap_cents=caps.get(pot.id))
+            rules[pot.id] = Rule(
+                kind, amount_cents=amounts.get(pot.id), cap_cents=caps.get(pot.id), own_month=pot.id in own
+            )
     return rules
 
 
@@ -347,6 +350,8 @@ def envelope_month(month, today, settings=None):
                 "due_month": pot.rule.due_month,
                 "due_day": pot.rule.due_day,
                 "payments_cents": pot.rule.payments_cents,
+                "full_year_cents": pot.rule.full_year_cents,
+                "own_month": pot.rule.own_month,
             },
             "filled_cents": pot.filled_cents,
             "spent_cents": pot.spent_cents,

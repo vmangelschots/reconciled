@@ -24,6 +24,8 @@ class Rule:
     cap_cents: Save up to's maximum.
     due_month, due_day: By date's due date, every year.
     payments_cents: Bills and loans - the month's bills or installments.
+    full_year_cents: a pro-rated Yearly amount's whole year, else None.
+    own_month: the month has its own amount, not the default.
     """
 
     kind: str
@@ -32,6 +34,8 @@ class Rule:
     due_month: int | None = None
     due_day: int | None = None
     payments_cents: int = 0
+    full_year_cents: int | None = None
+    own_month: bool = False
 
 
 def _ceil_div(cents, months):

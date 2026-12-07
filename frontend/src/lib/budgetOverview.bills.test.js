@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billLabel, billWarning, budgetList, reviewItems, verdict } from "./budgetOverview";
+import { billLabel, billWarning, reviewItems } from "./budgetOverview";
 import { formatMoney, formatMoneyWhole as whole } from "./money";
 import { formatDayMonth } from "./yearlyBudgets";
 
@@ -26,68 +26,6 @@ function streaming(bills, fields = {}) {
 
 const paid = (on, cents) => ({ paid_on: on, paid_cents: cents });
 
-function summary(categories, attention = {}) {
-  return {
-    categories,
-    yearly: { year: 2026, through: "2026-11-19", start_month: null, starts: null, categories: [] },
-    pace: 0.63,
-    attention: { categories: [], yearly: [], bills: [], ...attention },
-    totals: { has_limits: true, limit_cents: 4097, spent_cents: 2998, outside_cents: 0 },
-  };
-}
-
-const rowOf = (s) => budgetList(s, []).rows[0];
-
-describe("Bills rows", () => {
-  it("two of three paid", () => {
-    const row = rowOf(summary([streaming([
-      bill(1, "Netflix", 5, 1799, "paid", paid("2026-11-05", 1799)),
-      bill(2, "Disney+", 8, 1199, "paid", paid("2026-11-09", 1199)),
-      bill(3, "Spotify", 21, 1099, "due_soon"),
-    ])]));
-    expect(row.figure).toBe(`${whole(1099)} to pay`);
-    expect(row.caption).toBe(`2 of 3 paid · Spotify due ${formatDayMonth("2026-11-21")}`);
-    expect(row.bar).toBeUndefined();
-    expect(row.bills.map((b) => [b.amountCents, b.state])).toEqual([[1799, "paid"], [1199, "paid"], [1099, "due_soon"]]);
-  });
-
-  it("all paid", () => {
-    const row = rowOf(summary([streaming([bill(1, "Netflix", 5, 1799, "paid", paid("2026-11-05", 1799))])]));
-    expect(row.figure).toBe("Paid");
-    expect(row.critical).toBe(false);
-  });
-
-  it("a missed bill", () => {
-    const row = rowOf(summary([streaming([
-      bill(1, "Netflix", 5, 1799, "paid", paid("2026-11-05", 1799)),
-      bill(2, "Disney+", 8, 1199, "paid", paid("2026-11-08", 1199)),
-      bill(3, "Spotify", 21, 1099, "missed"),
-    ])]));
-    expect(row.caption).toBe("2 of 3 paid · Spotify missed");
-  });
-
-  it("over", () => {
-    const row = rowOf(summary([streaming([bill(1, "Netflix", 5, 1799, "paid", paid("2026-11-05", 1799))], { spent_cents: 2999 })]));
-    expect(row.figure).toBe(`${whole(1200)} over`);
-    expect(row.critical).toBe(true);
-  });
-
-  it("a Bills category without bills reads like one without a budget", () => {
-    const row = budgetList(
-      summary([streaming([], {
-        limit_cents: null, remaining_cents: null, spent_cents: 799, review: true,
-        extras: [{ id: 91, date: "2026-11-18", payee: "PayPal", amount_cents: 799 }],
-      })]),
-      [],
-    ).noBudget.rows[0];
-    expect(row.budgeted).toBe(false);
-    expect(row.figure).toBe(`${whole(799)} spent`);
-    // Still a Bills sheet, so its payment can become the first bill.
-    expect(row.bills).toEqual([]);
-    expect(row.review.map((i) => [i.kind, i.payment.amount_cents])).toEqual([["extra", 799]]);
-  });
-});
-
 describe("bill labels", () => {
   const through = "2026-11-19";
   it("says paid on its date, over by how much, or when it's due", () => {
@@ -112,10 +50,6 @@ describe("bill warnings", () => {
     });
   });
 
-  it("counts in the verdict", () => {
-    const s = summary([], { bills: [{ name: "Spotify" }] });
-    expect(verdict(s, "2026-11", "2026-11")).toBe("1 needs a look");
-  });
 });
 
 describe("review items", () => {

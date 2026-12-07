@@ -30,15 +30,22 @@ export function setCategoryLimit(id, { month, limit_cents, in_effect }) {
   });
 }
 
-// kind: "monthly" | "yearly" | "target" (yearly on a date) | "bills".
-// amount_cents is the monthly default or the yearly amount; due is "MM-DD"
-// for a target; bills takes neither. Switching kind removes the old kind's
+// kind: "top_up" | "add_monthly" | "save_up" | "yearly" | "target" (By
+// date) | "bills" | "manual". amount_cents is the monthly default or the
+// yearly amount; cap_cents is Save up to's maximum; due is "MM-DD" for By
+// date; bills and manual take neither. Switching kind removes the old kind's
 // amounts - see specs/yearly-budgets and specs/bill-budgets.
-export function setCategoryBudget(id, { kind, amount_cents, due }) {
+export function setCategoryBudget(id, { kind, amount_cents, due, cap_cents }) {
   return apiFetch(`/api/categories/${id}/budget/`, {
     method: "PUT",
-    body: { kind, amount_cents, due },
+    body: { kind, amount_cents, due, ...(cap_cents != null && { cap_cents }) },
   });
+}
+
+// What removing the pot takes away, for the dialog that asks first:
+// { fill_count, override_count, balance_cents }.
+export function getPotRemoval(id) {
+  return apiFetch(`/api/categories/${id}/budget/`);
 }
 
 // Removes a category's budget, whatever its kind: it is monthly without a

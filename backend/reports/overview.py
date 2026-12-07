@@ -131,11 +131,14 @@ def _envelopes_tile(envelopes, spent_by_category, uncategorized_cents):
             "started": False,
             "start_month": envelopes["start_month"],
             "spent_cents": sum(spent_by_category.values()) + uncategorized_cents,
+            "uncategorized_cents": uncategorized_cents,
         }
     headline = envelopes["headline"]
     return {
         "started": True,
         "start_month": envelopes["start_month"],
+        # The month's uncategorized spending, for Needs attention's line.
+        "uncategorized_cents": uncategorized_cents,
         **{key: headline[key] for key in ("to_assign_cents", "shortfall_cents", "waiting_cents", "filled_cents",
                                           "spent_cents")},
     }
