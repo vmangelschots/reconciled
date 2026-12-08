@@ -12,11 +12,11 @@ as spending or income.
 The category picker in the ledger and in the add/edit transaction form
 SHALL offer the user's other active accounts as transfer targets, listed
 after the categories. Choosing one SHALL make the transaction a transfer
-to (for an outflow) or from (for an inflow) that account. A transfer
-SHALL have no category. A loan account with a loan setup SHALL NOT be
-offered as a transfer target in its paying account, and marking such a
-transfer SHALL be rejected, because the schedule already posts the
-principal.
+to (for an outflow) or from (for an inflow) that account. A transfer between
+two budget accounts (see the `envelopes` capability) SHALL have no category.
+A loan account with a loan setup SHALL NOT be offered as a transfer target
+in its paying account, and marking such a transfer SHALL be rejected,
+because the schedule already posts the principal.
 
 #### Scenario: Mark an outflow as a transfer
 - **WHEN** the user opens the category picker on a -500.00 transaction in
@@ -95,15 +95,17 @@ for an outflow or "← <account>" for an inflow, naming the other account.
   shows "← Checking"
 
 ### Requirement: Unlink a transfer
-Choosing a category, or the "no category" option, for a transfer SHALL
-unlink it, as SHALL choosing a different account (which then links to
-that account instead). After unlinking, the other side SHALL become a
-normal uncategorized transaction, unless it was created by the transfer
-and never confirmed by an import, in which case it SHALL be deleted.
+Choosing a category, or the "no category" option, for a transfer between
+two budget accounts SHALL unlink it, as SHALL choosing a different account
+(which then links to that account instead). After unlinking, the other side
+SHALL become a normal uncategorized transaction, unless it was created by
+the transfer and never confirmed by an import, in which case it SHALL be
+deleted. An external transfer SHALL keep its link when its budget side gets
+or loses a category (see "An external transfer can have a category").
 
 #### Scenario: Picking a category unlinks
-- **WHEN** the user picks "Groceries" for a transfer whose counterpart was
-  imported from the bank
+- **WHEN** the user picks "Groceries" for a transfer from "Checking" to
+  "Savings" whose counterpart was imported from the bank
 - **THEN** the transaction gets "Groceries", and the counterpart stays as
   an uncategorized transaction with no link
 
@@ -139,3 +141,29 @@ be edited independently.
 - **WHEN** the date of one side of a transfer is changed, and both sides
   came from bank imports
 - **THEN** the other side's date is unchanged
+
+### Requirement: An external transfer can have a category
+A transfer between a budget account and an investment, property or loan
+account SHALL be an external transfer. Its budget-account side SHALL accept
+a category and keep the link. With a category, it SHALL spend from or bring
+money into that category's pot. Without one, it SHALL change To assign. The
+other side SHALL NOT take a category.
+
+#### Scenario: Investing every month
+- **WHEN** a -200.00 transfer from "Crelan" to "Funds" is given the category
+  "Investing", which has a pot
+- **THEN** it stays linked to its "Funds" side, and "Investing"'s Spent
+  includes 200.00
+
+#### Scenario: The ledger shows both
+- **WHEN** that transfer is shown in "Crelan"'s ledger
+- **THEN** it reads "→ Funds" with the category "Investing"
+
+#### Scenario: Not on the investment side
+- **WHEN** the user tries to give the "Funds" side a category
+- **THEN** the system rejects it
+
+#### Scenario: A bond matures
+- **WHEN** 10,000.00 comes back from "Bond" into "Spaarrekening" as a
+  transfer without a category
+- **THEN** To assign is 10,000.00 higher

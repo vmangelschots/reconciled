@@ -45,169 +45,45 @@ be labelled "Today".
   on "House"
 - **THEN** the month's change is +€0
 
-### Requirement: Budget tile
-The overview SHALL show the month's spending covered by a monthly limit
-against the total of those limits, for all active accounts, with a
-progress bar and what's left or how much over. The total SHALL count the
-limits of categories not covered by a parent's budget, so a subcategory's
-cap never adds to it. Below it, the tile SHALL show any spending in monthly
-categories with no limit and no parent budget covering them, the month's
-spending covered by yearly and yearly-on-a-date budgets, and any
-uncategorized spending, each euro in one place only. Transfers and tabs
-SHALL NOT count. With no limits set, the tile SHALL show the month's
-spending and link to Budgets to set limits.
-
-#### Scenario: Under budget mid-month (see also Budget pace)
-- **WHEN** on 24 October limits total 2,600.00, budgeted categories have
-  spent 1,940.00, unbudgeted categories 120.00 and uncategorized 213.00
-- **THEN** the tile shows "€1,940 of €2,600", a bar at 75% with a marker
-  at 77% of the month, "€660 left · €82 a day", and "+€120 outside
-  budgets · €213 uncategorized"
-
-#### Scenario: Over budget
-- **WHEN** limits total 2,600.00 and budgeted categories have spent
-  2,750.00
-- **THEN** the bar is full in the critical colour and the tile says
-  "€150 over"
-
-#### Scenario: Unbudgeted spending doesn't make the budget over
-- **WHEN** limits total 2,600.00, budgeted categories have spent
-  2,000.00 and a car repair without a limit cost 900.00
-- **THEN** the tile shows "€600 left" and "+€900 outside budgets"
-
-#### Scenario: Yearly spending has its own line
-- **WHEN** limits total 2,600.00, monthly categories have spent 1,940.00,
-  "Clothing" (yearly) spent 180.00 and "Property tax" (yearly on a date)
-  400.00 this month
-- **THEN** the tile shows "€1,940 of €2,600" and, first in the line
-  below, "€580 on yearly budgets", and the 580.00 is not counted as
-  outside budgets
-
-#### Scenario: A cap doesn't add to the total
-- **WHEN** "Food" has a limit of 1,000.00 and has spent 780.00 including
-  130.00 in "Restaurant", which has a cap of 100.00, and no other category
-  has a limit
-- **THEN** the tile shows "€780 of €1,000"
-
-#### Scenario: Subcategories without a limit aren't outside budgets
-- **WHEN** "Food" has a limit and its subcategory "Takeout", without a
-  limit, spent 50.00
-- **THEN** the 50.00 counts in the tile's spending and not as outside
-  budgets
-
-#### Scenario: Yearly spending under a monthly parent counts once
-- **WHEN** "Food" has a limit of 1,000.00, has spent 400.00 in its yearly
-  subcategory "Restaurant", and nothing else was spent
-- **THEN** the tile shows "€400 of €1,000" and no yearly budgets line
-
-#### Scenario: Subcategory limits count when the parent has no budget
-- **WHEN** "Household" has no budget, its subcategories have limits of
-  50.00 and 70.00, and no other category has a limit
-- **THEN** the tile's total is €120
-
-#### Scenario: No budgets
-- **WHEN** no category has a limit
-- **THEN** the tile shows the month's spending and links to Budgets to
-  set limits
-
-### Requirement: Budget pace
-For the current month, the budget tile SHALL show what's left per
-remaining day, including today, rounded down to whole euros, and a
-marker on the bar where spending is expected to be by the end of today.
-Without bills, the marker SHALL be at the share of the month passed. With
-bills, it SHALL be at the bills due by today plus that share of the other
-limits, as a share of all limits, and what's left per day SHALL leave out
-bills not yet paid. Past months SHALL show neither.
-
-#### Scenario: Pace on 24 October
-- **WHEN** on 24 October €660 is left of the budget
-- **THEN** the tile shows "€82 a day" and a marker at 77% of the bar
-
-#### Scenario: Pace with bills
-- **WHEN** on 10 November (a third of the month passed) limits total
-  900.00, of which 300.00 are bills, 200.00 of them due by today, and
-  100.00 of the bills is still unpaid while 400.00 is left in all
-- **THEN** the marker is at 44% of the bar (200.00 plus a third of
-  600.00, of 900.00), and the tile shows "€14 a day" (300.00 over 21
-  days)
-
-#### Scenario: A past month has no pace
-- **WHEN** the user switches to September
-- **THEN** the tile shows September's budgeted spending against its
-  limits without a per-day figure or a month marker
-
 ### Requirement: Needs attention
 The overview SHALL list what needs action, each item linking to where
 it is fixed, in this order: guesses to review (to Review), uncategorized
-transactions with this month's uncategorized spending (to Review),
-category warnings (to Budgets on the chosen month), yearly warnings (to
-Budgets on the chosen month), missed bills (to Budgets on the chosen
-month), missed loan payments (to the loan's schedule), bank connections
-to reconnect (to Settings), then a stale import (to Import, or to
-Settings for a linked account). When nothing needs attention, the panel
-SHALL show one line saying everything is in order.
+transactions with this month's uncategorized spending (to Review), a
+lasting shortfall (to Budgets), pots below zero (to Budgets on the chosen
+month), By date pots still short (to Budgets on the chosen month), missed
+bills (to Budgets on the chosen month), missed loan payments (to the loan's
+schedule), bank connections to reconnect (to Settings), then a stale import
+(to Import, or to Settings for a linked account). When nothing needs
+attention, the panel SHALL show one line saying everything is in order.
 
 #### Scenario: Everything that needs attention
 - **WHEN** on 24 October 12 guesses wait for review, 4 transactions are
-  uncategorized with 213.00 of uncategorized spending this month,
-  "Groceries" spent 412.00 of 350.00, "Restaurants" 180.00 of 200.00,
-  "Property tax" of 400.00 is due on 1 November and unpaid, the
-  "Mortgage" payment of 2 October was not seen, and "Crelan" was last
-  imported on 12 October
+  uncategorized with 213.00 of uncategorized spending this month, there was
+  a shortfall at the end of August and September and it is 310.00 today,
+  "Medical" is at -120.00, "Property tax" is still 80.00 short of 400.00 due
+  on 1 November, the "Mortgage" payment of 2 October was not seen, and
+  "Crelan" was last imported on 12 October
 - **THEN** the panel lists "12 guesses to review", "4 uncategorized
-  (€213 this month)", "Groceries €62 over", "Restaurants at 90%",
-  "Property tax due in 8 days", "Mortgage: payment of 2 Oct not seen"
-  and "Crelan: last import 12 days ago", in that order
+  (€213 this month)", "Short €310 for 2 months", "Medical €120 below
+  zero", "Property tax €80 short, due in 8 days", "Mortgage: payment of
+  2 Oct not seen" and "Crelan: last import 12 days ago", in that order
 
 #### Scenario: A missed bill after the yearly warnings
-- **WHEN** on 28 November "Property tax" is overdue and Spotify, due on
-  the 21st, was missed
-- **THEN** the panel lists "Property tax overdue" and then "Spotify
-  missed"
+- **WHEN** on 28 November "Car tax" is 50.00 short of its due date on
+  5 December and Spotify, due on the 21st, was missed
+- **THEN** the panel lists "Car tax €50 short, due in 7 days" and then
+  "Spotify missed"
 
 #### Scenario: Category items open the right month
-- **WHEN** the user switches to September and selects "Groceries €30
-  over"
+- **WHEN** the user switches to September and selects "Medical €30 below
+  zero"
 - **THEN** the Budgets page opens on September
 
 #### Scenario: Nothing to do
-- **WHEN** nothing waits for review, nothing is uncategorized, no
-  category, yearly budget or bill needs a warning, no loan payment was
-  missed and every account was imported in the last 7 days
+- **WHEN** nothing waits for review, nothing is uncategorized, nothing is
+  short, no pot is below zero or short of its due date, no bill or loan
+  payment was missed and every account was imported in the last 7 days
 - **THEN** the panel shows one line saying everything is in order
-
-### Requirement: Category warnings follow the month's pace
-A category SHALL be listed when it is over its limit in the chosen month,
-most euros over first. For the current month, a monthly category at 85%
-of its limit or more SHALL also be listed when its share is ahead of the
-share of the month passed by the end of today, highest share first. A
-Bills category SHALL only be listed when it is over. Shares SHALL be
-rounded down. A parent's share SHALL include its subcategories, and a
-subcategory's cap SHALL be judged on its own.
-
-#### Scenario: On pace is not a warning
-- **WHEN** on 29 October "Restaurants" has spent 180.00 of 200.00
-- **THEN** "Restaurants" is not listed, because 90% is behind the 93% of
-  the month passed by the end of today
-
-#### Scenario: Bills paid early are not ahead
-- **WHEN** on 8 November "Streaming" has paid all 40.97 of its bills
-- **THEN** "Streaming" is not listed
-
-#### Scenario: A past month lists only what went over
-- **WHEN** the user switches to September, when "Groceries" spent 380.00
-  of 350.00 and "Restaurants" 190.00 of 200.00
-- **THEN** the panel lists "Groceries €30 over" and not "Restaurants"
-
-#### Scenario: A cap goes over inside a parent on budget
-- **WHEN** "Food" has spent 780.00 of 1,000.00 and "Restaurant" 130.00 of
-  a 100.00 cap
-- **THEN** the panel lists "Restaurant €30 over" and not "Food"
-
-#### Scenario: Parent and cap both over
-- **WHEN** "Food" has spent 1,050.00 of 1,000.00 and "Restaurant" 130.00
-  of a 100.00 cap
-- **THEN** the panel lists both, "Food €50 over" first
 
 ### Requirement: Stale import reminder
 Needs attention SHALL show one stale-import line when any active account
@@ -389,44 +265,6 @@ It SHALL reject a missing or malformed month.
 - **WHEN** "Old" is archived and holds 500.00
 - **THEN** neither the total balance nor the account list includes it
 
-### Requirement: Yearly warnings
-For the chosen month, Needs attention SHALL list yearly budgets that are
-over (most euros over first) and targets that are paid over, not seen
-yet, overdue or partly paid, as of the month's reference day (see
-`yearly-budgets`). For the current month it SHALL also list targets due
-soon, and yearly budgets at 85% or more that are ahead of the year's
-pace. A target paid within the tolerance SHALL NOT be listed.
-
-#### Scenario: A yearly budget ahead of pace
-- **WHEN** on 24 October 2026, with budgeting starting in October,
-  "Clothing" has spent 270.00 of its 300.00 for 2026
-- **THEN** the panel lists "Clothing at 90% of 2026", because 90% is
-  ahead of the 26% of the budgeted year passed
-
-#### Scenario: On pace is not a warning
-- **WHEN** "Clothing" has spent 180.00 of 300.00 (60%)
-- **THEN** "Clothing" is not listed, because it is below 85%
-
-#### Scenario: Targets that need action
-- **WHEN** on 9 November nothing has been spent on "Property tax" (due
-  1 November), and "Water tax" (due 1 October, 120.00) was paid 135.00
-- **THEN** the panel lists "Property tax overdue" and "Water tax €15
-  over"
-
-#### Scenario: Not seen yet is listed
-- **WHEN** on 4 November nothing has been spent on "Property tax", due
-  on 1 November
-- **THEN** the panel lists "Property tax not seen yet"
-
-#### Scenario: Paid within tolerance is not listed
-- **WHEN** "Property tax" is 400.00 and 398.12 was spent on it
-- **THEN** "Property tax" is not listed
-
-#### Scenario: A past month lists no early warnings
-- **WHEN** the user switches to a past month in which "Property tax" was
-  due soon and "Clothing" was at 90% but under budget
-- **THEN** neither is listed
-
 ### Requirement: Valued accounts in the Accounts tile
 For an investment, property or loan account, the Accounts tile line
 SHALL say when its value was last set ("value set 1 Oct", or "No value
@@ -555,3 +393,60 @@ SHALL show one line that opens the bank connections in Settings.
 - **WHEN** a sync was refused because the household's key is no longer accepted
 - **THEN** needs attention shows "Bank sync stopped: check your Enable Banking
   key", with no reconnect line caused by this
+
+### Requirement: Envelopes tile
+The overview SHALL show an envelopes tile with To assign as its figure, the
+shortfall when there is one, the money waiting for a category when there is
+any, and the chosen month's total Filled and Spent across the pots, linking
+to Budgets on that month. Before the start month, or without one, the tile
+SHALL show the month's spending and link to Budgets to start envelopes.
+
+#### Scenario: A normal month
+- **WHEN** in January To assign is 1,240.00, nothing is short, and the pots
+  were filled 3,130.00 and spent 2,410.00
+- **THEN** the tile shows "€1,240 to assign" and "€3,130 filled · €2,410
+  spent"
+
+#### Scenario: Short
+- **WHEN** To assign is -200.00 and "Medical" is at -120.00
+- **THEN** the tile shows "-€200 to assign" in the critical colour and
+  "€320 short"
+
+#### Scenario: Waiting for a category
+- **WHEN** 85.00 waits for a category
+- **THEN** the tile shows "€85 waiting for a category", linking to Review
+
+#### Scenario: Not started yet
+- **WHEN** no start month is set
+- **THEN** the tile shows the month's spending and links to Budgets to
+  start envelopes
+
+### Requirement: Pots below zero
+For the chosen month, Needs attention SHALL list each pot whose Available
+at the month's end, or today for the current month, is below zero, as
+"<pot> €N below zero", most euros below first.
+
+#### Scenario: Two pots below zero
+- **WHEN** "Groceries" is at -50.00 and "Medical" at -120.00
+- **THEN** the panel lists "Medical €120 below zero" before "Groceries €50
+  below zero"
+
+#### Scenario: A past month
+- **WHEN** the user switches to September, which "Medical" ended at -30.00
+  and "Groceries" at 20.00
+- **THEN** the panel lists "Medical €30 below zero" and not "Groceries"
+
+### Requirement: By date pots still short
+For the current month, Needs attention SHALL list each By date pot whose
+due date is within 30 days from today and whose Available is below its
+amount, as "<pot> €N short, due in N days". A pot below zero SHALL be listed
+only once, among the pots below zero.
+
+#### Scenario: Property tax
+- **WHEN** on 24 October "Property tax" holds 320.00 of 400.00 due on
+  1 November
+- **THEN** the panel lists "Property tax €80 short, due in 8 days"
+
+#### Scenario: Far off
+- **WHEN** on 24 October "Car tax" holds 100.00 of 250.00 due on 15 March
+- **THEN** "Car tax" is not listed

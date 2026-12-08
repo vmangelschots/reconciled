@@ -33,7 +33,9 @@ SHALL be able to download one.
 ### Requirement: What a backup holds
 A backup SHALL hold every account; every transaction, with its splits,
 transfer links, value adjustments, notes and category guesses; categories
-and tabs; monthly limits with the months their defaults apply from; yearly budgets;
+and tabs, with each pot's rule, which categories are Income and which
+parents cover their subcategories; monthly rule amounts with the months their defaults apply from and
+Save up to maximums; every pot's fills per month; yearly budgets;
 bills with the months they count in; the budget settings; year plans with
 their drafts, budgets, bills, income lines and applied records; expected items; loan setups and their
 balance corrections, with the links
@@ -128,6 +130,30 @@ SHALL get new ids.
 - **WHEN** a backup made before year plans existed is restored
 - **THEN** it restores, with no drafts, and each monthly default applies to
   every month as before
+
+#### Scenario: Fills survive
+- **WHEN** "Groceries" tops up to 800.00 and was filled 800.00 in January
+  and 612.00 in February, and a backup of it is restored
+- **THEN** "Groceries" still tops up to 800.00 and January and February
+  have the same fills
+
+#### Scenario: A backup from before envelopes
+- **WHEN** a backup made before envelopes, with "Groceries" at a 400.00
+  monthly limit, is restored
+- **THEN** it restores with "Groceries" topping up to 400.00, no fills and
+  no start month, so the Budgets page asks to switch over
+
+#### Scenario: Categories without a budget in an old backup
+- **WHEN** a backup made before envelopes has "Gifts" without a limit and
+  "Food" with a limit over its subcategories
+- **THEN** "Gifts" restores as a pot without a rule and "Food" covers its
+  subcategories
+
+#### Scenario: Income and covering survive
+- **WHEN** "Salary" is Income, "Food" covers its subcategories and "Home"
+  groups them, and a backup is restored
+- **THEN** "Salary" is still Income, "Food" still covers and "Home" still
+  groups
 
 ### Requirement: What a backup leaves out
 A backup SHALL NOT hold login users or their passwords. It SHALL NOT hold
