@@ -73,7 +73,7 @@
 
 ## 11. What a row puts first
 
-- [x] 11.1 Make Available the strongest figure in a pot row, Spent plain once something was spent and muted at zero, Filled quieter until hovered or edited, every table amount with its cents, and the pot menu shown on hover on wide screens; verify with page tests for "A pot with money left" and "Reading a row", then run `npm test`, `npm run lint`, `npm run build`
+- [x] 11.1 Make Available the strongest figure in a pot row, Spent plain once something was spent and muted at zero, Filled quieter until hovered or edited, every table amount with its cents, and the pot menu shown on hover on wide screens; verify with page tests for "A pot with money left", "Reading a row" and "Nothing spent yet", then run `npm test`, `npm run lint`, `npm run build`
 
 ## Workflow follow-up
 

@@ -312,6 +312,21 @@ describe("The pot table", () => {
     expect(within(row(1)).getByTestId("spent")).toHaveClass("text-ink-primary");
   });
 
+  it("Reading a row", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(within(row(1)).getByTestId("available")).toHaveClass("font-semibold");
+    expect(within(row(1)).getByTestId("spent")).toHaveClass("text-ink-primary");
+    expect(cell("Groceries")).toHaveClass("text-ink-secondary");
+  });
+
+  it("Nothing spent yet", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(within(row(3)).getByTestId("spent")).toHaveTextContent("€0.00");
+    expect(within(row(3)).getByTestId("spent")).toHaveClass("text-ink-muted");
+  });
+
   it("A pot below zero", async () => {
     budgetsApi.getEnvelopes.mockResolvedValue(month([{ ...MEDICAL, available_cents: -12000 }]));
     renderPage();
