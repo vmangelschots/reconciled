@@ -4,6 +4,7 @@ models fail here until they're accounted for, so isolation can't be forgotten.
 This uses Django's own TestCase on purpose. households.testing binds a household
 for the whole test, which would hide a view that forgot to."""
 
+from budgets.fixtures import make_limit
 import re
 from datetime import date, timedelta
 from decimal import Decimal
@@ -26,7 +27,7 @@ from rest_framework.test import APIClient
 from accounts.models import Account, Loan, LoanCorrection
 from backup.format import DATA_APPS
 from banksync.models import BankAccountLink, BankConnection, BankCredentials, SeenBankLine
-from budgets.models import BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, YearlyBudget, YearPlan
+from budgets.models import PotFill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, YearlyBudget, YearPlan
 from forecasting.models import ExpectedItem
 from imports.models import AccountImportSettings, ImportSession
 from mcpserver.models import AccessToken
@@ -56,6 +57,7 @@ NO_FOREIGN_IDS = {
     ("post", "api/household/switch/"),  # tests_api: SwitchTests
     ("post", "api/^accounts/$"),  # no links in the body
     ("put", "api/budgets/settings/"),  # no links in the body
+    ("post", "api/budgets/fill-all/"),  # only a month
     ("post", "api/^transactions/categorize/$"),  # no body
     ("post", "api/backup/restore/"),  # backup/tests.py: TwoHouseholdsTests
     ("post", "api/bank-sync/credentials/"),  # no links in the body
@@ -149,8 +151,9 @@ class Case(TestCase):
         )
         expected = ExpectedItem.objects.create(name=label, direction="out", amount_cents=1, day=1, account=account)
         session = ImportSession.objects.create(account=account, file_format="csv", raw_content=label)
-        CategoryLimit.objects.create(category=category, limit_cents=1)
+        make_limit(category=category, limit_cents=1)
         YearlyBudget.objects.create(category=category, from_year=2026, amount_cents=1)
+        PotFill.objects.create(category=category, month=date(2027, 1, 1), amount_cents=1)
         BudgetSettings.load()
         plan = YearPlan.objects.create(year=2027, name=label)
         plan_budget = PlanBudget.objects.create(plan=plan, category=category, kind="bills")
@@ -228,6 +231,10 @@ class PlanScopingTests(Case):
             self.assertEqual([b.name for b in PlanBill.objects.all()], ["Mine"])
             self.assertEqual([i.name for i in IncomeLine.objects.all()], ["Mine"])
 
+    def test_a_household_sees_only_its_own_fills(self):
+        with household_context(self.a):
+            self.assertEqual({f.category.household_id for f in PotFill.objects.all()}, {self.a.id})
+
 
 class ListingTests(Case):
     def test_no_route_shows_the_other_households_marker(self):
@@ -259,6 +266,7 @@ class ForeignIdTests(Case):
             "year": 2027,
             "category_id": self.theirs["category"].pk if source != MISSING else MISSING,
             "line_id": self.theirs["income"].pk if source != MISSING else MISSING,
+            "month": "2027-01",
         }
 
     def their_token(self):
@@ -286,6 +294,7 @@ class ForeignIdTests(Case):
             # A's own, so B's line id answers like a missing one.
             ("api/budgets/plans/current/", theirs["income"]),
             ("api/budgets/plans/", theirs["plan"]),
+            ("api/budgets/fills/", theirs["category"]),
         ]
         for prefix, row in table:
             if route.startswith(prefix):
@@ -424,6 +433,30 @@ class ForeignBodyTests(Case):
                     "paid_from": mine["account"].pk,
                     "payment_category": theirs["category"].pk,
                 },
+            ),
+            (
+                "post",
+                "api/budgets/switch-over/",
+                "/api/budgets/switch-over/",
+                {"start_month": "2027-01", "kinds": {str(theirs["category"].pk): "add_monthly"}},
+            ),
+            (
+                "put",
+                "api/budgets/fills/",
+                "/api/budgets/fills/",
+                {"month": "2027-01", "fills": [{"category_id": theirs["category"].pk, "month": "2027-01", "amount_cents": 1}]},
+            ),
+            (
+                "post",
+                "api/budgets/move/",
+                "/api/budgets/move/",
+                {"month": "2027-01", "from": mine["category"].pk, "to": theirs["category"].pk, "amount_cents": 1},
+            ),
+            (
+                "post",
+                None,
+                "/api/budgets/move/",
+                {"month": "2027-01", "from": theirs["category"].pk, "to": None, "amount_cents": 1},
             ),
         ]
 

@@ -1,6 +1,7 @@
 """Loan payment categories take their bills from the loans - see
 openspec/specs/bill-budgets and loan-schedules."""
 
+from budgets.fixtures import make_limit
 from datetime import date
 from decimal import Decimal
 from importlib import import_module
@@ -15,21 +16,20 @@ from unittest.mock import patch
 from transactions.loans import add_correction, edit_loan, remove_loan, schedule, sync_loan
 from transactions.tests_loans import LoanTestCase, euros
 
-from .attention import attention_bills
 from .loan_bills import loan_lines
-from .summary import budget_rows, budget_totals
+from .envelopes import envelope_month
 
 from transactions.models import Transaction
 
-from .models import Bill, Category, CategoryLimit, YearlyBudget
+from .models import Bill, BudgetSettings, Category, CategoryLimit, YearlyBudget
 
 
 class AdoptAndReleaseTests(LoanTestCase):
     def setUp(self):
         super().setUp()
         self.house_b = self.account("House B", "loan")
-        CategoryLimit.objects.create(category=self.mortgage_category, month=None, limit_cents=140000)
-        CategoryLimit.objects.create(category=self.mortgage_category, month=date(2026, 12, 1), limit_cents=150000)
+        make_limit(category=self.mortgage_category, month=None, limit_cents=140000)
+        make_limit(category=self.mortgage_category, month=date(2026, 12, 1), limit_cents=150000)
 
     def kind(self):
         self.mortgage_category.refresh_from_db()
@@ -58,22 +58,22 @@ class AdoptAndReleaseTests(LoanTestCase):
     def test_clearing_the_only_loans_category(self):
         loan = self.set_up(category=self.mortgage_category)
         edit_loan(loan, date(2026, 10, 21), payment_category=None)
-        self.assertEqual(self.kind(), "monthly")
+        self.assertEqual(self.kind(), "manual")
         self.assertFalse(CategoryLimit.objects.exists())
 
     def test_moving_to_another_category(self):
         loan = self.set_up(category=self.mortgage_category)
         rent = Category.objects.create(name="Rent")
-        CategoryLimit.objects.create(category=rent, month=None, limit_cents=1000)
+        make_limit(category=rent, month=None, limit_cents=1000)
         edit_loan(loan, date(2026, 10, 21), payment_category=rent)
         rent.refresh_from_db()
-        self.assertEqual((self.kind(), rent.budget_kind), ("monthly", "bills"))
+        self.assertEqual((self.kind(), rent.budget_kind), ("manual", "bills"))
         self.assertFalse(rent.limits.exists())
 
     def test_removing_the_only_loan(self):
         loan = self.set_up(category=self.mortgage_category)
         remove_loan(loan)
-        self.assertEqual(self.kind(), "monthly")
+        self.assertEqual(self.kind(), "manual")
 
     def test_removing_one_of_two(self):
         loan = self.set_up(category=self.mortgage_category)
@@ -102,7 +102,7 @@ class LoanCategoryApiTests(LoanTestCase):
     def test_no_hand_budget(self):
         for name, body in (
             ("category-set-limit", {"month": None, "limit_cents": 100}),
-            ("category-set-budget", {"kind": "monthly", "amount_cents": 100}),
+            ("category-set-budget", {"kind": "top_up", "amount_cents": 100}),
             ("category-set-bills", {"bills": [{"name": "x", "day": 1, "amount_cents": 100}]}),
         ):
             response = self.put(name, body)
@@ -138,7 +138,7 @@ class AdoptAtUpgradeTests(LoanTestCase):
     def test_an_existing_payment_category_switches(self):
         migration = import_module("budgets.migrations.0010_loan_categories_follow_loans")
         loan = self.set_up()
-        CategoryLimit.objects.create(category=self.mortgage_category, month=None, limit_cents=140000)
+        make_limit(category=self.mortgage_category, month=None, limit_cents=140000)
         # As before this version: a payment category set without adopting.
         type(loan).objects.filter(pk=loan.pk).update(payment_category=self.mortgage_category)
         migration.adopt_loan_categories(apps, None)
@@ -228,32 +228,26 @@ class LoanLinesTests(TwoHouseLoans):
 
 
 class LoanBillsInTheMonthTests(TwoHouseLoans):
+    def setUp(self):
+        super().setUp()
+        BudgetSettings.objects.update_or_create(defaults={"start_month": NOV})
+
     def rows(self, today=date(2026, 11, 19)):
         with patch("budgets.utils.today", lambda: today):
-            return budget_rows(NOV, today)
+            return envelope_month(NOV, today)
 
-    def row(self, rows):
-        return next(r for r in rows if r["category_id"] == self.mortgage_category.id)
+    def row(self, month):
+        return next(r for r in month["pots"] if r["category_id"] == self.mortgage_category.id)
 
-    def test_the_budget_counts(self):
-        rows = self.rows()
-        self.assertEqual(self.row(rows)["limit_cents"], self.pay_a + self.pay_b)
-        self.assertEqual(budget_totals(rows, 0.5)["limit_cents"], self.pay_a + self.pay_b)
-
-    def test_insurance_is_over(self):
-        self.pay(self.a, date(2026, 11, 7), self.pay_a)
-        self.pay(self.b, date(2026, 11, 7), self.pay_b)
-        for payment in Transaction.objects.filter(amount_cents__in=[-self.pay_a, -self.pay_b]):
-            payment.category = self.mortgage_category
-            payment.save()
-        LoanTestCase.pay(self, date(2026, 11, 10), -35, category=self.mortgage_category)
+    def test_the_mortgage(self):
         row = self.row(self.rows())
-        self.assertTrue(row["over_limit"])
-        self.assertEqual(row["spent_cents"] - row["limit_cents"], 3500)
+        self.assertTrue(row["loan"])
+        self.assertEqual(row["proposal_cents"], self.pay_a + self.pay_b)
 
     def test_a_missed_loan_bill_isnt_a_bill_warning(self):
-        self.assertTrue(any(b["state"] == "missed" for b in self.row(self.rows(date(2026, 11, 19)))["bills"]))
-        self.assertEqual(attention_bills(self.rows(date(2026, 11, 19))), [])
+        month = self.rows(date(2026, 11, 19))
+        self.assertTrue(any(b["state"] == "missed" for b in self.row(month)["bills"]))
+        self.assertEqual(month["attention"]["bills"], [])
 
 
 class BudgetsPageSyncsLoansTests(TwoHouseLoans):
@@ -263,7 +257,8 @@ class BudgetsPageSyncsLoansTests(TwoHouseLoans):
         # Arrives after setup; nothing has synced the loan since.
         Transaction.objects.create(account=self.crelan, date=date(2026, 11, 7), amount_cents=-self.pay_a, payee="BNP")
         with patch("budgets.utils.today", lambda: date(2026, 11, 19)):
-            summary = client.get(reverse("budget-summary"), {"month": "2026-11"}).json()
-        row = next(r for r in summary["categories"] if r["category_id"] == self.mortgage_category.id)
+            BudgetSettings.objects.update_or_create(defaults={"start_month": NOV})
+            month = client.get(reverse("envelopes"), {"month": "2026-11"}).json()
+        row = next(r for r in month["pots"] if r["category_id"] == self.mortgage_category.id)
         states = {b["name"]: b["state"] for b in row["bills"]}
         self.assertEqual(states["Mortgage"], "paid")

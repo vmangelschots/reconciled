@@ -152,25 +152,33 @@ and whether it is a tab or tab group.
 - **THEN** both are returned under "Groceries"
 
 ### Requirement: A month's budget
-A tool SHALL return a month's budget with the same figures as the Budgets
-page: per budgeted category its limit, spent, left and whether it is over,
-with bills' paid and unpaid state, plus the month's totals. For the current
-month it SHALL also give the expected pace by today.
+A tool SHALL return a month's envelopes with the same figures as the Budgets
+page: per pot its rule or "no rule", Filled, Spent, Available and Autofill's
+proposal, with bills' paid and unpaid state, plus what Income categories
+brought in, To assign, the shortfall, the money
+waiting for a category and the month's totals. Before the start month it
+SHALL say envelopes haven't started and return the month's spending per
+category.
 
 #### Scenario: Current month
 - **WHEN** a client asks for this month's budget
-- **THEN** each budgeted category's limit, spent and left match the Budgets
-  page, along with the totals and where spending is expected to be by today
+- **THEN** each pot's Filled, Spent, Available and proposal match the
+  Budgets page, along with To assign, the shortfall and the totals
 
 #### Scenario: A parent covers its subcategories
-- **WHEN** "Groceries" has a limit and its subcategories have spending
-- **THEN** the subcategories' spending counts in "Groceries" and isn't
-  counted a second time in the totals
+- **WHEN** "Groceries" covers its subcategories and they have spending
+- **THEN** the subcategories' spending counts in "Groceries"'s Spent and
+  isn't counted a second time in the totals
 
 #### Scenario: Yearly budgets
-- **WHEN** the household has yearly budgets
-- **THEN** each one is returned with its year amount and what has been spent
-  of it so far this year
+- **WHEN** the household has Yearly pots
+- **THEN** each one is returned with its year amount, what was filled of it
+  this year and what it holds
+
+#### Scenario: Before the start
+- **WHEN** a client asks for a month before the start month
+- **THEN** the tool says envelopes start in the start month and returns
+  that month's spending per category
 
 ### Requirement: Search transactions
 A tool SHALL search the household's transactions by date range, account,

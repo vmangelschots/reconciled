@@ -1,3 +1,4 @@
+from budgets.fixtures import make_limit
 from datetime import date, datetime, timezone as dt_timezone
 from unittest.mock import patch
 
@@ -7,7 +8,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from accounts.models import Account
-from budgets.models import BudgetSettings, Category, CategoryLimit, YearlyBudget
+from budgets.models import BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
 from imports.models import ImportSession
 from transactions import covered
 from transactions.models import Transaction
@@ -42,7 +43,7 @@ class OverviewTests(TestCase):
         )
 
     def limit(self, category, cents, month=None):
-        CategoryLimit.objects.create(category=category, month=month, limit_cents=cents)
+        make_limit(category=category, month=month, limit_cents=cents)
 
     def get(self, month="2026-10"):
         return self.client.get(reverse("report-overview"), {"month": month})
@@ -102,139 +103,9 @@ class OverviewTests(TestCase):
 
     # --- budget ---
 
-    def test_under_budget_mid_month(self):
-        self.limit(self.groceries, 200000)
-        self.limit(self.restaurants, 60000)
-        self.txn(-150000, 3, category=self.groceries)
-        self.txn(-44000, 4, category=self.restaurants)
-        self.txn(-12000, 5, category=self.repairs)  # no limit
-        self.txn(-21300, 6)  # uncategorized
-
-        budget = self.body()["budget"]
-
-        self.assertEqual(
-            {k: budget[k] for k in ("has_limits", "limit_cents", "spent_cents", "outside_cents", "uncategorized_cents")},
-            {"has_limits": True, "limit_cents": 260000, "spent_cents": 194000, "outside_cents": 12000,
-             "uncategorized_cents": 21300},
-        )
-        self.assertEqual(budget["days_left"], 8)
-        self.assertAlmostEqual(budget["pace"], 24 / 31)
-
-    def test_unbudgeted_spending_doesnt_make_the_budget_over(self):
-        self.limit(self.groceries, 260000)
-        self.txn(-200000, 3, category=self.groceries)
-        self.txn(-90000, 4, category=self.repairs)
-
-        budget = self.body()["budget"]
-
-        self.assertEqual((budget["spent_cents"], budget["outside_cents"]), (200000, 90000))
-
-    def test_a_month_override_replaces_the_default(self):
-        self.limit(self.groceries, 30000)
-        self.limit(self.groceries, 50000, month=date(2026, 10, 1))
-
-        self.assertEqual(self.body()["budget"]["limit_cents"], 50000)
-
-    def test_a_past_month_has_no_pace(self):
-        self.limit(self.groceries, 30000)
-
-        budget = self.body(month="2026-09")["budget"]
-
-        self.assertEqual((budget["pace"], budget["days_left"]), (None, None))
-
-    def test_no_budgets(self):
-        self.txn(-1000, 3, category=self.groceries)
-
-        budget = self.body()["budget"]
-
-        self.assertEqual((budget["has_limits"], budget["limit_cents"], budget["outside_cents"]), (False, 0, 1000))
-
-    def test_tabs_are_not_budgeted(self):
-        tabs = Category.objects.create(name="Tabs", is_tab_group=True)
-        jan = Category.objects.create(name="Jan", parent=tabs)
-        self.txn(-3000, 3, category=jan)
-
-        self.assertEqual(self.body()["budget"]["outside_cents"], 0)
 
     # --- needs attention ---
 
-    def attention_names(self, **kwargs):
-        return [(c["name"], c["share"], c["over"]) for c in self.body(**kwargs)["attention"]["categories"]]
-
-    def test_over_first_by_euros_then_ahead_of_pace_by_share(self):
-        household = Category.objects.create(name="Household")
-        self.limit(self.groceries, 35000)
-        self.limit(household, 10000)
-        self.limit(self.restaurants, 20000)
-        self.limit(self.repairs, 10000)
-        self.txn(-41200, 3, category=self.groceries)  # 62 over
-        self.txn(-11000, 3, category=household)  # 10 over, higher share
-        self.txn(-18000, 3, category=self.restaurants)  # 90%
-        self.txn(-8690, 3, category=self.repairs)  # 86.9% -> 86
-
-        self.assertEqual(
-            self.attention_names(),
-            [("Groceries", 117, True), ("Household", 110, True), ("Restaurants", 90, False), ("Repairs", 86, False)],
-        )
-
-    def test_on_pace_is_not_a_warning(self):
-        self.limit(self.restaurants, 20000)
-        self.txn(-18000, 3, category=self.restaurants)
-
-        with patch("reports.views._today", lambda: date(2026, 10, 29)):
-            self.assertEqual(self.attention_names(), [])
-
-    def test_shares_are_rounded_down(self):
-        self.limit(self.restaurants, 20000)
-        self.txn(-16990, 3, category=self.restaurants)  # 84.95% stays out
-
-        self.assertEqual(self.attention_names(), [])
-
-    def test_a_past_month_lists_only_what_went_over(self):
-        self.limit(self.groceries, 35000)
-        self.limit(self.restaurants, 20000)
-        self.txn(-38000, 3, month=9, category=self.groceries)
-        self.txn(-19000, 3, month=9, category=self.restaurants)
-
-        self.assertEqual(self.attention_names(month="2026-09"), [("Groceries", 108, True)])
-
-    def test_subcategories_carry_their_parent_name(self):
-        supermarket = Category.objects.create(name="Supermarket", parent=self.groceries)
-        self.limit(supermarket, 10000)
-        self.txn(-12000, 3, category=supermarket)
-
-        [item] = self.body()["attention"]["categories"]
-        self.assertEqual((item["name"], item["parent_name"]), ("Supermarket", "Groceries"))
-
-    def test_a_cap_over_inside_a_parent_on_budget(self):
-        restaurant = Category.objects.create(name="Restaurant", parent=self.groceries)
-        self.limit(self.groceries, 100000)
-        self.limit(restaurant, 10000)
-        self.txn(-13000, 3, category=restaurant)
-        self.txn(-65000, 3, category=self.groceries)
-
-        body = self.body()
-
-        self.assertEqual(self.attention_names(), [("Restaurant", 130, True)])
-        self.assertEqual((body["budget"]["spent_cents"], body["budget"]["limit_cents"]), (78000, 100000))
-
-    def test_parent_and_cap_both_over(self):
-        restaurant = Category.objects.create(name="Restaurant", parent=self.groceries)
-        self.limit(self.groceries, 100000)
-        self.limit(restaurant, 10000)
-        self.txn(-13000, 3, category=restaurant)
-        self.txn(-92000, 3, category=self.groceries)
-
-        self.assertEqual(self.attention_names(), [("Groceries", 105, True), ("Restaurant", 130, True)])
-
-    def test_subcategories_without_a_limit_arent_outside_budgets(self):
-        takeout = Category.objects.create(name="Takeout", parent=self.groceries)
-        self.limit(self.groceries, 100000)
-        self.txn(-5000, 3, category=takeout)
-
-        budget = self.body()["budget"]
-
-        self.assertEqual((budget["spent_cents"], budget["outside_cents"]), (5000, 0))
 
     def test_review_and_uncategorized_counts(self):
         self.txn(-1000, 3, category=self.groceries, category_confirmed=False, category_source="history")
@@ -354,89 +225,6 @@ class OverviewTests(TestCase):
 
 
 @patch("reports.views._today", lambda: TODAY)
-class YearlyOverviewTests(TestCase):
-    """The yearly parts of openspec/specs/overview, at the API."""
-
-    def setUp(self):
-        self.client = APIClient()
-        self.client.force_authenticate(get_user_model().objects.create_user(username="u", password="x"))
-        self.joint = Account.objects.create(name="Joint", account_type="checking", starting_balance_cents=0)
-        BudgetSettings.objects.create(pk=1, start_month=date(2026, 10, 1))
-        self.clothing = self.yearly("Clothing", 120000)
-
-    def yearly(self, name, cents, due=None):
-        category = Category.objects.create(name=name, budget_kind="target" if due else "yearly")
-        YearlyBudget.objects.create(
-            category=category, from_year=2026, amount_cents=cents,
-            due_month=due[0] if due else None, due_day=due[1] if due else None,
-        )
-        return category
-
-    def spend(self, category, cents, day, month=10):
-        Transaction.objects.create(
-            account=self.joint, date=date(2026, month, day), amount_cents=-cents, payee="x", category=category
-        )
-
-    def attention(self, month="2026-10"):
-        return self.client.get(reverse("report-overview"), {"month": month}).json()["attention"]["yearly"]
-
-    def test_yearly_spending_has_its_own_line(self):
-        groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=groceries, month=None, limit_cents=260000)
-        self.spend(groceries, 194000, 3)
-        self.spend(self.clothing, 18000, 5)
-        tax = self.yearly("Property tax", 40000, due=(11, 1))
-        self.spend(tax, 40000, 20)
-        budget = self.client.get(reverse("report-overview"), {"month": "2026-10"}).json()["budget"]
-        self.assertEqual(budget["spent_cents"], 194000)
-        self.assertEqual(budget["limit_cents"], 260000)
-        self.assertEqual(budget["yearly_spent_cents"], 58000)
-        self.assertEqual(budget["outside_cents"], 0)
-
-    def test_a_yearly_budget_ahead_of_pace(self):
-        self.spend(self.clothing, 27000, 5)
-        [item] = self.attention()
-        self.assertEqual((item["name"], item["state"], item["share"]), ("Clothing", "ahead", 90))
-
-    def test_on_pace_is_not_a_warning(self):
-        self.spend(self.clothing, 18000, 5)
-        self.assertEqual(self.attention(), [])
-
-    def test_targets_that_need_action(self):
-        tax = self.yearly("Property tax", 40000, due=(11, 1))
-        water = self.yearly("Water tax", 12000, due=(10, 1))
-        self.spend(water, 13500, 2)
-        with patch("reports.views._today", lambda: date(2026, 11, 9)):
-            items = self.attention("2026-11")
-        self.assertEqual([(i["name"], i["state"]) for i in items], [("Property tax", "overdue"), ("Water tax", "over")])
-        self.assertEqual(items[0]["due_date"], "2026-11-01")
-        self.assertEqual(tax.id, items[0]["id"])
-
-    def test_not_seen_yet_is_listed(self):
-        self.yearly("Property tax", 40000, due=(11, 1))
-        with patch("reports.views._today", lambda: date(2026, 11, 4)):
-            items = self.attention("2026-11")
-        self.assertEqual([(i["name"], i["state"]) for i in items], [("Property tax", "not_seen")])
-
-    def test_paid_within_tolerance_is_not_listed(self):
-        tax = self.yearly("Property tax", 40000, due=(11, 1))
-        self.spend(tax, 39812, 20)
-        self.assertEqual(self.attention(), [])
-
-    def test_due_soon_in_the_current_month(self):
-        self.yearly("Property tax", 40000, due=(11, 1))
-        self.assertEqual([i["state"] for i in self.attention()], ["due_soon"])
-
-    def test_a_past_month_lists_no_early_warnings(self):
-        self.yearly("Property tax", 40000, due=(11, 1))
-        self.spend(self.clothing, 27000, 5)
-        with patch("reports.views._today", lambda: date(2026, 11, 20)):
-            # October, seen from late November: the target was due soon at
-            # the end of October and Clothing was at 90%, but under budget.
-            self.assertEqual(self.attention("2026-10"), [])
-
-
-@patch("reports.views._today", lambda: TODAY)
 class OverviewTierTests(TestCase):
     """The overview spec's "Everyday money and net worth", at the API."""
 
@@ -544,3 +332,88 @@ class CoveredEntryRecentTests(TestCase):
 
         self.assertEqual(body["in_out"], {"in_cents": 0, "out_cents": 2500})
         self.assertEqual(body["balance_cents"], -1000)
+
+
+@patch("reports.views._today", lambda: TODAY)
+@patch("budgets.utils.today", lambda: TODAY)
+class EnvelopesTileTests(TestCase):
+    """The envelopes tile and Needs attention's envelope items - see
+    openspec/specs/overview."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.client.force_authenticate(get_user_model().objects.create_user(username="u", password="x"))
+        BudgetSettings.objects.update_or_create(defaults={"start_month": date(2026, 8, 1)})
+        self.joint = Account.objects.create(name="Joint", account_type="checking", starting_balance_cents=100000)
+        self.groceries = Category.objects.create(name="Groceries")
+        make_limit(category=self.groceries, limit_cents=80000)
+        self.medical = Category.objects.create(name="Medical", budget_kind=Category.BudgetKind.MANUAL)
+
+    def txn(self, cents, on, category=None):
+        return Transaction.objects.create(account=self.joint, date=on, amount_cents=cents, payee="x", category=category)
+
+    def fill(self, category, month, cents):
+        PotFill.objects.create(category=category, month=month, amount_cents=cents)
+
+    def body(self, month="2026-10"):
+        return self.client.get(reverse("report-overview"), {"month": month}).json()
+
+    def test_a_normal_month(self):
+        self.fill(self.groceries, date(2026, 10, 1), 80000)
+        self.txn(-24100, date(2026, 10, 3), self.groceries)
+        tile = self.body()["envelopes"]
+        self.assertEqual(
+            tile,
+            {"started": True, "start_month": "2026-08-01", "to_assign_cents": 100000 - 80000, "shortfall_cents": 0,
+             "waiting_cents": 0, "filled_cents": 80000, "spent_cents": 24100, "uncategorized_cents": 0},
+        )
+
+    def test_same_figures_as_the_budgets_page(self):
+        self.fill(self.groceries, date(2026, 10, 1), 80000)
+        self.txn(-8500, date(2026, 10, 3))
+        headline = self.client.get(reverse("envelopes"), {"month": "2026-10"}).json()["headline"]
+        tile = self.body()["envelopes"]
+        for key in ("to_assign_cents", "shortfall_cents", "waiting_cents", "filled_cents", "spent_cents"):
+            self.assertEqual(tile[key], headline[key], key)
+
+    def test_short(self):
+        self.fill(self.groceries, date(2026, 10, 1), 120000)
+        self.txn(-12000, date(2026, 10, 3), self.medical)
+        tile = self.body()["envelopes"]
+        # Money 880, pots 1,200 and -120: To assign -200 and Medical -120.
+        self.assertEqual((tile["to_assign_cents"], tile["shortfall_cents"]), (-20000, 32000))
+
+    def test_waiting_for_a_category(self):
+        self.txn(-8500, date(2026, 10, 3))
+        self.assertEqual(self.body()["envelopes"]["waiting_cents"], -8500)
+
+    def test_not_started_yet(self):
+        BudgetSettings.objects.update(start_month=None)
+        self.txn(-8500, date(2026, 10, 3), self.groceries)
+        self.assertEqual(self.body()["envelopes"], {"started": False, "start_month": None, "spent_cents": 8500,
+                                                     "uncategorized_cents": 0})
+
+    def test_everything_that_needs_attention(self):
+        self.fill(self.groceries, date(2026, 8, 1), 130000)
+        tax = Category.objects.create(name="Property tax", budget_kind=Category.BudgetKind.TARGET)
+        YearlyBudget.objects.create(category=tax, from_year=2026, amount_cents=40000, due_month=11, due_day=1)
+        self.fill(tax, date(2026, 10, 1), 32000)
+        self.txn(-12000, date(2026, 10, 3), self.medical)
+        attention = self.body()["attention"]
+        self.assertEqual(attention["shortfall"]["months"], 2)
+        self.assertEqual([i["category_name"] for i in attention["below_zero"]], ["Medical"])
+        self.assertEqual([(i["category_name"], i["short_cents"], i["days"]) for i in attention["by_date"]],
+                         [("Property tax", 8000, 8)])
+
+    def test_nothing_to_do(self):
+        attention = self.body()["attention"]
+        self.assertEqual(
+            (attention["shortfall"], attention["below_zero"], attention["by_date"], attention["bills"]),
+            (None, [], [], []),
+        )
+
+    def test_a_past_month(self):
+        self.txn(-3000, date(2026, 9, 6), self.medical)
+        self.fill(self.medical, date(2026, 10, 1), 3000)
+        below = self.body(month="2026-09")["attention"]["below_zero"]
+        self.assertEqual([(i["category_name"], i["below_cents"]) for i in below], [("Medical", 3000)])

@@ -13,7 +13,7 @@ with the real budget's own rules:
 - bills that count from F on end the month before F (or go, when they start
   at F or later within Y), and the draft's bills start at F;
 - a yearly amount is the year's row (from_year = Y);
-- "none" removes the budget.
+- "none" removes the rule; the pot stays.
 
 The draft's income becomes Current's for Y.
 """
@@ -24,9 +24,10 @@ from django.db import transaction
 from django.utils import timezone
 
 from .bill_changes import month_before
+from .covering import combine
 from .defaults import defaults_of
 from .loan_categories import loan_categories
-from .models import Bill, Category, CategoryLimit, IncomeLine, YearlyBudget, YearPlan
+from .models import AMOUNT_KINDS, Bill, Category, CategoryLimit, IncomeLine, YearlyBudget, YearPlan
 from .plans import NONE, YEARLY_KINDS, current_budgets, current_plan_row, income_plan_cents
 from .summary import default_in_effect, spent_by_category
 from .utils import month_range
@@ -81,14 +82,20 @@ def _change_for(category, budget, plan_budget, from_month, year):
         change["give"] = True
     elif category.budget_kind != draft_kind:
         # Between the yearly kinds the amount and history stay.
+        # Between the amount kinds (Top up to, Add each month, Save up to)
+        # the amounts stay too.
         between_yearly = category.budget_kind in YEARLY_KINDS and draft_kind in YEARLY_KINDS
-        change["kind_switch"] = {"removes": None if between_yearly else _removes(category, year)}
+        between_amounts = category.budget_kind in AMOUNT_KINDS and draft_kind in AMOUNT_KINDS
+        change["kind_switch"] = {"removes": None if between_yearly or between_amounts else _removes(category, year)}
 
-    if draft_kind == Category.BudgetKind.MONTHLY:
+    if draft_kind in AMOUNT_KINDS:
         change["per"] = "month"
         before = default_in_effect(defaults_of(category), date(year, from_month, 1)) if real == draft_kind else None
         change["from_cents"] = before.limit_cents if before else None
         change["to_cents"] = plan_budget.default_cents
+        if draft_kind == Category.BudgetKind.SAVE_UP:
+            change["from_cap_cents"] = before.cap_cents if before else None
+            change["to_cap_cents"] = plan_budget.cap_cents
         draft_exceptions = {int(k): v for k, v in plan_budget.month_cents.items() if int(k) >= from_month}
         real_exceptions = {
             limit.month.month: limit.limit_cents
@@ -102,7 +109,11 @@ def _change_for(category, budget, plan_budget, from_month, year):
                 "set": sorted(m for m in draft_exceptions if real_exceptions.get(m) != draft_exceptions[m]),
                 "removed": sorted(m for m in real_exceptions if m not in draft_exceptions),
             }
-        if change["from_cents"] == change["to_cents"] and change["exceptions"] is None and not change["give"] and not change["kind_switch"]:
+        same_cap = change.get("from_cap_cents") == change.get("to_cap_cents")
+        if (
+            change["from_cents"] == change["to_cents"] and same_cap and change["exceptions"] is None
+            and not change["give"] and not change["kind_switch"]
+        ):
             later = [
                 d for d in defaults_of(category)
                 if d.from_month is not None and d.from_month.year == year and d.from_month.month > from_month
@@ -131,6 +142,10 @@ def _change_for(category, budget, plan_budget, from_month, year):
         change["from_cents"] = sum(k[2] for k in real_keys)
         change["to_cents"] = sum(k[2] for k in draft_keys)
         change["per"] = "month"
+    elif draft_kind == Category.BudgetKind.MANUAL:
+        # Filled by hand: nothing to change but giving it or switching to it.
+        if not change["give"] and not change["kind_switch"]:
+            return None
     else:
         change["per"] = "year"
         values = budget if budget is not None and real in YEARLY_KINDS else None
@@ -149,24 +164,32 @@ def _write(category, plan_budget, change, from_month, year):
     year_end = date(year, 12, 1)
     kind = plan_budget.kind
     if kind == NONE:
+        # No rule in the draft: the pot stays, without a rule.
         category.limits.all().delete()
         category.yearly_budgets.all().delete()
         category.bills.all().delete()
-        category.budget_kind = Category.BudgetKind.MONTHLY
+        category.budget_kind = Category.BudgetKind.MANUAL
         category.save(update_fields=["budget_kind", "updated_at"])
         return
     if change["kind_switch"] is not None and change["kind_switch"]["removes"] is not None:
         category.limits.all().delete()
         category.yearly_budgets.all().delete()
         category.bills.all().delete()
-    if kind == Category.BudgetKind.MONTHLY:
+    if kind == Category.BudgetKind.MANUAL:
+        category.limits.all().delete()
+        category.yearly_budgets.all().delete()
+        category.bills.all().delete()
+    elif kind in AMOUNT_KINDS:
         category.yearly_budgets.all().delete()
         category.bills.all().delete()
         category.limits.filter(month__isnull=True, from_month__gt=first, from_month__lte=year_end).delete()
         before = default_in_effect(defaults_of(category), first)
-        if before is None or before.limit_cents != plan_budget.default_cents:
+        # Save up to's maximum goes with the amount, from the same month.
+        cap = plan_budget.cap_cents if kind == Category.BudgetKind.SAVE_UP else None
+        if before is None or (before.limit_cents, before.cap_cents) != (plan_budget.default_cents, cap):
             CategoryLimit.objects.update_or_create(
-                category=category, month=None, from_month=first, defaults={"limit_cents": plan_budget.default_cents}
+                category=category, month=None, from_month=first,
+                defaults={"limit_cents": plan_budget.default_cents, "cap_cents": cap},
             )
         category.limits.filter(month__gte=first, month__lte=year_end).delete()
         for key, cents in plan_budget.month_cents.items():
@@ -208,6 +231,9 @@ def _write(category, plan_budget, change, from_month, year):
     if category.budget_kind != kind:
         category.budget_kind = kind
         category.save(update_fields=["budget_kind", "updated_at"])
+    if category.parent_id is None and not category.covers_subcategories and category.subcategories.exists():
+        # A parent with a rule covers its subcategories.
+        combine(category)
 
 
 def _income_changes(plan):

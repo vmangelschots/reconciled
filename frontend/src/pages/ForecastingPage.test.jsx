@@ -128,7 +128,7 @@ describe("The Forecast page", () => {
     expect(within(stat("Lowest")).getByText(formatDayMonth("2026-11-27"))).toBeInTheDocument();
     expect(within(stat("In 90 days")).getByText("€2,105")).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Account" })).toBeNull();
-    expect(screen.getByText(/Spending without a budget isn't included/)).toBeInTheDocument();
+    expect(screen.getByText(/Pots without a rule aren't included/)).toBeInTheDocument();
   });
 
   it("opens over 30 days from the address (A link to 30 days)", async () => {
@@ -196,7 +196,7 @@ describe("Coming up", () => {
   it("lists a spread budget once (Spread budgets)", async () => {
     const list = await comingUp();
     const row = list.getByText("Groceries").closest("a");
-    expect(within(row).getByText(`Budget · €220 left, spread to ${formatDayMonth("2026-11-30")}`)).toBeInTheDocument();
+    expect(within(row).getByText(`Pot · €220 left, spread to ${formatDayMonth("2026-11-30")}`)).toBeInTheDocument();
     expect(within(row).getByText("-€220.00")).toBeInTheDocument();
   });
 

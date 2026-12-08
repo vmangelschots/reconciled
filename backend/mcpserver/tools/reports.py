@@ -25,9 +25,11 @@ DEFAULT_NET_WORTH_MONTHS = 12
     "Month overview",
     """
     A month at a glance, with the same figures as the Overview page: the total balance and everyday money,
-    balances per tier and per account, net worth change, money in and out, the budget's totals and pace, what
-    needs attention (over-limit or ahead-of-pace budgets, missed bills and loan payments, transactions to
-    review or categorize, bank connections to renew) and the most recent transactions.
+    balances per tier and per account, net worth change, money in and out, the envelopes (To assign, the
+    shortfall, money waiting for a category, and the month's filled and spent across pots; before the start
+    month, the month's spending), what needs attention (a shortfall at two month-ends in a row, pots below zero,
+    By date pots still short, missed bills and loan payments, transactions to review or categorize, bank
+    connections to renew) and the most recent transactions.
     """,
     [Arg("month", "month", "The month, YYYY-MM. Defaults to the current month.")],
 )

@@ -1,99 +1,75 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { BudgetsPage } from "./BudgetsPage";
 import { ToastProvider } from "../components/ui/Toast";
 import * as budgetsApi from "../api/budgets";
 import * as categoriesApi from "../api/categories";
 import * as reportsApi from "../api/reports";
-import { formatMoneyWhole as whole } from "../lib/money";
-import { formatDayMonth } from "../lib/yearlyBudgets";
+import { envelopes, pot } from "../test/envelopes";
 
 vi.mock("../api/reports", () => ({ getSpendingCell: vi.fn() }));
 vi.mock("../api/transactions", () => ({ updateTransaction: vi.fn(), getReviewCount: vi.fn() }));
 vi.mock("../api/plans", () => ({ listPlans: vi.fn().mockResolvedValue({ drafts: [], history: [] }), createPlan: vi.fn() }));
-
-vi.mock("../api/budgets", async () => {
-  const actual = await vi.importActual("../api/budgets");
-  return { ...actual, getBudgetSummary: vi.fn(), setBudgetStartMonth: vi.fn() };
-});
-
+vi.mock("../api/budgets", () => ({
+  getEnvelopes: vi.fn(),
+  getBudgetSettings: vi.fn(),
+  setBudgetStartMonth: vi.fn(),
+  setFill: vi.fn(),
+  setFills: vi.fn(),
+  autofillPot: vi.fn(),
+  fillAll: vi.fn(),
+  moveMoney: vi.fn(),
+  switchOver: vi.fn(),
+}));
 vi.mock("../api/categories", async () => {
   const actual = await vi.importActual("../api/categories");
-  return { ...actual, listCategories: vi.fn(), setCategoryLimit: vi.fn(), setCategoryBudget: vi.fn() };
+  return { ...actual, listCategories: vi.fn() };
 });
 
-const YEARLY_CATEGORIES = [
-  {
-    id: 1, name: "Groceries", parent: null, budget_kind: "monthly",
-    monthly_limits: { default_cents: 10000, override_count: 1 }, yearly: null, yearly_history: [],
-  },
-  {
-    id: 2, name: "Transport", parent: null, budget_kind: "monthly",
-    monthly_limits: { default_cents: null, override_count: 0 }, yearly: null, yearly_history: [],
-  },
-  {
-    id: 3, name: "Clothing", parent: null, budget_kind: "yearly",
-    monthly_limits: { default_cents: null, override_count: 0 },
-    yearly: { amount_cents: 120000, due: null },
-    yearly_history: [{ from_year: 2026, amount_cents: 120000, due: null }],
-  },
-  {
-    id: 4, name: "Property tax", parent: null, budget_kind: "target",
-    monthly_limits: { default_cents: null, override_count: 0 },
-    yearly: { amount_cents: 40000, due: "11-01" },
-    yearly_history: [{ from_year: 2026, amount_cents: 40000, due: "11-01" }],
-  },
+const CATEGORIES = [
+  { id: 1, name: "Groceries", parent: null, budget_kind: "top_up" },
+  { id: 2, name: "Medical", parent: null, budget_kind: "add_monthly" },
+  { id: 3, name: "Clothing", parent: null, budget_kind: "yearly" },
+  { id: 4, name: "Car", parent: null, budget_kind: "manual" },
 ];
 
-const CLOTHING_ROW = {
-  category_id: 3, category_name: "Clothing", parent_id: null, kind: "yearly",
-  amount_cents: 120000, budget_cents: 30000, prorated_from: "2026-10-01", spent_cents: 18000,
-  remaining_cents: 12000, over: false, ahead: false, pace: 0.26, runway_cents: 4000,
-  due_date: null, state: null, difference_cents: null,
+const GROCERIES = pot(1, "Groceries", "top_up", {
+  rule: { amount_cents: 80000 },
+  filled_cents: 61200,
+  spent_cents: 70000,
+  carry_cents: 18800,
+  available_cents: 10000,
+  proposal_cents: 61200,
+});
+const MEDICAL = pot(2, "Medical", "add_monthly", {
+  rule: { amount_cents: 15000 },
+  proposal_cents: 15000,
+  below_proposal: true,
+});
+const CLOTHING = pot(3, "Clothing", "yearly", {
+  rule: { amount_cents: 120000 },
+  proposal_cents: 13300,
+  below_proposal: true,
+  available_cents: 42000,
+  filled_this_year_cents: 60000,
+});
+const CAR = pot(4, "Car", "manual", { available_cents: 6000 });
+
+const HEADLINE = {
+  to_assign_cents: 124000,
+  waiting_cents: 8500,
+  filled_cents: 313000,
+  spent_cents: 241000,
 };
 
-const TAX_ROW = {
-  category_id: 4, category_name: "Property tax", parent_id: null, kind: "target",
-  amount_cents: 40000, budget_cents: 40000, prorated_from: null, spent_cents: 0,
-  remaining_cents: 40000, over: false, ahead: false, pace: null, runway_cents: null,
-  due_date: "2026-11-01", state: "due_soon", difference_cents: -40000,
-};
-
-const GROCERIES_ROW = {
-  category_id: 1, category_name: "Groceries", parent_id: null, limit_cents: 10000, spent_cents: 5000,
-  remaining_cents: 5000, over_limit: false, covers_subcategories: false, covered_by_parent: false,
-  caps_cents: null, group_spent_cents: null, overridden: false,
-};
-const TRANSPORT_ROW = {
-  ...GROCERIES_ROW, category_id: 2, category_name: "Transport", limit_cents: null, spent_cents: 0, remaining_cents: null,
-};
-
-function summary(yearly = {}, extra = {}) {
-  return {
-    categories: [GROCERIES_ROW, TRANSPORT_ROW],
-    uncategorized_spent_cents: 0,
-    yearly_spent_cents: 0,
-    yearly: {
-      year: 2026, through: "2026-10-24", start_month: "2026-10-01", starts: null,
-      categories: [CLOTHING_ROW, TAX_ROW],
-      ...yearly,
-    },
-    totals: {
-      has_limits: true, limit_cents: 10000, spent_cents: 5000, outside_cents: 3500,
-      yearly_spent_cents: 13000, uncategorized_cents: 4200, marker: 0.77, bills_unpaid_cents: 0,
-    },
-    pace: 0.77,
-    days_left: 8,
-    attention: { categories: [], yearly: [] },
-    ...extra,
-  };
+function month(pots = [GROCERIES, MEDICAL, CLOTHING, CAR], fields = {}) {
+  return envelopes(pots, { ...fields, headline: { ...HEADLINE, ...fields.headline } });
 }
 
 function Where() {
-  const location = useLocation();
-  return <p data-testid="where">{location.search}</p>;
+  return <p data-testid="where">{useLocation().search}</p>;
 }
 
 function renderPage(path = "/budgets") {
@@ -110,218 +86,561 @@ function renderPage(path = "/budgets") {
               </>
             }
           />
-          <Route path="/categories" element={<p>Category settings</p>} />
+          <Route path="/review" element={<p>Review page</p>} />
         </Routes>
       </ToastProvider>
     </MemoryRouter>,
   );
 }
 
-const CELL = {
-  name: "Groceries", month: "2026-10", total_cents: -5000, accounts: ["Crelan"], uncategorized: false,
-  rows: [
-    {
-      id: 5, date: "2026-10-12", payee: "Delhaize", amount_cents: -5000, account_id: 3, account_name: "Crelan",
-      category: 1, category_label: "Groceries", split_amount_cents: null,
-    },
-  ],
-};
+const toAssign = () => screen.getByTestId("to-assign");
+const cell = (name) => screen.getByLabelText(`${name} filled`);
+const row = (id) => document.querySelector(`[data-pot="${id}"]`);
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date(2026, 9, 24));
-  categoriesApi.listCategories.mockResolvedValue(YEARLY_CATEGORIES);
-  budgetsApi.getBudgetSummary.mockResolvedValue(summary());
-  budgetsApi.setBudgetStartMonth.mockResolvedValue({});
-  categoriesApi.setCategoryBudget.mockResolvedValue({});
-  categoriesApi.setCategoryLimit.mockResolvedValue({});
-  reportsApi.getSpendingCell.mockResolvedValue(CELL);
+  vi.setSystemTime(new Date(2027, 0, 14));
+  categoriesApi.listCategories.mockResolvedValue(CATEGORIES);
+  budgetsApi.getEnvelopes.mockImplementation(async (m) => ({ ...month(), month: m }));
+  budgetsApi.setFill.mockImplementation(async (_id, _m, cents) => ({ amount_cents: cents, headline: null }));
+  budgetsApi.setFills.mockResolvedValue({ headline: null });
+  reportsApi.getSpendingCell.mockResolvedValue({ rows: [] });
 });
 afterEach(() => vi.useRealTimers());
 
-describe("BudgetsPage headline", () => {
-  it("shows the Overview's figures with a verdict", async () => {
-    budgetsApi.getBudgetSummary.mockResolvedValue(
-      summary({}, { attention: { categories: [{ id: 1, name: "Groceries", over: true, spent_cents: 5000, limit_cents: 100, share: 5000 }], yearly: [] } }),
-    );
+describe("The switch-over", () => {
+  const SETTINGS = {
+    start_month: null,
+    budget_money_cents: 1240000,
+    removed_caps: [],
+    monthly: [
+      { category_id: 1, category_name: "Groceries", amount_cents: 80000, kind: "top_up" },
+      { category_id: 2, category_name: "Medical", amount_cents: 15000, kind: "top_up" },
+    ],
+    income_suggestions: [
+      { category_id: 20, category_name: "Salary", parent_name: null, in_cents: 5040000 },
+      { category_id: 21, category_name: "Child benefit", parent_name: null, in_cents: 216000 },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.setSystemTime(new Date(2026, 11, 6));
+    budgetsApi.getEnvelopes.mockResolvedValue({ month: "2026-12", start_month: null, started: false });
+    budgetsApi.getBudgetSettings.mockResolvedValue(SETTINGS);
+    budgetsApi.switchOver.mockResolvedValue({ start_month: "2027-01" });
+  });
+
+  it("Switching in December", async () => {
     renderPage();
+    // The first render of the file loads the page cold; give it room under a full run.
+    expect(await screen.findByText("Budgets are becoming envelopes", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.getByText(/To assign starts with €12,400/)).toBeInTheDocument();
 
-    expect(await screen.findByText("1 needs a look")).toBeInTheDocument();
-    expect(screen.getByText(`${whole(5000)} left · ${whole(600)} a day`)).toBeInTheDocument();
-    expect(
-      screen.getByText(`${whole(13000)} on yearly budgets · +${whole(3500)} outside budgets · ${whole(4200)} uncategorized`),
-    ).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole("group", { name: "Medical fills" })).getByText("Add each month"));
+    await userEvent.click(screen.getByRole("button", { name: "Start envelopes in January 2027" }));
+
+    expect(budgetsApi.switchOver).toHaveBeenCalledWith("2027-01", { 1: "top_up", 2: "add_monthly" }, [20, 21]);
+    expect(await screen.findByText("Envelopes start in January 2027.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("?month=2027-01"));
   });
 
-  it("lists a missed bill in Needs a look and counts it", async () => {
-    budgetsApi.getBudgetSummary.mockResolvedValue(
-      summary({}, {
-        attention: {
-          categories: [], yearly: [],
-          bills: [{ category_id: 1, category_name: "Groceries", parent_name: null, bill_id: 9, name: "Weekly box", due_date: "2026-10-03", amount_cents: 6000 }],
-        },
-      }),
-    );
+  it("Income is suggested", async () => {
     renderPage();
-    expect(await screen.findByText("1 needs a look")).toBeInTheDocument();
-    expect(screen.getByText("Weekly box missed")).toHaveClass("text-critical");
+    const salary = await screen.findByRole("checkbox", { name: "Salary" }, { timeout: 3000 });
+    expect(salary).toBeChecked();
+    expect(screen.getByText("€50,400 in")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "Child benefit" }));
+    await userEvent.click(screen.getByRole("button", { name: "Start envelopes in January 2027" }));
+    expect(budgetsApi.switchOver).toHaveBeenCalledWith("2027-01", { 1: "top_up", 2: "top_up" }, [20]);
   });
 
-  it("says when the month is on track, and leaves Needs a look out", async () => {
-    renderPage();
-    expect(await screen.findByText("On track")).toBeInTheDocument();
-    expect(screen.queryByText("Needs a look")).toBeNull();
-  });
-
-  it("has no per-day figure or marker in a past month", async () => {
-    const past = summary({ through: "2026-09-30" }, { pace: null, days_left: null });
-    past.totals = { ...past.totals, marker: null, bills_unpaid_cents: null };
-    budgetsApi.getBudgetSummary.mockResolvedValue(past);
-    renderPage("/budgets?month=2026-09");
-
-    expect(await screen.findByText(`Finished ${whole(5000)} under`)).toBeInTheDocument();
-    expect(screen.queryByText(/a day/)).toBeNull();
-    expect(within(screen.getByRole("progressbar", { name: "Budget spent" })).queryByTestId("progress-marker")).toBeNull();
-  });
-
-  it("asks to set a budget when there are no limits", async () => {
-    budgetsApi.getBudgetSummary.mockResolvedValue(
-      summary({}, { totals: { has_limits: false, limit_cents: 0, spent_cents: 0, outside_cents: 5000, yearly_spent_cents: 0, uncategorized_cents: 0 } }),
-    );
-    renderPage();
-
-    expect(await screen.findByText("Click a category to set a budget.")).toBeInTheDocument();
-    expect(screen.getByText(whole(5000))).toBeInTheDocument();
-  });
-});
-
-describe("BudgetsPage Needs a look", () => {
-  it("lists warnings in the Overview's words and opens the budget", async () => {
-    budgetsApi.getBudgetSummary.mockResolvedValue(
-      summary({}, {
-        attention: {
-          categories: [{ id: 1, name: "Groceries", parent_name: null, over: true, spent_cents: 12000, limit_cents: 10000, share: 120 }],
-          yearly: [{ id: 4, name: "Property tax", parent_name: null, kind: "target", state: "due_soon", share: 0, spent_cents: 0, budget_cents: 40000, due_date: "2026-11-01" }],
-        },
-      }),
-    );
-    renderPage();
-
-    expect(await screen.findByText(`Groceries ${whole(2000)} over`)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Property tax due in 8 days/ }));
-    expect(await screen.findByRole("form", { name: "Budget for Property tax" })).toBeInTheDocument();
-  });
-});
-
-describe("BudgetsPage list", () => {
-  it("shows every kind in one list, with no table or category form", async () => {
-    renderPage();
-    const groceries = await screen.findByRole("button", { name: "Open budget for Groceries" });
-
-    expect(groceries).toHaveTextContent(`${whole(5000)} left`);
-    expect(screen.getByRole("button", { name: "Open budget for Clothing" })).toHaveTextContent("€40 a month to Dec");
-    expect(screen.getByRole("button", { name: "Open budget for Property tax" })).toHaveTextContent(`${whole(40000)} to pay`);
-    expect(within(screen.getByRole("button", { name: "Open budget for Clothing" })).getByTestId("progress-marker")).toBeInTheDocument();
-    expect(screen.queryByRole("table")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add category" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Rename" })).toBeNull();
-  });
-
-  it("collapses categories without a budget and expands them", async () => {
-    renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: /No budget \(1\)/ }));
-    expect(screen.getByRole("button", { name: "Open budget for Transport" })).toBeInTheDocument();
-  });
-
-  it("links uncategorized spending to Review", async () => {
-    renderPage();
-    expect(await screen.findByRole("link", { name: "Review →" })).toHaveAttribute("href", "/review");
-    expect(screen.getByText(`${whole(4200)} spent`)).toBeInTheDocument();
-  });
-
-  it("links to the category settings", async () => {
-    renderPage();
-    await userEvent.click(await screen.findByRole("link", { name: "Categories" }));
-    expect(screen.getByText("Category settings")).toBeInTheDocument();
-  });
-
-  it("offers the category settings when there are no categories", async () => {
-    categoriesApi.listCategories.mockResolvedValue([]);
-    renderPage();
-    expect(await screen.findByText("No categories yet.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add a category" })).toHaveAttribute("href", "/categories");
-  });
-});
-
-describe("BudgetsPage start month", () => {
-  it("says how far yearly figures count", async () => {
+  it("A cap is removed", async () => {
+    budgetsApi.getBudgetSettings.mockResolvedValue({
+      ...SETTINGS,
+      removed_caps: [{ category_id: 9, name: "Restaurant", parent_name: "Food", held: "€100.00 a month" }],
+    });
     renderPage();
     expect(
-      await screen.findByText(`Yearly budgets count from October 2026, to ${formatDayMonth("2026-10-24")}`),
+      await screen.findByText("Restaurant's budget (€100.00 a month) is removed and it spends from Food."),
     ).toBeInTheDocument();
   });
+});
 
-  it("offers to go to the start month when viewing a month before it", async () => {
-    budgetsApi.getBudgetSummary.mockResolvedValue(summary({ starts: "2026-10-01", categories: [] }));
-    renderPage("/budgets?month=2026-09");
-
-    expect(await screen.findByText("Budgeting by year starts in October 2026.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open budget for Groceries" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Go to October 2026" }));
-    expect(screen.getByTestId("where")).toHaveTextContent("?month=2026-10");
+describe("Months before the start", () => {
+  it("Looking back at November", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue({ month: "2026-11", start_month: "2027-01", started: false });
+    renderPage("/budgets?month=2026-11");
+    expect(await screen.findByText("Envelopes start in January 2027.")).toBeInTheDocument();
+    expect(screen.queryByTestId("to-assign")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Go to January 2027" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("?month=2027-01");
   });
 
-  it("sets and clears the start month", async () => {
-    budgetsApi.getBudgetSummary.mockResolvedValue(summary({ start_month: null }));
+  it("Moving the start later asks first", async () => {
+    budgetsApi.setBudgetStartMonth
+      .mockRejectedValueOnce(
+        Object.assign(new Error("Fills before February 2027 will be removed."), {
+          data: { fills_removed: [{ category_id: 1, category_name: "Groceries", month: "2027-01", amount_cents: 313000 }] },
+        }),
+      )
+      .mockResolvedValueOnce({});
     renderPage();
-    await userEvent.click(await screen.findByRole("button", { name: "Set start month" }));
-    budgetsApi.getBudgetSummary.mockResolvedValue(summary());
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(budgetsApi.setBudgetStartMonth).toHaveBeenCalledWith("2026-10");
-
     await userEvent.click(await screen.findByRole("button", { name: "Change" }));
-    await userEvent.click(screen.getByRole("button", { name: "Clear" }));
-    expect(budgetsApi.setBudgetStartMonth).toHaveBeenLastCalledWith(null);
+    const strip = screen.getByText("Envelopes start in").parentElement;
+    await userEvent.click(within(strip).getByRole("button", { name: "Next month" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText(/€3,130 over 1 pot\) will be removed/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remove fills and move" }));
+    expect(budgetsApi.setBudgetStartMonth).toHaveBeenLastCalledWith("2027-02", true);
   });
 });
 
-describe("BudgetsPage month", () => {
-  it("opens on the month in the address", async () => {
-    renderPage("/budgets?month=2026-09");
-
-    await waitFor(() => expect(budgetsApi.getBudgetSummary).toHaveBeenCalledWith("2026-09"));
-    expect(screen.getByText(new Date(2026, 8, 1).toLocaleString(undefined, { month: "long", year: "numeric" }))).toBeInTheDocument();
+describe("The headline", () => {
+  it("Same figures as the Overview", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(toAssign()).toHaveTextContent("€1,240");
+    expect(screen.getByText("€1,240 to assign")).toBeInTheDocument();
+    expect(screen.getByText(/€85 waiting for a category/)).toBeInTheDocument();
+    expect(screen.getByText("€3,130 filled · €2,410 spent")).toBeInTheDocument();
+    expect(screen.queryByText("· Today")).toBeNull();
   });
 
-  it("opens a category's sheet from the address", async () => {
-    renderPage("/budgets?month=2026-10&category=1");
+  it("Another month", async () => {
+    renderPage("/budgets?month=2027-03");
+    await screen.findByTestId("to-assign");
+    expect(toAssign()).toHaveTextContent("€1,240");
+    expect(screen.getByText("· Today")).toBeInTheDocument();
+  });
 
-    const sheet = await screen.findByRole("dialog");
-    expect(within(sheet).getAllByText("Groceries").length).toBeGreaterThan(0);
+  it("Short", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([{ ...MEDICAL, available_cents: -12000 }], { headline: { to_assign_cents: -20000, shortfall_cents: 32000 } }),
+    );
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(toAssign()).toHaveTextContent("-€200");
+    expect(toAssign()).toHaveClass("text-critical");
+    expect(screen.getByTestId("shortfall")).toHaveTextContent("€320 short");
+  });
 
+  it("No limits yet", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(month([pot(10, "Gifts", "manual")]));
+    renderPage();
+    expect(await screen.findByText("Click a category below to give it a rule.")).toBeInTheDocument();
+  });
+
+  it("Money on tabs", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(month(undefined, { headline: { to_assign_cents: 50000, tabs_cents: 3000 } }));
+    renderPage();
+    expect(await screen.findByTestId("on-tabs")).toHaveTextContent("Includes €30 on tabs");
+    expect(within(screen.getByTestId("on-tabs")).getByRole("link", { name: "Open tabs →" })).toHaveAttribute("href", "/");
+  });
+
+  it("No open tabs", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(screen.queryByTestId("on-tabs")).toBeNull();
+  });
+
+  it("Pots to fill", async () => {
+    renderPage();
+    expect(await screen.findByRole("button", { name: "2 pots to fill" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fill all · €283" })).toBeInTheDocument();
+  });
+
+  it("A finished month", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([GROCERIES], { headline: { verdict: { kind: "ended", short_cents: 15000 } } }),
+    );
+    renderPage("/budgets?month=2026-12");
+    expect(await screen.findByText("Ended €150 short")).toBeInTheDocument();
+  });
+
+  it("No Fill all in a past month", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([{ ...MEDICAL, proposal_cents: null, below_proposal: false }], {
+        headline: { verdict: { kind: "ended", short_cents: 0 } },
+      }),
+    );
+    renderPage("/budgets?month=2026-12");
+    await screen.findByText("Ended with nothing short");
+    expect(screen.queryByRole("button", { name: /Fill all/ })).toBeNull();
+    expect(screen.queryByTestId("to-fill-mark")).toBeNull();
+    // Its fills can still be typed.
+    expect(cell("Medical")).toBeEnabled();
+  });
+
+  it("Over and due soon", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([{ ...MEDICAL, available_cents: -12000 }, CLOTHING], {
+        attention: {
+          below_zero: [{ category_id: 2, category_name: "Medical", below_cents: 12000 }],
+          by_date: [{ category_id: 3, category_name: "Property tax", short_cents: 8000, due_date: "2027-01-22", days: 8 }],
+        },
+      }),
+    );
+    renderPage();
+    const look = await screen.findByRole("heading", { name: "Needs a look" });
+    const list = look.parentElement;
+    expect(within(list).getByText("Medical €120 below zero")).toBeInTheDocument();
+    expect(within(list).getByText("Property tax €80 short, due in 8 days")).toBeInTheDocument();
+    // Both stay in their place in the list.
+    expect(row(2)).toBeInTheDocument();
+  });
+
+  it("Fill all, then Undo", async () => {
+    budgetsApi.fillAll.mockResolvedValue({
+      changed: [
+        { category_id: 2, month: "2027-01", before_cents: 0, after_cents: 15000 },
+        { category_id: 3, month: "2027-01", before_cents: 0, after_cents: 13300 },
+      ],
+      filled_cents: 28300,
+      headline: { to_assign_cents: 95700 },
+    });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Fill all · €283" }));
+
+    expect(budgetsApi.fillAll).toHaveBeenCalledWith("2027-01");
+    expect(await screen.findByText("Filled €283 across 2 pots.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(budgetsApi.setFills).toHaveBeenCalledWith("2027-01", [
+      { category_id: 2, month: "2027-01", amount_cents: 0 },
+      { category_id: 3, month: "2027-01", amount_cents: 0 },
+    ]);
+    expect(await screen.findByText("Fill all undone.")).toBeInTheDocument();
+  });
+});
+
+describe("The pot table", () => {
+  it("A pot with money left", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(within(row(1)).getByText("Top up to €800")).toBeInTheDocument();
+    expect(cell("Groceries")).toHaveValue("€612.00");
+    expect(within(row(1)).getByTestId("available")).toHaveTextContent("€100.00");
+    expect(within(row(1)).getByTestId("spent")).toHaveClass("text-ink-primary");
+  });
+
+  it("Reading a row", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(within(row(1)).getByTestId("available")).toHaveClass("font-semibold");
+    expect(within(row(1)).getByTestId("spent")).toHaveClass("text-ink-primary");
+    expect(cell("Groceries")).toHaveClass("text-ink-secondary");
+  });
+
+  it("Nothing spent yet", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(within(row(3)).getByTestId("spent")).toHaveTextContent("€0.00");
+    expect(within(row(3)).getByTestId("spent")).toHaveClass("text-ink-muted");
+  });
+
+  it("A pot below zero", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(month([{ ...MEDICAL, available_cents: -12000 }]));
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(within(row(2)).getByTestId("available")).toHaveTextContent("-€120");
+    expect(within(row(2)).getByTestId("available")).toHaveClass("text-critical");
+  });
+
+  it.each([
+    ["A yearly pot", CLOTHING, "€1,200 a year"],
+    ["A pro-rated pot", pot(3, "Clothing", "yearly", { rule: { amount_cents: 30000, full_year_cents: 120000 } }), "€300 a year · of €1,200"],
+    ["A By date pot", pot(3, "Property tax", "target", { rule: { amount_cents: 40000, due_month: 11, due_day: 1 } }), "€400 by 1 Nov"],
+    ["Save up to", pot(3, "Electricity", "save_up", { rule: { amount_cents: 30000, cap_cents: 160000 } }), "€300 a month up to €1,600"],
+    ["A December override", pot(3, "Groceries", "top_up", { rule: { amount_cents: 100000, own_month: true } }), "Top up to €1,000 · this month only"],
+  ])("%s", async (_name, item, caption) => {
+    budgetsApi.getEnvelopes.mockResolvedValue(month([item]));
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(within(row(3)).getByText(caption)).toBeInTheDocument();
+  });
+
+  it("A covered subcategory", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([{ ...GROCERIES, category_name: "Food", spenders: [{ category_id: 7, category_name: "Takeout", spent_cents: 5000 }] }]),
+    );
+    renderPage();
+    const takeout = await screen.findByRole("button", { name: /Takeout/ });
+    expect(takeout).toHaveTextContent("From Food");
+    expect(takeout.closest("li")).toHaveTextContent("€50");
+    expect(within(takeout.closest("li")).queryByRole("textbox")).toBeNull();
+  });
+
+  it("A parent that is only a group", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([
+        pot(9, "Home", "manual", { groups: true }),
+        pot(5, "Energy", "top_up", { parent_id: 9, filled_cents: 30000 }),
+        pot(6, "Water", "top_up", { parent_id: 9, filled_cents: 4000 }),
+      ]),
+    );
+    renderPage();
+    const home = (await screen.findByText("Home")).closest("li");
+    expect(home).toHaveTextContent("€340");
+    expect(within(home).queryByRole("textbox")).toBeNull();
+    expect(screen.queryByText("Home (direct)")).toBeNull();
+  });
+
+  it("Booked on the parent", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([
+        pot(9, "Home", "manual", { groups: true, spent_cents: 2500, available_cents: -2500 }),
+        pot(5, "Energy", "top_up", { parent_id: 9 }),
+      ]),
+    );
+    renderPage();
+    expect(await screen.findByText("Home (direct)")).toBeInTheDocument();
+    expect(within(row(9)).getByText("No rule")).toBeInTheDocument();
+    expect(within(row(9)).getByTestId("available")).toHaveTextContent("-€25");
+  });
+
+  it("A Bills subcategory", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([
+        pot(9, "Home", "manual", { groups: true }),
+        pot(5, "Energy", "top_up", { parent_id: 9 }),
+        pot(6, "Internet", "bills", { parent_id: 9, bills: [], paid_count: 0 }),
+      ]),
+    );
+    renderPage();
+    await screen.findByText("Home");
+    expect(row(5)).toBeInTheDocument();
+    expect(within(row(6)).getByText("No bills yet")).toBeInTheDocument();
+  });
+
+  it("Two without a budget", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue({
+      ...month([GROCERIES]),
+      income: [
+        { category_id: 10, category_name: "Salary", parent_id: null, in_cents: 420000 },
+        { category_id: 11, category_name: "Child benefit", parent_id: null, in_cents: 18000 },
+      ],
+    });
+    renderPage();
+    const group = await screen.findByRole("button", { name: /Income \(2\)/ });
+    expect(group).toHaveTextContent("€4,380.00 in");
+    expect(screen.queryByRole("button", { name: /No pot/ })).toBeNull();
+    await userEvent.click(group);
+    expect(screen.getByRole("button", { name: /Salary/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Child benefit/ })).toBeInTheDocument();
+  });
+
+  it("Clothing not filled yet", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(within(row(3)).getByLabelText("€133 still to fill")).toBeInTheDocument();
+    expect(within(row(1)).queryByTestId("to-fill-mark")).toBeNull();
+  });
+});
+
+describe("Filling", () => {
+  it("Typing through the list", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    // Rows are in category order: Car, Clothing, Groceries, Medical.
+    await userEvent.click(cell("Clothing"));
+    await userEvent.keyboard("{Control>}a{/Control}133");
+    // user-event moves focus on Tab by itself; the cell's own move is what counts.
+    fireEvent.keyDown(cell("Clothing"), { key: "Tab" });
+
+    await waitFor(() => expect(budgetsApi.setFill).toHaveBeenCalledWith(3, "2027-01", 13300));
+    expect(cell("Groceries")).toHaveFocus();
+    expect(toAssign()).toHaveTextContent("€1,107");
+
+    await userEvent.keyboard("{Enter}");
+    expect(cell("Medical")).toHaveFocus();
+    await userEvent.keyboard("{Control>}a{/Control}150{Enter}");
+    await waitFor(() => expect(budgetsApi.setFill).toHaveBeenCalledWith(2, "2027-01", 15000));
+    // Unchanged Groceries sent nothing.
+    expect(budgetsApi.setFill).toHaveBeenCalledTimes(2);
+  });
+
+  it("A sum", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    await userEvent.click(cell("Medical"));
+    await userEvent.keyboard("{Control>}a{/Control}600+12{Enter}");
+    expect(budgetsApi.setFill).toHaveBeenCalledWith(2, "2027-01", 61200);
+    expect(cell("Medical")).toHaveValue("€612.00");
+  });
+
+  it("Dividing a year", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    await userEvent.click(cell("Medical"));
+    await userEvent.keyboard("{Control>}a{/Control}1200/12{Enter}");
+    expect(budgetsApi.setFill).toHaveBeenCalledWith(2, "2027-01", 10000);
+  });
+
+  it("Not a sum", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    await userEvent.click(cell("Medical"));
+    await userEvent.keyboard("{Control>}a{/Control}600+{Enter}");
+    expect(budgetsApi.setFill).not.toHaveBeenCalled();
+    expect(cell("Medical")).toHaveValue("0");
+    expect(await screen.findByText(`Couldn't read "600+" as an amount.`)).toBeInTheDocument();
+  });
+
+  it("Escape", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    await userEvent.click(cell("Medical"));
+    await userEvent.keyboard("{Control>}a{/Control}999{Escape}");
+    expect(cell("Medical")).toHaveValue("0");
+    fireEvent.blur(cell("Medical"));
+    expect(budgetsApi.setFill).not.toHaveBeenCalled();
+  });
+
+  it("A failed save puts the figures back", async () => {
+    budgetsApi.setFill.mockRejectedValue(Object.assign(new Error("x"), { data: { detail: "Envelopes start in January 2027." } }));
+    renderPage();
+    await screen.findByTestId("to-assign");
+    await userEvent.click(cell("Medical"));
+    await userEvent.keyboard("{Control>}a{/Control}150{Enter}");
+    expect(await screen.findByText("Envelopes start in January 2027.")).toBeInTheDocument();
+    await waitFor(() => expect(toAssign()).toHaveTextContent("€1,240"));
+  });
+
+  it("Autofill Groceries", async () => {
+    budgetsApi.autofillPot.mockResolvedValue({ amount_cents: 15000, headline: { to_assign_cents: 109000 } });
+    renderPage();
+    await screen.findByTestId("to-assign");
+    await userEvent.click(screen.getByRole("button", { name: "Medical actions" }));
+    const menu = screen.getByRole("menu");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: /Autofill/ }));
+
+    expect(budgetsApi.autofillPot).toHaveBeenCalledWith(2, "2027-01");
+    expect(await screen.findByText("Medical filled €150.")).toBeInTheDocument();
+    expect(cell("Medical")).toHaveValue("€150.00");
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(budgetsApi.setFills).toHaveBeenCalledWith("2027-01", [{ category_id: 2, month: "2027-01", amount_cents: 0 }]);
+  });
+
+  it("Autofill says when it lowers a fill, and isn't offered for Manual", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(month([{ ...GROCERIES, filled_cents: 80000 }, CAR]));
+    renderPage();
+    await screen.findByTestId("to-assign");
+    await userEvent.click(screen.getByRole("button", { name: "Groceries actions" }));
+    expect(screen.getByRole("menuitem", { name: /Autofill/ })).toHaveTextContent("€612 (lowers by €188)");
     await userEvent.keyboard("{Escape}");
-
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(screen.getByTestId("where")).toHaveTextContent("?month=2026-10");
-    expect(screen.getByTestId("where")).not.toHaveTextContent("category");
-  });
-
-  it("writes the month back to the address when switching", async () => {
-    renderPage();
-    await waitFor(() => expect(budgetsApi.getBudgetSummary).toHaveBeenCalledWith("2026-10"));
-
-    await userEvent.click(screen.getByRole("button", { name: "Previous month" }));
-
-    await waitFor(() => expect(budgetsApi.getBudgetSummary).toHaveBeenLastCalledWith("2026-09"));
-    expect(screen.getByTestId("where")).toHaveTextContent("?month=2026-09");
-  });
-
-  it("takes the current month from local time", async () => {
-    vi.setSystemTime(new Date(2026, 10, 1, 0, 30)); // 1 Nov 00:30 local
-    renderPage();
-
-    await waitFor(() => expect(budgetsApi.getBudgetSummary).toHaveBeenCalledWith("2026-11"));
+    await userEvent.click(screen.getByRole("button", { name: "Car actions" }));
+    expect(screen.queryByRole("menuitem", { name: /Autofill/ })).toBeNull();
   });
 });
 
+describe("Moving money", () => {
+  async function openMove(name) {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    await userEvent.click(screen.getByRole("button", { name: `${name} actions` }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Move…" }));
+    return screen.getByRole("dialog");
+  }
+
+  beforeEach(() => budgetsApi.moveMoney.mockResolvedValue({ headline: null }));
+
+  it("From Clothing to Car", async () => {
+    const dialog = await openMove("Clothing");
+    await userEvent.selectOptions(within(dialog).getByLabelText("To"), "4");
+    const amount = within(dialog).getByLabelText("Amount");
+    // A destination above zero starts with all the source holds.
+    expect(amount).toHaveValue("420");
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "200");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move €200" }));
+
+    expect(budgetsApi.moveMoney).toHaveBeenCalledWith({ month: "2027-01", from: 3, to: 4, amountCents: 20000, lowerYearly: false });
+    expect(await screen.findByText("Moved €200 from Clothing to Car.")).toBeInTheDocument();
+  });
+
+  it("Undo a move", async () => {
+    const dialog = await openMove("Clothing");
+    await userEvent.selectOptions(within(dialog).getByLabelText("To"), "4");
+    await userEvent.click(within(dialog).getByRole("button", { name: /^Move €/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(budgetsApi.setFills).toHaveBeenCalledWith("2027-01", [
+      { category_id: 3, month: "2027-01", amount_cents: 0 },
+      { category_id: 4, month: "2027-01", amount_cents: 0 },
+    ]);
+  });
+
+  it("Lowering the budget", async () => {
+    budgetsApi.getEnvelopes
+      .mockResolvedValueOnce(month())
+      .mockResolvedValue(month([GROCERIES, MEDICAL, { ...CLOTHING, rule: { ...CLOTHING.rule, amount_cents: 100000 } }, CAR]));
+    const dialog = await openMove("Clothing");
+    await userEvent.selectOptions(within(dialog).getByLabelText("To"), "4");
+    await userEvent.clear(within(dialog).getByLabelText("Amount"));
+    await userEvent.type(within(dialog).getByLabelText("Amount"), "200");
+    await userEvent.click(within(dialog).getByLabelText("Lower the yearly amount by €200"));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move €200" }));
+
+    expect(budgetsApi.moveMoney).toHaveBeenCalledWith(expect.objectContaining({ lowerYearly: true }));
+    // No Undo after lowering.
+    expect(await screen.findByText("Moved €200 from Clothing to Car. Clothing is now €1,000 a year.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("Not for Top up to", async () => {
+    const dialog = await openMove("Groceries");
+    expect(within(dialog).queryByLabelText(/Lower the yearly amount/)).toBeNull();
+  });
+
+  it("Back to To assign", async () => {
+    const dialog = await openMove("Clothing");
+    await userEvent.selectOptions(within(dialog).getByLabelText("To"), "to-assign");
+    await userEvent.clear(within(dialog).getByLabelText("Amount"));
+    await userEvent.type(within(dialog).getByLabelText("Amount"), "50");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move €50" }));
+    expect(budgetsApi.moveMoney).toHaveBeenCalledWith({ month: "2027-01", from: 3, to: null, amountCents: 5000, lowerYearly: false });
+  });
+
+  it("Cover Medical", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(month([{ ...MEDICAL, available_cents: -12000 }, { ...CAR, available_cents: 30000 }]));
+    renderPage();
+    await screen.findByTestId("to-assign");
+    await userEvent.click(screen.getByRole("button", { name: "Medical actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /Cover from/ }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByLabelText("Amount")).toHaveValue("120");
+    await userEvent.selectOptions(within(dialog).getByLabelText("From"), "4");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cover €120" }));
+
+    expect(budgetsApi.moveMoney).toHaveBeenCalledWith({ month: "2027-01", from: 4, to: 2, amountCents: 12000, lowerYearly: false });
+  });
+
+  it("Cover from To assign raises the fill", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(month([{ ...MEDICAL, filled_cents: 5000, available_cents: -12000 }]));
+    renderPage();
+    await screen.findByTestId("to-assign");
+    await userEvent.click(screen.getByRole("button", { name: "Medical actions" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: /Cover from/ }));
+    const dialog = screen.getByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("From"), "to-assign");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cover €120" }));
+    expect(budgetsApi.setFill).toHaveBeenCalledWith(2, "2027-01", 17000);
+  });
+});
+
+// jsdom has no matchMedia, so the page renders at phone width.
+describe("Budgets on a phone", () => {
+  it("A phone-width screen", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    await userEvent.click(screen.getByRole("button", { name: "Open Groceries" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Top up to €800");
+  });
+
+  it("Filling on a phone", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(cell("Medical")).toHaveAttribute("inputmode", "decimal");
+  });
+});

@@ -53,6 +53,10 @@ const SUGGESTION_TITLE = {
  *   ("→ Savings" for an outflow, "← Savings" for an inflow, per
  *   `direction`). transferAccountId / transferAccountName describe the
  *   current transfer, if the row is one. See specs/account-transfers.
+ * - transferTakesCategory: the row is the budget side of an external
+ *   transfer (to or from an investment, property or loan account), which
+ *   keeps its link and also has a category: the trigger shows both,
+ *   "→ Funds · Investing", and picking a category keeps the transfer.
  * - suggestion: null, or the source of an unconfirmed guess ("history" or
  *   "ai"). The trigger then shows the guess style - dashed border, italic
  *   label, a source icon - until the category is confirmed. See
@@ -86,6 +90,7 @@ export function CategoryCombobox({
   transferAccounts = [],
   transferAccountId = null,
   transferAccountName,
+  transferTakesCategory = false,
   direction = "out",
   onSelectTransfer,
   suggestion = null,
@@ -147,6 +152,7 @@ export function CategoryCombobox({
     const { trimmed, ranked, tabs, transfers, showClear, showCreate, splitFirst } = optionsFor(q);
     if (splitFirst) return SPLIT;
     if (!trimmed) {
+      if (transferTakesCategory && value != null && categoriesById[value]) return String(value);
       if (transferAccountId != null) return `${TRANSFER_PREFIX}${transferAccountId}`;
       return value != null && categoriesById[value] ? String(value) : CLEAR;
     }
@@ -329,7 +335,9 @@ export function CategoryCombobox({
               )}
             >
               {currentTransferName
-                ? transferLabel(currentTransferName)
+                ? transferTakesCategory && selected
+                  ? `${transferLabel(currentTransferName)} · ${categoryDisplayLabel(selected, categoriesById)}`
+                  : transferLabel(currentTransferName)
                 : selected
                   ? categoryDisplayLabel(selected, categoriesById)
                   : placeholder}

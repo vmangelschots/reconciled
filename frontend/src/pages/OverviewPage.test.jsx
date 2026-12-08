@@ -35,24 +35,23 @@ function overview(overrides = {}) {
     balance_cents: 348200,
     accounts: [{ id: 1, name: "Joint", balance_cents: 348200, last_import_date: "2026-10-22" }],
     in_out: { in_cents: 240000, out_cents: 119000 },
-    budget: {
-      has_limits: true,
-      limit_cents: 260000,
-      spent_cents: 194000,
-      outside_cents: 12000,
+    envelopes: {
+      started: true,
+      start_month: "2026-01",
+      to_assign_cents: 124000,
+      shortfall_cents: 0,
+      waiting_cents: 0,
+      filled_cents: 313000,
+      spent_cents: 241000,
       uncategorized_cents: 21300,
-      pace: 24 / 31,
-      marker: 24 / 31,
-      bills_unpaid_cents: 0,
-      days_left: 8,
     },
-    attention: { review_count: 0, uncategorized_count: 0, categories: [] },
+    attention: { review_count: 0, uncategorized_count: 0, shortfall: null, below_zero: [], by_date: [], bills: [] },
     recent: [],
   };
   return {
     ...base,
     ...overrides,
-    budget: { ...base.budget, ...overrides.budget },
+    envelopes: { ...base.envelopes, ...overrides.envelopes },
     attention: { ...base.attention, ...overrides.attention },
 
   };
@@ -304,123 +303,48 @@ describe("Everyday money and net worth", () => {
   });
 });
 
-describe("Budget tile", () => {
-  it("shows budgeted spending, pace, what's left and spending outside budgets", async () => {
+describe("Envelopes tile", () => {
+  it("A normal month", async () => {
     renderPage();
-    const tile = await screen.findByRole("region", { name: "Budget" });
-
-    await waitFor(() => expect(tile).toHaveTextContent(`${eur(194000)} of ${eur(260000)}`));
-    expect(tile).toHaveTextContent(`${eur(66000)} left · ${eur(8200)} a day`);
-    expect(tile).toHaveTextContent(`+${eur(12000)} outside budgets · ${eur(21300)} uncategorized`);
-    expect(within(tile).getByTestId("progress-marker").style.left).toBe(`${(24 / 31) * 100}%`);
+    const tile = await screen.findByRole("region", { name: "Envelopes" });
+    await waitFor(() => expect(tile).toHaveTextContent(`${eur(124000)} to assign`));
+    expect(tile).toHaveTextContent(`${eur(313000)} filled · ${eur(241000)} spent`);
+    expect(within(tile).getByRole("link", { name: "Budgets →" })).toHaveAttribute("href", "/budgets?month=2026-10");
+    expect(tile).not.toHaveTextContent("short");
   });
 
-  it("puts the marker where spending is expected and leaves unpaid bills out of per day", async () => {
-    overviewApi.getOverview.mockResolvedValue(overview({ budget: { marker: 0.44, bills_unpaid_cents: 10000 } }));
+  it("Short", async () => {
+    overviewApi.getOverview.mockResolvedValue(overview({ envelopes: { to_assign_cents: -20000, shortfall_cents: 32000 } }));
     renderPage();
-    const tile = await screen.findByRole("region", { name: "Budget" });
-
-    await waitFor(() => expect(tile).toHaveTextContent(`${eur(66000)} left · ${eur(7000)} a day`));
-    expect(within(tile).getByTestId("progress-marker").style.left).toBe("44%");
+    const tile = await screen.findByRole("region", { name: "Envelopes" });
+    await waitFor(() => expect(within(tile).getByTestId("tile-to-assign")).toHaveTextContent(eur(-20000)));
+    expect(within(tile).getByTestId("tile-to-assign").closest(".text-critical")).not.toBeNull();
+    expect(tile).toHaveTextContent(`${eur(32000)} short`);
   });
 
-  it("says how much over, in the critical colour", async () => {
-    overviewApi.getOverview.mockResolvedValue(overview({ budget: { spent_cents: 275000 } }));
+  it("Waiting for a category", async () => {
+    overviewApi.getOverview.mockResolvedValue(overview({ envelopes: { waiting_cents: 8500 } }));
     renderPage();
-    const tile = await screen.findByRole("region", { name: "Budget" });
-
-    expect(await within(tile).findByText(`${eur(15000)} over`)).toHaveClass("text-critical");
-    expect(within(tile).getByTestId("progress-fill")).toHaveClass("bg-critical");
-  });
-
-  it("has no pace for a past month", async () => {
-    overviewApi.getOverview.mockImplementation((month) =>
-      Promise.resolve(month === "2026-09" ? overview({ budget: { pace: null, marker: null, bills_unpaid_cents: null, days_left: null } }) : overview()),
-    );
-    renderPage();
-    await screen.findByText(/a day/);
-
-    await userEvent.click(screen.getByRole("button", { name: "Previous month" }));
-
-    const tile = panel("Budget");
-    await waitFor(() => expect(tile).not.toHaveTextContent("a day"));
-    expect(within(tile).queryByTestId("progress-marker")).toBeNull();
-  });
-
-  it("shows yearly spending first in its own line", async () => {
-    overviewApi.getOverview.mockResolvedValue(overview({ budget: { yearly_spent_cents: 58000 } }));
-    renderPage();
-    const tile = await screen.findByRole("region", { name: "Budget" });
-
-    await waitFor(() => expect(tile).toHaveTextContent(`${eur(194000)} of ${eur(260000)}`));
-    expect(tile).toHaveTextContent(
-      `${eur(58000)} on yearly budgets · +${eur(12000)} outside budgets · ${eur(21300)} uncategorized`,
+    const tile = await screen.findByRole("region", { name: "Envelopes" });
+    expect(await within(tile).findByRole("link", { name: `${eur(8500)} waiting for a category →` })).toHaveAttribute(
+      "href",
+      "/review",
     );
   });
 
-  it("counts yearly spending in the month's total without limits", async () => {
+  it("Not started yet", async () => {
     overviewApi.getOverview.mockResolvedValue(
-      overview({
-        budget: { has_limits: false, limit_cents: 0, spent_cents: 0, outside_cents: 50000, uncategorized_cents: 0, yearly_spent_cents: 58000 },
-      }),
+      overview({ envelopes: { started: false, start_month: null, spent_cents: 286000 } }),
     );
     renderPage();
-    const tile = await screen.findByRole("region", { name: "Budget" });
-    await waitFor(() => expect(tile).toHaveTextContent(eur(108000)));
-  });
-
-  it("offers to set budgets when there are none", async () => {
-    overviewApi.getOverview.mockResolvedValue(
-      overview({ budget: { has_limits: false, limit_cents: 0, spent_cents: 0, outside_cents: 50000, uncategorized_cents: 0 } }),
-    );
-    renderPage();
-    const tile = await screen.findByRole("region", { name: "Budget" });
-
-    expect(await within(tile).findByRole("link", { name: /Set budgets/ })).toHaveAttribute("href", "/budgets");
-    expect(tile).toHaveTextContent(eur(50000));
+    const tile = await screen.findByRole("region", { name: "Envelopes" });
+    expect(await within(tile).findByRole("link", { name: /Start envelopes/ })).toHaveAttribute("href", "/budgets");
+    expect(tile).toHaveTextContent(eur(286000));
   });
 });
 
 describe("Needs attention", () => {
-  it("lists everything in order, with links", async () => {
-    overviewApi.getOverview.mockResolvedValue(
-      overview({
-        accounts: [
-          { id: 1, name: "Revolut", balance_cents: 0, last_import_date: "2026-10-21" },
-          { id: 2, name: "Crelan", balance_cents: 0, last_import_date: "2026-10-12" },
-        ],
-        attention: {
-          review_count: 12,
-          uncategorized_count: 4,
-          categories: [
-            { id: 5, name: "Groceries", parent_name: null, spent_cents: 41200, limit_cents: 35000, share: 117, over: true },
-            { id: 6, name: "Restaurants", parent_name: null, spent_cents: 18000, limit_cents: 20000, share: 90, over: false },
-          ],
-        },
-      }),
-    );
-    renderPage();
-    const attention = await screen.findByRole("region", { name: "Needs attention" });
-
-    await waitFor(() => expect(within(attention).getAllByRole("link")).toHaveLength(5));
-    const links = within(attention).getAllByRole("link");
-    expect(links.map((l) => l.textContent.split(/(?<=[a-z%)])(?=[A-Z€])/)[0])).toEqual([
-      "12 guesses to review",
-      `4 uncategorized (${eur(21300)} this month)`,
-      `Groceries ${eur(6200)} over`,
-      "Restaurants at 90%",
-      "Crelan: last import 12 days ago",
-    ]);
-    expect(links.map((l) => l.getAttribute("href"))).toEqual([
-      "/review",
-      "/review",
-      "/budgets?month=2026-10",
-      "/budgets?month=2026-10",
-      "/import?account=2",
-    ]);
-  });
-
-  it("lists yearly warnings after category warnings", async () => {
+  it("Everything that needs attention", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 9, 24));
     overviewApi.getOverview.mockResolvedValue(
@@ -429,56 +353,9 @@ describe("Needs attention", () => {
         attention: {
           review_count: 12,
           uncategorized_count: 4,
-          categories: [
-            { id: 5, name: "Groceries", parent_name: null, spent_cents: 41200, limit_cents: 35000, share: 117, over: true },
-            { id: 6, name: "Restaurants", parent_name: null, spent_cents: 18000, limit_cents: 20000, share: 90, over: false },
-          ],
-          yearly: [
-            {
-              id: 8, name: "Property tax", parent_name: null, kind: "target", state: "due_soon", share: 0,
-              spent_cents: 0, budget_cents: 40000, due_date: "2026-11-01",
-            },
-          ],
-        },
-      }),
-    );
-    renderPage();
-    const attention = await screen.findByRole("region", { name: "Needs attention" });
-
-    await waitFor(() => expect(within(attention).getAllByRole("link")).toHaveLength(6));
-    const links = within(attention).getAllByRole("link");
-    expect(links.map((l) => l.textContent.split(/(?<=[a-z%)])(?=[A-Z€])/)[0])).toEqual([
-      "12 guesses to review",
-      `4 uncategorized (${eur(21300)} this month)`,
-      `Groceries ${eur(6200)} over`,
-      "Restaurants at 90%",
-      "Property tax due in 8 days",
-      "Crelan: last import 12 days ago",
-    ]);
-    expect(links[4]).toHaveAttribute("href", "/budgets?month=2026-10");
-    expect(links[4]).toHaveTextContent(`Due ${formatDayMonth("2026-11-01")} · ${eur(0)} of ${eur(40000)}`);
-    vi.useRealTimers();
-  });
-
-  it("lists a missed loan payment after yearly warnings and before the stale import", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(2026, 9, 24));
-    overviewApi.getOverview.mockResolvedValue(
-      overview({
-        accounts: [{ id: 2, name: "Crelan", balance_cents: 0, last_import_date: "2026-10-12" }],
-        attention: {
-          yearly: [
-            {
-              id: 8, name: "Property tax", parent_name: null, kind: "target", state: "due_soon", share: 0,
-              spent_cents: 0, budget_cents: 40000, due_date: "2026-11-01",
-            },
-          ],
-          bills: [
-            {
-              category_id: 7, category_name: "Streaming", parent_name: null, bill_id: 73, name: "Spotify",
-              due_date: "2026-10-16", amount_cents: 1099,
-            },
-          ],
+          shortfall: { amount_cents: 31000, months: 2 },
+          below_zero: [{ category_id: 5, category_name: "Medical", below_cents: 12000 }],
+          by_date: [{ category_id: 8, category_name: "Property tax", short_cents: 8000, due_date: "2026-11-01", days: 8 }],
           missed_loans: [
             {
               account_id: 4, name: "Mortgage", date: "2026-10-02", installment: 23, term_months: 300,
@@ -491,47 +368,51 @@ describe("Needs attention", () => {
     renderPage();
     const attention = await screen.findByRole("region", { name: "Needs attention" });
 
-    await waitFor(() => expect(within(attention).getAllByRole("link")).toHaveLength(4));
+    await waitFor(() => expect(within(attention).getAllByRole("link")).toHaveLength(7));
     const links = within(attention).getAllByRole("link");
     expect(links.map((l) => l.textContent.split(/(?<=[a-z%)])(?=[A-Z€])/)[0])).toEqual([
-      "Property tax due in 8 days",
-      "Spotify missed",
+      "12 guesses to review",
+      `4 uncategorized (${eur(21300)} this month)`,
+      `Short ${eur(31000)} for 2 months`,
+      `Medical ${eur(12000)} below zero`,
+      `Property tax ${eur(8000)} short, due in 8 days`,
       `Mortgage: payment of ${formatDayMonth("2026-10-02")} not seen`,
       "Crelan: last import 12 days ago",
     ]);
-    expect(links[1]).toHaveAttribute("href", "/budgets?month=2026-10");
-    expect(links[1]).toHaveTextContent(`Streaming · due ${formatDayMonth("2026-10-16")} · ${formatMoneyWhole(1099)}`);
-    expect(links[2]).toHaveAttribute("href", "/transactions/4/schedule?installment=23");
-    expect(links[2]).toHaveTextContent(`Installment 23 of 300 · ${formatMoney(94422)} from Crelan`);
-    expect(within(links[2]).getByText(`Mortgage: payment of ${formatDayMonth("2026-10-02")} not seen`)).toHaveClass("text-critical");
+    expect(links[2]).toHaveAttribute("href", "/budgets?month=2026-10");
+    expect(links[3]).toHaveAttribute("href", "/budgets?month=2026-10");
     vi.useRealTimers();
   });
 
-  it.each([
-    [{ kind: "yearly", state: "ahead", share: 90, spent_cents: 27000, budget_cents: 30000, due_date: null }, "Clothing at 90% of 2026", "Yearly · €270 of €300"],
-    [{ kind: "yearly", state: "over", share: 110, spent_cents: 33000, budget_cents: 30000, due_date: null }, "Clothing €30 over", "Yearly · €330 of €300"],
-    [{ kind: "target", state: "overdue", share: 0, spent_cents: 0, budget_cents: 40000, due_date: "2026-10-01" }, "Clothing overdue", null],
-    [{ kind: "target", state: "not_seen", share: 0, spent_cents: 0, budget_cents: 40000, due_date: "2026-10-20" }, "Clothing not seen yet", null],
-    [{ kind: "target", state: "partly_paid", share: 75, spent_cents: 30000, budget_cents: 40000, due_date: "2026-10-01" }, "Clothing €100 short", null],
-  ])("words a yearly item %o", async (fields, primary, secondary) => {
+  it("A missed bill after the yearly warnings", async () => {
     overviewApi.getOverview.mockResolvedValue(
-      overview({ attention: { yearly: [{ id: 3, name: "Clothing", parent_name: null, ...fields }] } }),
+      overview({
+        attention: {
+          by_date: [{ category_id: 8, category_name: "Car tax", short_cents: 5000, due_date: "2026-12-05", days: 7 }],
+          bills: [
+            {
+              category_id: 7, category_name: "Streaming", parent_name: null, bill_id: 73, name: "Spotify",
+              due_date: "2026-10-21", amount_cents: 1099,
+            },
+          ],
+        },
+      }),
     );
     renderPage();
     const attention = await screen.findByRole("region", { name: "Needs attention" });
-    const link = await within(attention).findByRole("link", { name: new RegExp(primary.replace(/[€%]/g, ".")) });
-    if (secondary) expect(link).toHaveTextContent(secondary.replace(/€(\d+)/g, (_, n) => eur(Number(n) * 100)));
+    await waitFor(() => expect(within(attention).getAllByRole("link")).toHaveLength(2));
+    const links = within(attention).getAllByRole("link");
+    expect(links[0]).toHaveTextContent(`Car tax ${eur(5000)} short, due in 7 days`);
+    expect(links[1]).toHaveTextContent("Spotify missed");
+    expect(links[1]).toHaveTextContent(`Streaming · due ${formatDayMonth("2026-10-21")} · ${formatMoneyWhole(1099)}`);
   });
 
-  it("opens Budgets on the month being viewed", async () => {
+  it("Category items open the right month", async () => {
     overviewApi.getOverview.mockImplementation((month) =>
       Promise.resolve(
         overview({
           attention: {
-            categories:
-              month === "2026-09"
-                ? [{ id: 5, name: "Groceries", parent_name: null, spent_cents: 38000, limit_cents: 35000, share: 108, over: true }]
-                : [],
+            below_zero: month === "2026-09" ? [{ category_id: 5, category_name: "Medical", below_cents: 3000 }] : [],
           },
         }),
       ),
@@ -540,12 +421,12 @@ describe("Needs attention", () => {
     await screen.findByText("Everything is in order.");
     await userEvent.click(screen.getByRole("button", { name: "Previous month" }));
 
-    await userEvent.click(await screen.findByRole("link", { name: /Groceries .* over/ }));
+    await userEvent.click(await screen.findByRole("link", { name: /Medical .* below zero/ }));
 
     expect(screen.getByTestId("where")).toHaveTextContent("/budgets?month=2026-09");
   });
 
-  it("says everything is in order on one line", async () => {
+  it("Nothing to do", async () => {
     renderPage();
 
     expect(await screen.findByText("Everything is in order.")).toBeInTheDocument();

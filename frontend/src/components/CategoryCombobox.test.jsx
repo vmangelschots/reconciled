@@ -390,6 +390,21 @@ describe("CategoryCombobox transfer options", () => {
     expect(screen.getByRole("button", { name: "Category" })).toHaveTextContent("→ Old savings");
   });
 
+  it("shows an external transfer with its category, and a pick keeps the transfer", async () => {
+    const funds = [{ id: 30, name: "Funds" }];
+    const { onSelect, onSelectTransfer } = renderPicker({
+      transferAccounts: funds,
+      transferAccountId: 30,
+      transferTakesCategory: true,
+      value: 1,
+    });
+    expect(screen.getByRole("button", { name: "Category" })).toHaveTextContent("→ Funds · Groceries");
+    // Opening highlights the category, so Enter keeps it.
+    await typeInPicker("{Enter}{Enter}");
+    expect(onSelect).toHaveBeenCalledWith(1);
+    expect(onSelectTransfer).not.toHaveBeenCalled();
+  });
+
   it("offers no transfers to callers that don't pass onSelectTransfer", async () => {
     render(<CategoryCombobox categories={CATEGORIES} value={null} onSelect={vi.fn()} aria-label="Plain" />);
     await userEvent.click(screen.getByRole("button", { name: "Plain" }));

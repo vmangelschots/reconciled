@@ -7,7 +7,7 @@ from budgets.tabs import check_assignable
 
 from .models import Transaction
 from .splits import SplitLine, sync_parts
-from .transfers import mirror_edit, unlink_transfer
+from .transfers import category_keeps_link, is_external, mirror_edit, no_category_message, takes_no_category, unlink_transfer
 
 
 def transfer_info(obj):
@@ -19,6 +19,11 @@ def transfer_info(obj):
         "account_id": counterpart.account_id,
         "account_name": counterpart.account.name,
         "created_by_transfer": counterpart.created_by_transfer,
+        # An external transfer (a budget account and any other) keeps its
+        # link when its budget side gets a category; the other side takes
+        # none - see openspec/specs/account-transfers.
+        "external": is_external(obj),
+        "takes_category": category_keeps_link(obj),
     }
 
 
@@ -179,11 +184,16 @@ class TransactionSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
     def update(self, instance, validated_data):
-        # Choosing a category (or "no category") for a transfer unlinks it:
-        # a transfer never has a category - see transactions/transfers.py.
+        # Choosing a category (or "no category") for a transfer between
+        # budget accounts unlinks it; an external transfer keeps its link
+        # and takes the category on its budget side only - see
+        # transactions/transfers.py.
         if "category" in validated_data and instance.transfer_counterpart_id is not None:
-            unlink_transfer(instance)
-            instance.refresh_from_db()
+            if takes_no_category(instance) and validated_data["category"] is not None:
+                raise serializers.ValidationError({"category": no_category_message(instance)})
+            if not category_keeps_link(instance):
+                unlink_transfer(instance)
+                instance.refresh_from_db()
         # Any write of the category - even re-sending the current one -
         # confirms it; only a different category changes its source and
         # drops the AI's reason. See openspec/specs/auto-categorization.

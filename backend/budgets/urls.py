@@ -1,15 +1,26 @@
 from django.urls import path
 from rest_framework.routers import DefaultRouter
 
-from . import plan_views
-from .views import BudgetSettingsView, BudgetSummaryView, CategoryViewSet
+from . import envelope_views, plan_views
+from .views import BudgetSettingsView, CategoryViewSet, SwitchOverView
 
 router = DefaultRouter()
 router.register("categories", CategoryViewSet, basename="category")
 
 urlpatterns = router.urls + [
-    path("budgets/summary/", BudgetSummaryView.as_view(), name="budget-summary"),
     path("budgets/settings/", BudgetSettingsView.as_view(), name="budget-settings"),
+    # Envelopes - see openspec/specs/envelopes.
+    path("budgets/switch-over/", SwitchOverView.as_view(), name="switch-over"),
+    path("budgets/envelopes/", envelope_views.EnvelopesView.as_view(), name="envelopes"),
+    path("budgets/fills/", envelope_views.FillBatchView.as_view(), name="fill-batch"),
+    path("budgets/fills/<int:category_id>/<str:month>/", envelope_views.FillView.as_view(), name="fill"),
+    path(
+        "budgets/fills/<int:category_id>/<str:month>/autofill/",
+        envelope_views.AutofillView.as_view(),
+        name="fill-autofill",
+    ),
+    path("budgets/fill-all/", envelope_views.FillAllView.as_view(), name="fill-all"),
+    path("budgets/move/", envelope_views.MoveView.as_view(), name="fill-move"),
     # Year plans - see openspec/specs/year-plans.
     path("budgets/plans/", plan_views.PlanListView.as_view(), name="plan-list"),
     path("budgets/plans/income-suggestions/", plan_views.IncomeSuggestionsView.as_view(), name="plan-income-suggestions"),

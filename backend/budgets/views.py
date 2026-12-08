@@ -1,23 +1,87 @@
+from datetime import date
+
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Sum
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from transactions.loans import sync_loans
 from transactions.models import Transaction
 
 from . import utils
 from .bill_changes import apply_bills
+from .covering import CoverError, combine, split, split_preview
 from .defaults import set_default
 from .loan_categories import active_loans, loan_categories
-from .models import Bill, BudgetSettings, Category, CategoryLimit, YearlyBudget
+from .models import AMOUNT_KINDS, NO_RULE_KINDS, YEARLY_KINDS, Bill, BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
+from .envelopes import budget_money, outflow_by_category, pot_of
+from .plans import add_months
+from .summary import budgeted_categories, monthly_limits
 from .serializers import CategorySerializer
-from .month import month_budget
 from .utils import parse_due, parse_month
 
-YEARLY_KINDS = {Category.BudgetKind.YEARLY, Category.BudgetKind.TARGET}
+Kind = Category.BudgetKind
+ALL_KINDS = set(Kind.values)
+
+
+def rule_conflict(category):
+    """Why `category` can't get a fill rule, or None: a covering parent holds
+    the rule for its subcategories, and a parent can't cover while one of
+    them has a rule - see openspec/specs/envelopes, "A rule on a parent or on
+    its subcategories"."""
+    parent = category.parent
+    if parent is not None and parent.covers_subcategories:
+        return f"{parent.name} holds the rule, and its subcategories spend from its pot."
+    if parent is not None and parent.budget_kind == Kind.INCOME:
+        return f"{parent.name} is Income, and so are its subcategories."
+    subs = [s.name for s in category.subcategories.exclude(budget_kind__in=NO_RULE_KINDS).order_by("name")]
+    if subs:
+        return f"Its subcategories {', '.join(subs)} have rules. A parent with a rule covers its subcategories."
+    return None
+
+
+def income_conflict(category):
+    """Why `category` can't be Income, or None - see "Income categories"."""
+    parent = category.parent
+    if parent is not None and parent.covers_subcategories:
+        return f"{parent.name} covers its subcategories, so {category.name} spends from its pot."
+    subs = [s.name for s in category.subcategories.exclude(budget_kind__in=NO_RULE_KINDS).order_by("name")]
+    if subs:
+        return f"Its subcategories {', '.join(subs)} have rules, so it can't be Income."
+    return None
+
+
+def remove_rule(category):
+    """Drop a pot's rule and what it holds, keeping its fills, its balance
+    and whether it covers - see "Remove a category's budget"."""
+    category.limits.all().delete()
+    category.yearly_budgets.all().delete()
+    category.bills.all().delete()
+    category.budget_kind = Kind.MANUAL
+    category.save(update_fields=["budget_kind", "updated_at"])
+
+
+def make_income(category):
+    """Make `category` Income: no pot, so its fills go and its balance is
+    To assign's again; its subcategories are Income too."""
+    for each in [category, *category.subcategories.all()]:
+        each.limits.all().delete()
+        each.yearly_budgets.all().delete()
+        each.bills.all().delete()
+        each.fills.all().delete()
+    category.subcategories.update(budget_kind=Kind.INCOME)
+    category.budget_kind = Kind.INCOME
+    category.covers_subcategories = False
+    category.save(update_fields=["budget_kind", "covers_subcategories", "updated_at"])
+
+def cover_subcategories(category):
+    """A top-level category with a rule covers its subcategories, their
+    fills joining its own - see "A rule on a parent or on its
+    subcategories"."""
+    if category.parent_id is None and not category.covers_subcategories and category.subcategories.exists():
+        combine(category)
+
 
 # A loan's payment category takes its budget from the loans - see
 # openspec/specs/bill-budgets.
@@ -84,10 +148,18 @@ class CategoryViewSet(viewsets.ModelViewSet):
             return Response({"detail": "Tabs aren't budgeted, so they take no limit."}, status=400)
         if category.id in loan_categories():
             return Response({"detail": LOAN_SET}, status=400)
-        if category.budget_kind == Category.BudgetKind.BILLS:
-            return Response({"detail": "This category has bills, so it takes no monthly limit."}, status=400)
-        if category.budget_kind != Category.BudgetKind.MONTHLY:
-            return Response({"detail": "This category has a yearly budget, so it takes no monthly limit."}, status=400)
+        if category.budget_kind == Kind.INCOME:
+            return Response({"detail": f"{category.name} is Income, so it takes no amount."}, status=400)
+        if category.budget_kind == Kind.MANUAL:
+            # An amount on a pot without a rule gives it Top up to - see
+            # openspec/specs/budgets, "Set monthly limit per category".
+            conflict = rule_conflict(category)
+            if conflict:
+                return Response({"detail": conflict}, status=400)
+        elif category.budget_kind not in AMOUNT_KINDS:
+            return Response(
+                {"detail": "Only a Top up to, Add each month or Save up to pot takes a monthly amount."}, status=400
+            )
         limit_cents = request.data.get("limit_cents")
         if limit_cents is None:
             return Response({"limit_cents": "This field is required."}, status=400)
@@ -100,6 +172,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
         except ValueError as exc:
             return Response({"in_effect": str(exc)}, status=400)
 
+        if category.budget_kind == Kind.MANUAL:
+            category.budget_kind = Kind.TOP_UP
+            category.save(update_fields=["budget_kind", "updated_at"])
+            cover_subcategories(category)
         if month is None:
             limit = set_default(category, limit_cents, in_effect)
         else:
@@ -136,23 +212,47 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["put"], url_path="budget")
     def set_budget(self, request, pk=None):
-        """Set a category's kind and amount in one go: {kind, amount_cents,
-        due: "MM-DD"}. Switching to or from monthly removes the other
-        side's amounts; switching between the yearly kinds keeps the
-        amount and history. A yearly amount applies from the current year
-        on - see openspec/specs/yearly-budgets. Bills takes no amount: its
-        bills are set with PUT .../bills/."""
+        """Give a category a pot or switch its fill rule: {kind, amount_cents,
+        cap_cents (Save up to's maximum), due: "MM-DD"}. A rule switch keeps
+        the pot's fills; between Top up to, Add each month and Save up to the
+        amounts stay, between the yearly kinds the amount and history stay,
+        otherwise the old rule's amounts go. A yearly amount applies from the
+        current year on. Bills takes no amount: its bills are set with PUT
+        .../bills/. See openspec/specs/budgets and fill-rules."""
         category = self.get_object()
         if category.is_tab_group or category.is_tab:
             return Response({"detail": "Tabs aren't budgeted, so they take no budget."}, status=400)
         if category.id in loan_categories():
             return Response({"detail": LOAN_SET}, status=400)
         kind = request.data.get("kind")
-        if kind not in Category.BudgetKind.values:
-            return Response({"kind": "Must be monthly, yearly, target or bills."}, status=400)
+        if kind not in ALL_KINDS:
+            return Response({"kind": "Must be one of: " + ", ".join(sorted(ALL_KINDS)) + "."}, status=400)
+        if kind == Kind.MANUAL:
+            with transaction.atomic():
+                remove_rule(category)
+            return self._category_response(category)
+        if kind == Kind.INCOME:
+            conflict = income_conflict(category)
+            if conflict:
+                return Response({"detail": conflict}, status=400)
+            with transaction.atomic():
+                make_income(category)
+            return self._category_response(category)
+        if category.budget_kind in NO_RULE_KINDS:
+            conflict = rule_conflict(category)
+            if conflict:
+                return Response({"detail": conflict}, status=400)
         amount_cents = request.data.get("amount_cents")
         if amount_cents is not None and (not isinstance(amount_cents, int) or amount_cents < 0):
             return Response({"amount_cents": "Must be a whole number of cents, 0 or more."}, status=400)
+        cap_cents = request.data.get("cap_cents")
+        if kind == Category.BudgetKind.SAVE_UP:
+            if amount_cents is None:
+                return Response({"amount_cents": "Save up to needs an amount a month."}, status=400)
+            if not isinstance(cap_cents, int) or isinstance(cap_cents, bool):
+                return Response({"cap_cents": "Save up to needs a maximum."}, status=400)
+            if cap_cents < amount_cents:
+                return Response({"cap_cents": "The maximum can't be below the amount a month."}, status=400)
         due = (None, None)
         if kind in YEARLY_KINDS and amount_cents is None:
             return Response({"amount_cents": "A yearly budget needs an amount."}, status=400)
@@ -169,15 +269,25 @@ class CategoryViewSet(viewsets.ModelViewSet):
             # go when switching to Bills - see openspec/specs/bill-budgets.
             if kind != Category.BudgetKind.BILLS:
                 category.bills.all().delete()
-            if kind == Category.BudgetKind.BILLS:
+            if category.budget_kind == Kind.INCOME:
+                # Out of Income: its subcategories become part of its pot.
+                category.subcategories.update(budget_kind=Kind.MANUAL)
+            if kind == Kind.BILLS:
                 category.limits.all().delete()
                 category.yearly_budgets.all().delete()
-            elif kind == Category.BudgetKind.MONTHLY:
+            elif kind in AMOUNT_KINDS:
+                # Between Top up to, Add each month and Save up to the
+                # amounts stay - see openspec/specs/budgets.
                 category.yearly_budgets.all().delete()
+                if kind != Category.BudgetKind.SAVE_UP:
+                    category.limits.filter(month__isnull=True).update(cap_cents=None)
                 if amount_cents is not None:
-                    set_default(category, amount_cents, utils.today().replace(day=1))
+                    set_default(
+                        category, amount_cents, utils.today().replace(day=1),
+                        cap_cents if kind == Category.BudgetKind.SAVE_UP else None,
+                    )
             else:
-                if category.budget_kind == Category.BudgetKind.MONTHLY:
+                if category.budget_kind not in YEARLY_KINDS:
                     category.limits.all().delete()
                 YearlyBudget.objects.update_or_create(
                     category=category,
@@ -186,27 +296,83 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 )
             category.budget_kind = kind
             category.save(update_fields=["budget_kind", "updated_at"])
+            cover_subcategories(category)
 
         return self._category_response(category)
 
     @set_budget.mapping.delete
     def remove_budget(self, request, pk=None):
-        """Remove a category's budget, whatever its kind: its monthly limits,
-        yearly amounts and history, and bills go, and it is monthly without
-        a limit again - see openspec/specs/budgets, "Remove a category's
-        budget"."""
+        """Remove a pot's rule, whatever it is: its amounts, yearly amounts
+        and history, and bills go; its fills, balance and covering stay - see
+        openspec/specs/budgets, "Remove a category's budget"."""
         category = self.get_object()
         if category.is_tab_group or category.is_tab:
             return Response({"detail": "Tabs aren't budgeted, so they have no budget to remove."}, status=400)
         if category.id in loan_categories():
             return Response({"detail": LOAN_SET}, status=400)
+        if category.budget_kind == Kind.INCOME:
+            return Response({"detail": f"{category.name} is Income, so it has no rule to remove."}, status=400)
         with transaction.atomic():
-            category.limits.all().delete()
-            category.yearly_budgets.all().delete()
-            category.bills.all().delete()
-            category.budget_kind = Category.BudgetKind.MONTHLY
-            category.save(update_fields=["budget_kind", "updated_at"])
+            remove_rule(category)
         return self._category_response(category)
+
+    @set_budget.mapping.get
+    def removal(self, request, pk=None):
+        """What removing the rule takes away, for the dialog that asks first:
+        {override_count, year_count, bill_count}, and for making it Income
+        {fill_count, balance_cents} - the fills go and the balance goes back
+        to To assign. See "Removing a budget asks first" and "Income
+        categories"."""
+        category = self.get_object()
+        start = BudgetSettings.load().start_month
+        balance = 0
+        if start is not None and category.budget_kind != Kind.INCOME:
+            categories = list(budgeted_categories())
+            mapping = pot_of(categories)
+            balance = (category.fills.filter(month__gte=start).aggregate(total=Sum("amount_cents"))["total"] or 0) - sum(
+                cents for cid, cents in outflow_by_category(start).items() if mapping.get(cid) == category.id
+            )
+        return Response(
+            {
+                "fill_count": category.fills.count(),
+                "override_count": category.limits.filter(month__isnull=False).count(),
+                "year_count": category.yearly_budgets.count(),
+                "bill_count": category.bills.count(),
+                "balance_cents": balance,
+            }
+        )
+
+    @action(detail=True, methods=["post"], url_path="combine")
+    def combine(self, request, pk=None):
+        """Make one pot for a parent and its subcategories - see "Make one
+        pot or split it"."""
+        category = self.get_object()
+        try:
+            with transaction.atomic():
+                combine(category)
+        except CoverError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        return self._category_response(category)
+
+    @action(detail=True, methods=["post"], url_path="split")
+    def split(self, request, pk=None):
+        """Split a covering parent into subcategory pots."""
+        category = self.get_object()
+        try:
+            split(category)
+        except CoverError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        return self._category_response(category)
+
+    @split.mapping.get
+    def split_preview(self, request, pk=None):
+        """{pots: [{category_id, category_name, balance_cents}]}: what each
+        pot will hold after splitting, for the dialog."""
+        category = self.get_object()
+        try:
+            return Response({"pots": split_preview(category)})
+        except CoverError as exc:
+            return Response({"detail": str(exc)}, status=400)
 
     def _category_response(self, category):
         return Response(CategorySerializer(self.get_queryset().get(pk=category.pk), context=self.get_serializer_context()).data)
@@ -291,41 +457,149 @@ class CategoryViewSet(viewsets.ModelViewSet):
         return ([e for e in errors] if any(errors) else []), cleaned
 
 
-class BudgetSummaryView(APIView):
-    def get(self, request):
-        month_param = request.query_params.get("month")
-        if not month_param:
-            return Response({"detail": "month query param (YYYY-MM) is required."}, status=400)
-        try:
-            period_start = parse_month(month_param)
-            if period_start is None:
-                raise ValueError(month_param)
-        except ValueError:
-            return Response({"detail": "month must be in YYYY-MM format."}, status=400)
-        today = utils.today()
-        # Loan bills are paid when their installment is matched, so bring
-        # the matches up to date first - see openspec/specs/loan-schedules.
-        sync_loans(today)
-        return Response({"month": month_param, **month_budget(period_start, today)})
-
-
 def _format_month(value):
     return value.isoformat()[:7] if value else None
 
 
 class BudgetSettingsView(APIView):
-    """The budgeting start month: {start_month: "YYYY-MM" | null} - see
-    openspec/specs/yearly-budgets."""
+    """The envelopes' start month - see openspec/specs/envelopes, "The start
+    month". GET: {start_month, removed_caps, monthly}, `monthly` being the
+    budgets the switch-over asks about. PUT {start_month, confirm}: moves it.
+    It can't be cleared, and moving it later answers 400 with the fills it
+    would remove until `confirm` is true."""
 
     def get(self, request):
-        return Response({"start_month": _format_month(BudgetSettings.load().start_month)})
+        """?start_month=YYYY-MM: the month the Income suggestions look back
+        from, next month by default."""
+        try:
+            before = parse_month(request.query_params.get("start_month"))
+        except ValueError as exc:
+            return Response({"start_month": str(exc)}, status=400)
+        return Response(settings_response(BudgetSettings.load(), before))
 
     def put(self, request):
+        settings = BudgetSettings.load()
         try:
             start_month = parse_month(request.data.get("start_month"))
         except ValueError as exc:
             return Response({"start_month": str(exc)}, status=400)
+        if settings.start_month is None:
+            return Response({"detail": "Switch over to envelopes first."}, status=400)
+        if start_month is None:
+            return Response({"start_month": "Envelopes need a start month; it can be moved, not cleared."}, status=400)
+        removed = PotFill.objects.filter(month__lt=start_month).select_related("category").order_by("month", "category__name")
+        if removed and not request.data.get("confirm"):
+            return Response(
+                {
+                    "detail": f"Fills before {start_month:%B %Y} will be removed.",
+                    "fills_removed": [
+                        {
+                            "category_id": f.category_id,
+                            "category_name": f.category.name,
+                            "month": _format_month(f.month),
+                            "amount_cents": f.amount_cents,
+                        }
+                        for f in removed
+                    ],
+                },
+                status=400,
+            )
+        with transaction.atomic():
+            removed.delete()
+            settings.start_month = start_month
+            settings.save()
+        return Response(settings_response(settings))
+
+
+SWITCH_KINDS = {Category.BudgetKind.TOP_UP, Category.BudgetKind.ADD_MONTHLY}
+
+
+def income_suggestions(before):
+    """Categories that brought in more than they spent in the twelve months
+    before `before`, for the switch-over to offer as Income - see "Income
+    suggested at the switch-over". Covered subcategories spend from their
+    parent's pot, so they aren't offered; neither are pots with a rule."""
+    since = date(before.year - 1, before.month, 1)
+    categories = list(budgeted_categories().select_related("parent"))
+    net = {
+        r["category_id"]: r["total"]
+        for r in Transaction.objects.counted_rows().excluding_adjustments()
+        .filter(category__in=categories, date__gte=since, date__lt=before)
+        .values("category_id").annotate(total=Sum("amount_cents"))
+    }
+    return [
+        {"category_id": c.id, "category_name": c.name, "parent_name": c.parent.name if c.parent else None,
+         "in_cents": net[c.id]}
+        for c in sorted(categories, key=lambda c: (c.parent.name.lower() if c.parent else "", c.name.lower()))
+        if net.get(c.id, 0) > 0
+        and c.budget_kind == Kind.MANUAL
+        and not (c.parent is not None and (c.parent.covers_subcategories or c.parent.budget_kind == Kind.INCOME))
+    ]
+
+
+def settings_response(settings, before=None):
+    monthly = []
+    income = []
+    if settings.start_month is None:
+        this_month = utils.today().replace(day=1)
+        income = income_suggestions(before or add_months(this_month, 1))
+        amounts, _ = monthly_limits(utils.today().replace(day=1), loan_lines={})
+        monthly = [
+            {"category_id": c.id, "category_name": c.name, "amount_cents": amounts.get(c.id), "kind": c.budget_kind}
+            for c in budgeted_categories().filter(budget_kind__in=SWITCH_KINDS).order_by("name")
+        ]
+    return {
+        "start_month": _format_month(settings.start_month),
+        "removed_caps": settings.removed_caps,
+        "monthly": monthly,
+        "income_suggestions": income,
+        # What To assign starts with: all the Everyday and Savings money,
+        # for the switch-over's "Good to know".
+        "budget_money_cents": budget_money() if settings.start_month is None else None,
+    }
+
+
+class SwitchOverView(APIView):
+    """POST {start_month, kinds: {category id: "top_up" | "add_monthly"},
+    income: [category id]}: start envelopes, every pot empty, the listed
+    categories Income - see "Switching over to envelopes" and "Income
+    suggested at the switch-over"."""
+
+    def post(self, request):
         settings = BudgetSettings.load()
-        settings.start_month = start_month
-        settings.save()
-        return Response({"start_month": _format_month(start_month)})
+        if settings.start_month is not None:
+            return Response({"detail": "Envelopes have started already."}, status=400)
+        try:
+            start_month = parse_month(request.data.get("start_month"))
+        except ValueError as exc:
+            return Response({"start_month": str(exc)}, status=400)
+        if start_month is None:
+            return Response({"start_month": "Choose the month envelopes start in."}, status=400)
+        kinds = request.data.get("kinds") or {}
+        if not isinstance(kinds, dict) or any(k not in SWITCH_KINDS for k in kinds.values()):
+            return Response({"kinds": "Each monthly budget tops up to or adds its amount."}, status=400)
+        monthly = {c.id: c for c in budgeted_categories().filter(budget_kind__in=SWITCH_KINDS)}
+        income_ids = request.data.get("income") or []
+        if not isinstance(income_ids, list) or not all(isinstance(i, int) for i in income_ids):
+            return Response({"income": "A list of category ids."}, status=400)
+        income = list(budgeted_categories().filter(id__in=income_ids).select_related("parent"))
+        if len(income) != len(set(income_ids)):
+            return Response({"income": "Not every category to make Income exists."}, status=400)
+        for category in income:
+            conflict = income_conflict(category)
+            if conflict:
+                return Response({"income": conflict}, status=400)
+        with transaction.atomic():
+            for category_id, kind in kinds.items():
+                category = monthly.get(int(category_id)) if str(category_id).isdigit() else None
+                if category is None:
+                    return Response({"kinds": f"No monthly budget {category_id}."}, status=400)
+                if category.budget_kind != kind:
+                    category.budget_kind = kind
+                    category.save(update_fields=["budget_kind", "updated_at"])
+            for category in income:
+                make_income(category)
+            PotFill.objects.all().delete()
+            settings.start_month = start_month
+            settings.save()
+        return Response(settings_response(settings))

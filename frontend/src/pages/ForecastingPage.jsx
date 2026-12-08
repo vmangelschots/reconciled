@@ -60,7 +60,7 @@ function errorText(e) {
 
 /**
  * The forecast: the Everyday money over 30 or 90 days, or net worth over 1,
- * 3 or 5 years, from bills, loans, budgets and expected items - see
+ * 3 or 5 years, from bills, loans, pots and expected items - see
  * openspec/specs/forecasting. The view and horizon live in the address.
  */
 export function ForecastingPage() {
@@ -184,7 +184,7 @@ function ForecastSummary({ forecast, hasExpected, onAddIncome }) {
         <Stat label={`In ${horizonDays} days`} size="sm" value={whole(end.balance_cents)} detail={formatDayMonth(end.date)} />
       </div>
       <div className="flex flex-col gap-1 text-xs text-ink-muted">
-        <span>Bills, loans, budgets and expected items. Spending without a budget isn&apos;t included.</span>
+        <span>Bills, loans, pots and expected items. Pots without a rule aren&apos;t included.</span>
         {stale && <span className="text-warning">{stale}</span>}
       </div>
       {!hasIncome && hasExpected && <NoIncomeNote onAddIncome={onAddIncome} />}
@@ -238,7 +238,7 @@ function NetWorthSummary({ forecast, years, hasExpected, onAddIncome }) {
       </div>
       <div className="flex flex-col gap-1 text-xs text-ink-muted">
         <span>
-          Bills, loans, budgets and expected items. Loans count their interest; moving money between your accounts,
+          Bills, loans, pots and expected items. Loans count their interest; moving money between your accounts,
           investments and property don&apos;t change it.
         </span>
         {stale && <span className="text-warning">{stale}</span>}
@@ -269,7 +269,7 @@ function itemCaption(item, missed) {
   else if (source === "installment") caption = `Loan · installment ${detail.number} of ${detail.of}`;
   else if (source === "target") caption = `Yearly · due ${formatDayMonth(detail.due)}`;
   else if (source === "budget") {
-    const kind = detail.kind === "yearly" ? "Yearly budget" : "Budget";
+    const kind = detail.kind === "yearly" ? "Yearly pot" : "Pot";
     caption = `${kind} · ${whole(detail.total_cents)} left, spread to ${formatDayMonth(detail.until)}`;
   } else caption = `Expected · ${detail.category ?? `→ ${detail.account}`}`;
   if (missed) return "Missed · not counted";

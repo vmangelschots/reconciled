@@ -6,14 +6,16 @@ import { Stepper } from "./Stepper";
  * uses. It never moves past the current month in local time. `short`
  * renders "Oct 2026" for tight headers.
  */
-export function MonthSwitcher({ month, onChange, short = false }) {
+// `last` is the latest month offered: the current one unless given (the
+// Budgets page fills months ahead).
+export function MonthSwitcher({ month, onChange, short = false, last }) {
   return (
     <Stepper
       label={monthLabel(month, { short })}
       unit="month"
       onPrevious={() => onChange(shiftMonth(month, -1))}
       onNext={() => onChange(shiftMonth(month, 1))}
-      nextDisabled={month >= currentMonth()}
+      nextDisabled={month >= (last ?? currentMonth())}
     />
   );
 }

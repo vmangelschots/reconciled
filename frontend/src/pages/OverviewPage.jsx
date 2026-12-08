@@ -11,7 +11,7 @@ import {
   RotateCcw,
   Upload,
 } from "lucide-react";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getOverview } from "../api/overview";
 import { getCategorySpending, getEverydayBalance, getNetWorth } from "../api/reports";
@@ -31,14 +31,15 @@ import { BankSyncStatus } from "../components/BankSyncStatus";
 import { useBankSync } from "../bankSync/BankSyncContext";
 import { Panel } from "../components/ui/Panel";
 import { PillSwitch } from "../components/ui/PillSwitch";
-import { ProgressBar } from "../components/ui/ProgressBar";
+import { StatusBadge } from "../components/ui/StatusBadge";
 import { Stat } from "../components/ui/Stat";
 import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useReport } from "../hooks/useReport";
 import { cn } from "../lib/cn";
 import { formatShortDate } from "../lib/dates";
 import { freshness, plural, staleImports } from "../lib/importFreshness";
-import { billWarning, budgetExtras, categoryWarning, perDayCents, yearlyWarning } from "../lib/budgetOverview";
+import { billWarning } from "../lib/budgetOverview";
+import { envelopeWarnings } from "../lib/envelopes";
 import { formatMoney, formatMoneyWhole } from "../lib/money";
 import { currentMonth, monthLabel, monthName } from "../lib/months";
 import { formatDayMonth } from "../lib/yearlyBudgets";
@@ -116,57 +117,44 @@ function BalanceTile({ data, month, isCurrent }) {
   );
 }
 
-function BudgetTile({ budget }) {
-  const yearlySpent = budget.yearly_spent_cents ?? 0;
-  const extras = budgetExtras({ ...budget, yearly_spent_cents: yearlySpent });
-
-  if (!budget.has_limits) {
-    const spent = budget.spent_cents + budget.outside_cents + budget.uncategorized_cents + yearlySpent;
+// The envelopes tile: the Budgets headline's figures - see specs/overview,
+// "Envelopes tile". Before the start month, the month's spending.
+function EnvelopesTile({ envelopes, month }) {
+  if (!envelopes.started) {
     return (
-      <Stat label="Spent" value={whole(spent)}>
+      <Stat label="Spent" value={whole(envelopes.spent_cents)}>
         <Link to="/budgets" className="text-sm text-accent hover:underline">
-          Set budgets →
+          Start envelopes →
         </Link>
       </Stat>
     );
   }
-
-  const left = budget.limit_cents - budget.spent_cents;
-  // Bills not paid yet are spoken for, so they don't count as left per day.
-  const perDay = perDayCents(left - (budget.bills_unpaid_cents ?? 0), budget.days_left);
+  const toAssign = envelopes.to_assign_cents;
   return (
     <Stat
-      label="Budget"
-     
+      label="To assign"
+      tone={toAssign < 0 ? "critical" : "default"}
       value={
-        <>
-          {whole(budget.spent_cents)}
-          <span className="text-base font-normal text-ink-muted"> of {whole(budget.limit_cents)}</span>
-        </>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span data-testid="tile-to-assign">{whole(toAssign)}</span>
+          {envelopes.shortfall_cents > 0 && (
+            <StatusBadge tone="critical">{whole(envelopes.shortfall_cents)} short</StatusBadge>
+          )}
+        </span>
       }
     >
-      <ProgressBar
-        className="my-2"
-        label="Budget spent"
-        value={budget.spent_cents}
-        max={budget.limit_cents}
-        marker={budget.marker}
-      />
-      <span className={cn("text-sm", left < 0 ? "text-critical" : "text-ink-secondary")}>
-        {left < 0 ? `${whole(-left)} over` : `${whole(left)} left`}
-        {perDay != null && ` · ${whole(perDay)} a day`}
+      <span className="sr-only">{`${whole(toAssign)} to assign`}</span>
+      <span className="num text-sm text-ink-secondary">
+        {whole(envelopes.filled_cents)} filled · {whole(envelopes.spent_cents)} spent
       </span>
-      {extras.length > 0 && (
-        // Each piece stays on one line, so the line only breaks between them.
-        <span className="flex flex-wrap gap-x-1 text-xs text-ink-muted">
-          {extras.map((extra, i) => (
-            <Fragment key={extra}>
-              {i > 0 && " "}
-              <span className="whitespace-nowrap">{i > 0 ? `· ${extra}` : extra}</span>
-            </Fragment>
-          ))}
-        </span>
+      {envelopes.waiting_cents !== 0 && (
+        <Link to="/review" className="text-sm text-ink-secondary hover:underline">
+          {whole(envelopes.waiting_cents)} waiting for a category →
+        </Link>
       )}
+      <Link to={`/budgets?month=${month}`} className="text-sm text-accent hover:underline">
+        Budgets →
+      </Link>
     </Stat>
   );
 }
@@ -215,7 +203,7 @@ function staleImportItem(accounts) {
 }
 
 function attentionItems(data, month, isCurrent) {
-  const { attention, budget } = data;
+  const { attention, envelopes } = data;
   const items = [];
   if (attention.review_count > 0) {
     items.push({
@@ -233,21 +221,23 @@ function attentionItems(data, month, isCurrent) {
       icon: <Tag className="h-4 w-4" />,
       primary:
         `${attention.uncategorized_count} uncategorized` +
-        (budget.uncategorized_cents > 0 ? ` (${whole(budget.uncategorized_cents)} ${when})` : ""),
+        (envelopes.uncategorized_cents > 0 ? ` (${whole(envelopes.uncategorized_cents)} ${when})` : ""),
     });
   }
-  for (const c of attention.categories) {
-    const { primary, secondary, critical } = categoryWarning(c);
+  for (const w of envelopeWarnings(attention)) {
     items.push({
-      key: `category-${c.id}`,
-      to: `/budgets?month=${month}`,
-      icon: <AlertTriangle className={cn("h-4 w-4", critical ? "text-critical" : "text-warning")} />,
-      primary,
-      secondary,
-      tone: critical ? "text-critical" : undefined,
+      key: w.key,
+      to: `/budgets?month=${w.kind === "shortfall" ? currentMonth() : month}`,
+      icon: w.upcoming ? (
+        <CalendarClock className="h-4 w-4 text-ink-muted" />
+      ) : (
+        <AlertTriangle className="h-4 w-4 text-critical" />
+      ),
+      primary: w.primary,
+      secondary: w.secondary,
+      tone: w.critical ? "text-critical" : undefined,
     });
   }
-  for (const y of attention.yearly ?? []) items.push(yearlyItem(y, month));
   for (const b of attention.bills ?? []) items.push(billItem(b, month));
   for (const loan of attention.missed_loans ?? []) items.push(missedLoanItem(loan));
   if (attention.bank_sync_stopped) items.push(syncStoppedItem());
@@ -300,8 +290,7 @@ function missedLoanItem(loan) {
   };
 }
 
-// A yearly budget or target that needs attention - see specs/overview,
-// "Yearly warnings".
+// A missed bill - see specs/bill-budgets.
 function billItem(b, month) {
   const { primary, secondary } = billWarning(b);
   return {
@@ -314,22 +303,6 @@ function billItem(b, month) {
   };
 }
 
-function yearlyItem(y, month) {
-  const { primary, secondary, critical, upcoming } = yearlyWarning(y, month.slice(0, 4));
-  return {
-    key: `yearly-${y.id}`,
-    to: `/budgets?month=${month}`,
-    icon:
-      upcoming ? (
-        <CalendarClock className="h-4 w-4 text-ink-muted" />
-      ) : (
-        <AlertTriangle className={cn("h-4 w-4", critical ? "text-critical" : "text-warning")} />
-      ),
-    primary,
-    secondary,
-    tone: critical ? "text-critical" : undefined,
-  };
-}
 
 function NeedsAttention({ data, month, isCurrent }) {
   const items = attentionItems(data, month, isCurrent);
@@ -524,8 +497,8 @@ export function OverviewPage() {
         <Panel aria-label="Balance summary" loading={tileLoading} error={overviewError}>
           {data && <BalanceTile data={data} month={month} isCurrent={isCurrent} />}
         </Panel>
-        <Panel aria-label="Budget" loading={tileLoading} error={overviewError}>
-          {data && <BudgetTile budget={data.budget} />}
+        <Panel aria-label="Envelopes" loading={tileLoading} error={overviewError}>
+          {data && <EnvelopesTile envelopes={data.envelopes} month={month} />}
         </Panel>
         <Panel aria-label="Accounts" loading={tileLoading} error={overviewError}>
           {data && (

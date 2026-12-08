@@ -18,10 +18,17 @@ context: |
   React frontend. Should be Docker-deployable for self-hosting, in the
   spirit of Firefly III.
 
-  Budgeting model: traditional category budgeting, not zero-based envelope
-  budgeting. Each category gets a monthly spending limit. On top of that,
-  a PocketSmith-style cash-flow forecast projects future account balances
-  forward from recurring transactions/bills and scheduled income.
+  Budgeting model: envelope budgeting (see openspec/specs/envelopes). From a
+  start month, Everyday and Savings money is To assign. Every category is a
+  pot, filled each month by its rule (Top up to, Add each month, Save up to,
+  Yearly, By date or Bills) or, without a rule, by hand or by Fill all
+  covering what it spent; balances carry over. Income categories have no pot:
+  their money goes into To assign. A parent with a rule is one pot covering
+  its subcategories; otherwise it groups their pots. A pot can go
+  below zero; the shortfall says how much money is missing. Fills are
+  bookkeeping only: no money moves between accounts. On top of that, a
+  PocketSmith-style cash-flow forecast projects future account balances
+  forward from bills, loans, pots and scheduled income.
 
   Transaction entry: CSV and OFX file import (upload a bank export, map
   columns, dedupe against existing transactions) and bank sync through

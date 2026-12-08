@@ -1,5 +1,6 @@
 """The year plans API - see openspec/specs/year-plans."""
 
+from budgets.fixtures import make_limit
 from datetime import date
 from unittest.mock import patch
 
@@ -13,7 +14,7 @@ from households.testing import TestCase
 from transactions.models import Transaction
 
 from .models import Bill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBudget, YearlyBudget, YearPlan
-from .summary import budget_rows, monthly_limits
+from .summary import monthly_limits
 
 
 def limit(category, month):
@@ -32,9 +33,9 @@ class PlanApiCase(TestCase):
         BudgetSettings.objects.create(pk=1)
         self.account = Account.objects.create(name="Crelan", account_type="checking", starting_balance_cents=0)
         self.groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=self.groceries, limit_cents=65000)
+        make_limit(category=self.groceries, limit_cents=65000)
         self.holidays = Category.objects.create(name="Holidays")
-        CategoryLimit.objects.create(category=self.holidays, limit_cents=25000)
+        make_limit(category=self.holidays, limit_cents=25000)
         self.income = Category.objects.create(name="Income")
 
     def create(self, year=2027, **data):
@@ -86,22 +87,22 @@ class DraftTests(PlanApiCase):
         plan = self.create()
 
         self.assertEqual((plan.name, plan.from_month), ("Rest of 2027", 7))
-        response = self.set_budget(plan, self.groceries, kind="monthly", default_cents=55000, months={"5": 70000})
+        response = self.set_budget(plan, self.groceries, kind="top_up", default_cents=55000, months={"5": 70000})
         self.assertEqual(response.status_code, 400)
-        response = self.set_budget(plan, self.groceries, kind="monthly", default_cents=55000, months={"12": 80000})
+        response = self.set_budget(plan, self.groceries, kind="top_up", default_cents=55000, months={"12": 80000})
         self.assertEqual(response.status_code, 200)
 
     def test_earlier_months_stay_real(self):
         self.today = date(2027, 6, 14)
         plan = self.create()
-        self.set_budget(plan, self.groceries, kind="monthly", default_cents=55000)
+        self.set_budget(plan, self.groceries, kind="top_up", default_cents=55000)
 
         self.assertEqual(self.rows(plan)["Groceries"]["plan_cents"], 6 * 65000 + 6 * 55000)
 
     def test_from_july_to_september(self):
         self.today = date(2027, 6, 14)
         plan = self.create()
-        self.set_budget(plan, self.groceries, kind="monthly", default_cents=55000, months={"8": 90000})
+        self.set_budget(plan, self.groceries, kind="top_up", default_cents=55000, months={"8": 90000})
 
         self.client.patch(reverse("plan-detail", args=[plan.id]), {"from_month": 9}, format="json")
 
@@ -135,7 +136,7 @@ class DraftTests(PlanApiCase):
     def test_the_list(self):
         lean = self.create(name="Lean")
         car = self.create(name="New car")
-        self.set_budget(car, self.groceries, kind="monthly", default_cents=60000)
+        self.set_budget(car, self.groceries, kind="top_up", default_cents=60000)
 
         listing = self.client.get(reverse("plan-list"), {"year": 2027}).json()
 
@@ -150,7 +151,7 @@ class DraftTests(PlanApiCase):
     def test_from_current_to_a_draft(self):
         plan = self.create()
 
-        response = self.set_budget(plan, self.groceries, kind="monthly", default_cents=60000)
+        response = self.set_budget(plan, self.groceries, kind="top_up", default_cents=60000)
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.rows(plan)["Groceries"]["change_cents"], -60000)
@@ -166,7 +167,7 @@ class DraftEditTests(PlanApiCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.rows(self.plan)["Holidays"]["kind"], "yearly")
-        self.assertEqual(Category.objects.get(pk=self.holidays.pk).budget_kind, "monthly")
+        self.assertEqual(Category.objects.get(pk=self.holidays.pk).budget_kind, "top_up")
 
     def test_remove_a_budget_in_a_draft(self):
         response = self.client.delete(reverse("plan-category-budget", args=[self.plan.id, self.holidays.id]))
@@ -188,7 +189,7 @@ class DraftEditTests(PlanApiCase):
             payment_category=house,
         )
 
-        response = self.set_budget(self.plan, house, kind="monthly", default_cents=1000)
+        response = self.set_budget(self.plan, house, kind="top_up", default_cents=1000)
         self.assertEqual(response.status_code, 400)
         row = self.rows(self.plan)["House A"]
         self.assertTrue(row["locked"])
@@ -196,14 +197,14 @@ class DraftEditTests(PlanApiCase):
         self.assertEqual(len([m for m in row["months"] if m]), 12)
 
     def test_december_groceries(self):
-        self.set_budget(self.plan, self.groceries, kind="monthly", default_cents=60000, months={"12": 80000})
+        self.set_budget(self.plan, self.groceries, kind="top_up", default_cents=60000, months={"12": 80000})
 
         row = self.rows(self.plan)["Groceries"]
         self.assertEqual((row["plan_cents"], row["exceptions"]), (740000, {"12": 80000}))
 
     def test_back_to_the_default(self):
-        self.set_budget(self.plan, self.groceries, kind="monthly", default_cents=60000, months={"12": 80000})
-        self.set_budget(self.plan, self.groceries, kind="monthly", default_cents=60000, months={"12": 60000})
+        self.set_budget(self.plan, self.groceries, kind="top_up", default_cents=60000, months={"12": 80000})
+        self.set_budget(self.plan, self.groceries, kind="top_up", default_cents=60000, months={"12": 60000})
 
         self.assertEqual(self.rows(self.plan)["Groceries"]["exceptions"], {})
 
@@ -220,7 +221,7 @@ class DraftEditTests(PlanApiCase):
 
         bill = Bill.objects.get(category=gym)
         self.assertEqual((bill.from_month, bill.until_month), (date(2027, 1, 1), date(2027, 12, 1)))
-        self.assertIsNone(budget_rows(date(2028, 1, 1))[[r["category_name"] for r in budget_rows(date(2028, 1, 1))].index("Gym")]["limit_cents"])
+        self.assertNotIn(gym.id, monthly_limits(date(2028, 1, 1), loan_lines={})[0])
 
     def test_use_the_new_value(self):
         CategoryLimit.objects.filter(category=self.groceries).update(limit_cents=70000)
@@ -246,7 +247,7 @@ class DraftEditTests(PlanApiCase):
         self.assertEqual(car_fund.yearly_budgets.count(), 0)
 
     def test_a_draft_doesnt_touch_the_budget(self):
-        self.set_budget(self.plan, self.groceries, kind="monthly", default_cents=50000)
+        self.set_budget(self.plan, self.groceries, kind="top_up", default_cents=50000)
         self.client.put(
             reverse("plan-category-bills", args=[self.plan.id, self.holidays.id]),
             {"bills": [{"name": "Trip", "day": 1, "amount_cents": 3000}]},
@@ -254,14 +255,14 @@ class DraftEditTests(PlanApiCase):
         )
 
         self.assertEqual(limit(self.groceries, date(2027, 3, 1)), 65000)
-        self.assertEqual(Category.objects.get(pk=self.holidays.pk).budget_kind, "monthly")
+        self.assertEqual(Category.objects.get(pk=self.holidays.pk).budget_kind, "top_up")
         self.assertFalse(Bill.objects.exists())
 
     def test_an_applied_plan_is_read_only(self):
-        self.set_budget(self.plan, self.groceries, kind="monthly", default_cents=60000)
+        self.set_budget(self.plan, self.groceries, kind="top_up", default_cents=60000)
         self.apply(self.plan)
 
-        self.assertEqual(self.set_budget(self.plan, self.groceries, kind="monthly", default_cents=1).status_code, 400)
+        self.assertEqual(self.set_budget(self.plan, self.groceries, kind="top_up", default_cents=1).status_code, 400)
         self.assertEqual(self.client.delete(reverse("plan-detail", args=[self.plan.id])).status_code, 400)
 
 
@@ -331,13 +332,13 @@ class ApplyTests(PlanApiCase):
     def setUp(self):
         super().setUp()
         self.transport = Category.objects.create(name="Transport")
-        self.transport_limit = CategoryLimit.objects.create(category=self.transport, limit_cents=12000)
+        self.transport_limit = make_limit(category=self.transport, limit_cents=12000)
         self.streaming = Category.objects.create(name="Streaming", budget_kind="bills")
         Bill.objects.create(category=self.streaming, name="Netflix", day=5, amount_cents=1799, from_month=date(2026, 1, 1))
         self.plan = self.create(name="Lean")
 
     def lean(self):
-        self.set_budget(self.plan, self.groceries, kind="monthly", default_cents=60000)
+        self.set_budget(self.plan, self.groceries, kind="top_up", default_cents=60000)
         self.set_budget(self.plan, self.holidays, kind="yearly", amount_cents=300000)
         self.client.put(
             reverse("plan-category-bills", args=[self.plan.id, self.streaming.id]),
@@ -370,7 +371,7 @@ class ApplyTests(PlanApiCase):
         self.preview(self.plan)
 
         self.assertEqual(limit(self.groceries, date(2027, 1, 1)), 65000)
-        self.assertEqual(Category.objects.get(pk=self.holidays.pk).budget_kind, "monthly")
+        self.assertEqual(Category.objects.get(pk=self.holidays.pk).budget_kind, "top_up")
 
     def test_nothing_to_apply(self):
         preview = self.preview(self.plan).json()
@@ -380,7 +381,7 @@ class ApplyTests(PlanApiCase):
 
     def test_next_years_draft_applied_in_november(self):
         self.lean()
-        self.set_budget(self.plan, self.holidays, kind="monthly", default_cents=25000)
+        self.set_budget(self.plan, self.holidays, kind="top_up", default_cents=25000)
 
         self.assertEqual(self.apply(self.plan).status_code, 200)
 
@@ -407,7 +408,7 @@ class ApplyTests(PlanApiCase):
     def test_applied_from_july(self):
         self.today = date(2027, 6, 14)
         plan = self.create()
-        self.set_budget(plan, self.groceries, kind="monthly", default_cents=55000)
+        self.set_budget(plan, self.groceries, kind="top_up", default_cents=55000)
 
         self.apply(plan)
 
@@ -416,8 +417,8 @@ class ApplyTests(PlanApiCase):
         self.assertEqual(limit(self.groceries, date(2028, 2, 1)), 55000)
 
     def test_an_exception_replaced(self):
-        CategoryLimit.objects.create(category=self.groceries, month=date(2027, 12, 1), limit_cents=90000)
-        self.set_budget(self.plan, self.groceries, kind="monthly", default_cents=65000, months={"12": 80000})
+        make_limit(category=self.groceries, month=date(2027, 12, 1), limit_cents=90000)
+        self.set_budget(self.plan, self.groceries, kind="top_up", default_cents=65000, months={"12": 80000})
 
         preview = self.preview(self.plan).json()
         self.assertEqual(preview["changes"][0]["exceptions"], {"set": [12], "removed": []})
@@ -428,7 +429,7 @@ class ApplyTests(PlanApiCase):
     def test_from_this_month(self):
         self.today = date(2027, 6, 14)
         plan = self.create()
-        self.set_budget(plan, self.groceries, kind="monthly", default_cents=55000)
+        self.set_budget(plan, self.groceries, kind="top_up", default_cents=55000)
         Transaction.objects.create(account=self.account, date=date(2027, 6, 3), amount_cents=-42000, payee="x",
                                    category=self.groceries)
 
@@ -439,7 +440,7 @@ class ApplyTests(PlanApiCase):
     def test_a_month_that_has_passed(self):
         self.today = date(2027, 6, 14)
         plan = self.create()
-        self.set_budget(plan, self.groceries, kind="monthly", default_cents=55000)
+        self.set_budget(plan, self.groceries, kind="top_up", default_cents=55000)
 
         self.assertEqual(self.apply(plan, 3).status_code, 400)
         self.assertEqual(limit(self.groceries, date(2027, 3, 1)), 65000)
@@ -466,7 +467,7 @@ class ApplyTests(PlanApiCase):
     def test_the_record(self):
         self.today = date(2027, 6, 12)
         plan = self.create()
-        self.set_budget(plan, self.groceries, kind="monthly", default_cents=55000)
+        self.set_budget(plan, self.groceries, kind="top_up", default_cents=55000)
         self.apply(plan)
 
         listing = self.client.get(reverse("plan-list"), {"year": 2027}).json()
@@ -504,11 +505,56 @@ class ReviewFollowUpTests(PlanApiCase):
     def test_lean_exists(self):
         lean = self.create(name="Lean")
         hobbies = Category.objects.create(name="Hobbies")
-        CategoryLimit.objects.create(category=hobbies, limit_cents=5000)
+        make_limit(category=hobbies, limit_cents=5000)
 
-        response = self.set_budget(lean, hobbies, kind="monthly", default_cents=4000)
+        response = self.set_budget(lean, hobbies, kind="top_up", default_cents=4000)
 
         self.assertEqual(response.status_code, 200)
         row = self.rows(lean)["Hobbies"]
         self.assertEqual((row["plan_cents"], row["change_cents"]), (48000, -12000))
         self.assertIsNone(row["changed_since_copy"])
+
+
+class EnvelopeRulesInDraftsTests(PlanApiCase):
+    """Year plans for the envelope rules - see openspec/specs/year-plans."""
+
+    def setUp(self):
+        super().setUp()
+        self.plan = self.create(name="2027 plan")
+        self.electricity = Category.objects.create(name="Electricity")
+
+    def test_save_up_to_in_a_draft(self):
+        response = self.set_budget(self.plan, self.electricity, kind="save_up", default_cents=30000, cap_cents=160000)
+        self.assertEqual(response.status_code, 200, response.content)
+        row = self.rows(self.plan)["Electricity"]
+        self.assertEqual((row["kind"], row["default_cents"], row["cap_cents"]), ("save_up", 30000, 160000))
+        # Saved up again each year: twelve months of 300.00.
+        self.assertEqual(row["plan_cents"], 360000)
+        self.assertEqual(Category.objects.get(pk=self.electricity.pk).budget_kind, "manual")
+
+    def test_a_maximum_below_the_amount(self):
+        response = self.set_budget(self.plan, self.electricity, kind="save_up", default_cents=30000, cap_cents=10000)
+        self.assertEqual(response.status_code, 400)
+
+    def test_applying_writes_the_maximum(self):
+        self.set_budget(self.plan, self.electricity, kind="save_up", default_cents=30000, cap_cents=160000)
+        self.assertEqual(self.apply(self.plan).status_code, 200)
+        self.electricity.refresh_from_db()
+        limit = CategoryLimit.objects.get(category=self.electricity, month=None)
+        self.assertEqual(
+            (self.electricity.budget_kind, limit.limit_cents, limit.cap_cents), ("save_up", 30000, 160000)
+        )
+
+    def test_a_pot_on_a_parent_or_its_subcategories(self):
+        restaurant = Category.objects.create(name="Restaurant", parent=self.groceries)
+        response = self.set_budget(self.plan, restaurant, kind="add_monthly", default_cents=1000)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("Groceries holds the rule", response.json()["detail"])
+
+    def test_a_manual_pot_has_no_plan(self):
+        garden = Category.objects.create(name="Garden")
+        self.assertEqual(self.set_budget(self.plan, garden, kind="manual").status_code, 200)
+        self.assertEqual(self.rows(self.plan)["Garden"]["plan_cents"], 0)
+        self.assertEqual(
+            self.client.get(reverse("plan-apply", args=[self.plan.id])).status_code, 200
+        )

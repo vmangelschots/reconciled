@@ -14,7 +14,8 @@ from django.db import transaction
 
 from accounts.models import Account, Loan
 from backup.format import clear_household
-from budgets.models import Bill, Category, CategoryLimit, YearlyBudget
+from budgets.fills import fill_all
+from budgets.models import Bill, BudgetSettings, Category, CategoryLimit, YearlyBudget
 from households.context import household_context
 from households.models import Household, Membership
 from transactions.models import Transaction
@@ -85,6 +86,12 @@ class Command(BaseCommand):
     # seed_demo is for demo data only; nothing here is meant to be private.
 
 
+def _months_back(month, count):
+    for _ in range(count):
+        month = (month - timedelta(days=1)).replace(day=1)
+    return month
+
+
 def _seed_rows():
     today = date.today()
     month = today.replace(day=1)
@@ -106,7 +113,7 @@ def _seed_rows():
         category=streaming,
     )
 
-    groceries = Category.objects.create(name="Groceries")
+    groceries = Category.objects.create(name="Groceries", budget_kind="top_up")
     CategoryLimit.objects.create(category=groceries, limit_cents=60000)
     Transaction.objects.create(
         account=crelan, date=month, amount_cents=-38000, payee="Delhaize", category=groceries
@@ -114,9 +121,10 @@ def _seed_rows():
 
     holidays = Category.objects.create(name="Holidays", budget_kind="yearly")
     YearlyBudget.objects.create(category=holidays, from_year=today.year, amount_cents=300000)
+    # Booked before envelopes start, so only Medical ends up below zero.
     Transaction.objects.create(
         account=crelan,
-        date=date(today.year, 1, 3),
+        date=_months_back(month, 4).replace(day=3),
         amount_cents=-250000,
         payee="Flights",
         category=holidays,
@@ -127,7 +135,31 @@ def _seed_rows():
         category=insurance, from_year=today.year, amount_cents=64000, due_month=1, due_day=15
     )
 
-    Category.objects.create(name="Salary")
+    # Medical adds a little each month; a bill this month takes it below zero.
+    medical = Category.objects.create(name="Medical", budget_kind="add_monthly")
+    CategoryLimit.objects.create(category=medical, limit_cents=5000)
+    Transaction.objects.create(
+        account=crelan, date=month.replace(day=min(2, today.day)), amount_cents=-32000, payee="Dentist",
+        category=medical,
+    )
+
+    electricity = Category.objects.create(name="Electricity", budget_kind="save_up")
+    CategoryLimit.objects.create(category=electricity, limit_cents=30000, cap_cents=160000)
+
+    # Salary is Income: it goes to To assign, not into a pot.
+    Category.objects.create(name="Salary", budget_kind="income")
+
+    # Pots without a rule, under a parent that groups them: Fill all covers
+    # what they spend - see openspec/specs/fill-rules, "No rule".
+    home = Category.objects.create(name="Home")
+    garden = Category.objects.create(name="Garden", parent=home)
+    Category.objects.create(name="Furniture", parent=home)
+    gifts = Category.objects.create(name="Gifts")
+    for months_back, cents, payee, category in ((1, -4500, "Tuincentrum", garden), (2, -2500, "Bookshop", gifts)):
+        Transaction.objects.create(
+            account=crelan, date=_months_back(month, months_back).replace(day=12), amount_cents=cents, payee=payee,
+            category=category,
+        )
     house = Account.objects.create(name="House A", account_type="loan", starting_balance_cents=-9000000)
     Loan.objects.create(
         account=house,
@@ -138,3 +170,12 @@ def _seed_rows():
         paid_from=crelan,
         setup_date=today,
     )
+
+    # Envelopes started three months back, each month filled as its rules
+    # propose - see openspec/specs/demo-environment.
+    start = _months_back(month, 3)
+    BudgetSettings.objects.update_or_create(defaults={"start_month": start})
+    filling = start
+    while filling <= month:
+        fill_all(filling)
+        filling = (filling + timedelta(days=32)).replace(day=1)

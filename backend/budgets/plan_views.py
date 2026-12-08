@@ -16,7 +16,7 @@ from transactions.loans import sync_loans
 from . import utils
 from .apply import apply_plan
 from .loan_categories import loan_categories
-from .models import Category, IncomeLine, PlanBudget, YearPlan
+from .models import AMOUNT_KINDS, Category, IncomeLine, PlanBudget, YearPlan
 from .plan_edits import (
     PlanError,
     check_editable,
@@ -29,7 +29,8 @@ from .plan_edits import (
 from .plans import YEARLY_KINDS, add_months, budgeted_categories, current_plan_row, spent_by_category, year_view
 from .utils import parse_due
 
-KINDS = {"monthly", "yearly", "target", "bills"}
+# Income is set in the budget itself, never in a draft.
+KINDS = set(Category.BudgetKind.values) - {Category.BudgetKind.INCOME}
 
 
 def plan_meta(plan):
@@ -240,7 +241,7 @@ class PlanCategoryView(PlanCategoryBase):
             self._guard(plan, category, today)
             kind = request.data.get("kind")
             if kind not in KINDS:
-                raise PlanError("Must be monthly, yearly, target or bills.")
+                raise PlanError("Must be one of: " + ", ".join(sorted(KINDS)) + ".")
             due = None
             if kind == "target":
                 try:
@@ -261,6 +262,7 @@ class PlanCategoryView(PlanCategoryBase):
                     months=months,
                     amount_cents=_int(request.data.get("amount_cents"), "amount_cents", 0, required=False),
                     due=due,
+                    cap_cents=_int(request.data.get("cap_cents"), "cap_cents", 0, required=False),
                 )
         except PlanError as exc:
             return refused(exc)
@@ -378,7 +380,7 @@ def _changed_since_copy(plan):
     view = year_view(plan.year, utils.today(), plan)
     return [
         {"category_id": r["category_id"], "category_name": r["category_name"], **r["changed_since_copy"],
-         "draft_cents": r["default_cents"] if r["kind"] == "monthly" else r["amount_cents"] if r["kind"] in YEARLY_KINDS else r["plan_cents"]}
+         "draft_cents": r["default_cents"] if r["kind"] in AMOUNT_KINDS else r["amount_cents"] if r["kind"] in YEARLY_KINDS else r["plan_cents"]}
         for r in view["rows"]
         if r["changed_since_copy"]
     ]

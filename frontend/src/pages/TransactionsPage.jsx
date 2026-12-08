@@ -324,7 +324,10 @@ export function TransactionsPage() {
 
   async function handleInlineCategorySelect(transactionId, categoryId) {
     const previous = rowSnapshot(transactionId);
-    setRowCategory(transactionId, categoryId);
+    // The budget side of an external transfer keeps its link with a
+    // category (see the account-transfers spec); any other transfer ends.
+    const keeps = findRow(transactionId)?.transfer?.takes_category ? previous.transfer : null;
+    setRowCategory(transactionId, categoryId, undefined, keeps);
     try {
       await updateTransaction(transactionId, { category: categoryId });
       toast.success("Category updated.");
@@ -591,7 +594,7 @@ export function TransactionsPage() {
                       />
                     ) : (
                       <CategoryCombobox
-                        categories={categories}
+                        categories={t.transfer?.external && !t.transfer.takes_category ? [] : categories}
                         value={t.category}
                         onSelect={(categoryId) => handleInlineCategorySelect(t.id, categoryId)}
                         allowCreate
@@ -599,6 +602,7 @@ export function TransactionsPage() {
                         transferAccounts={transferTargets}
                         transferAccountId={t.transfer?.account_id ?? null}
                         transferAccountName={t.transfer?.account_name}
+                        transferTakesCategory={Boolean(t.transfer?.takes_category)}
                         direction={t.amount_cents < 0 ? "out" : "in"}
                         onSelectTransfer={(targetId) => handleInlineTransferSelect(t.id, targetId)}
                         suggestion={t.category_confirmed === false ? t.category_source : null}

@@ -1,7 +1,21 @@
 // Wording and small sums for the Year view - see specs/year-plans.
 import { formatMoneyWhole as whole } from "./money";
 
-export const KIND_NAME = { monthly: "monthly", yearly: "yearly", target: "on a date", bills: "bills", none: "no budget" };
+export const KIND_NAME = {
+  top_up: "Top up to",
+  add_monthly: "Add each month",
+  save_up: "Save up to",
+  monthly: "monthly",
+  yearly: "Yearly",
+  target: "By date",
+  bills: "Bills",
+  manual: "No rule",
+  none: "no rule",
+};
+
+// The rules with an amount a month, as the month view has them.
+export const AMOUNT_KINDS = ["top_up", "add_monthly", "save_up", "monthly"];
+const isMonthly = (kind) => AMOUNT_KINDS.includes(kind);
 
 // "Jan" .. "Dec" for month 1-12.
 export function shortMonth(month) {
@@ -36,11 +50,18 @@ export function actualPeriod(actual, year) {
 
 // What a row's plan reads as: "600 a month", "3,000 a year", "780 on 1 Mar".
 export function planCaption(row) {
-  if (row.kind === "monthly" && row.default_cents != null) {
+  if (isMonthly(row.kind) && row.default_cents != null) {
     const exceptions = Object.keys(row.exceptions ?? {}).length;
     const extra = exceptions ? ` · ${exceptions} ${exceptions === 1 ? "month differs" : "months differ"}` : "";
-    return `${whole(row.default_cents)} a month${extra}`;
+    const rule =
+      row.kind === "top_up"
+        ? `Top up to ${whole(row.default_cents)}`
+        : row.kind === "save_up" && row.cap_cents != null
+          ? `${whole(row.default_cents)} a month up to ${whole(row.cap_cents)}`
+          : `${whole(row.default_cents)} a month`;
+    return `${rule}${extra}`;
   }
+  if (row.kind === "manual") return "No rule";
   if (row.kind === "yearly") return "a year";
   if (row.kind === "target" && row.due) {
     const [m, d] = row.due.split("-").map(Number);
@@ -51,7 +72,7 @@ export function planCaption(row) {
     const count = row.bills?.length ?? 0;
     return `${count} ${count === 1 ? "bill" : "bills"}`;
   }
-  if (row.kind === "none") return "no budget";
+  if (row.kind === "none") return "no rule";
   return "";
 }
 
@@ -59,22 +80,22 @@ export function planCaption(row) {
 export function currentFigure(row) {
   const current = row.current;
   if (!current || current.display_cents == null) return null;
-  if (current.kind === "monthly") return `${whole(current.display_cents)} a month`;
+  if (isMonthly(current.kind)) return `${whole(current.display_cents)} a month`;
   return whole(current.plan_cents);
 }
 
-// The year's headline line: "€3,700 left to save · 9% of €42,600 income".
+// The year's headline line: "€3,700 left to assign · 9% of €42,600 income".
 export function leftLine(totals) {
   if (totals.left_cents < 0) return `${whole(-totals.left_cents)} short`;
-  return `${whole(totals.left_cents)} left to save`;
+  return `${whole(totals.left_cents)} left to assign`;
 }
 
-// Removed amounts, as words: "its monthly limit and 3 month overrides".
+// Removed amounts, as words: "its monthly amounts and 3 month amounts".
 export function removesPhrase(removes) {
   if (!removes) return null;
   const parts = [];
-  if (removes.defaults) parts.push("its monthly limits");
-  if (removes.overrides) parts.push(`${removes.overrides} month ${removes.overrides === 1 ? "override" : "overrides"}`);
+  if (removes.defaults) parts.push("its monthly amounts");
+  if (removes.overrides) parts.push(`${removes.overrides} month ${removes.overrides === 1 ? "amount" : "amounts"}`);
   if (removes.yearly_years) parts.push("its yearly amounts and history");
   if (removes.bills) parts.push(`its ${removes.bills} ${removes.bills === 1 ? "bill" : "bills"}`);
   if (parts.length === 0) return null;
@@ -99,7 +120,7 @@ export function changeLine(change) {
   }
   if (change.kind_switch) {
     const what = removesPhrase(change.kind_switch.removes);
-    const to = change.to_kind === "monthly" || change.to_kind === "bills" ? amount(change.to_cents, "month") : amount(change.to_cents, "year");
+    const to = isMonthly(change.to_kind) || change.to_kind === "bills" ? amount(change.to_cents, "month") : amount(change.to_cents, "year");
     return {
       title: `${name} becomes ${KIND_NAME[change.to_kind]} ${to.replace(" a year", "").replace(" a month", "")}`.trim(),
       detail: `For every month, earlier ones included${what ? `; ${what} go` : ""}.`,

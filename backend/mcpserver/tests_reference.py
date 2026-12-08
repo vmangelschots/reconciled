@@ -39,7 +39,7 @@ class CategoryToolTests(ToolTestCase):
         Category.objects.create(name="Jan", parent=tabs)
         tree = {c["name"]: c for c in self.tool("list_categories")["categories"]}
         self.assertEqual([s["name"] for s in tree["Groceries"]["subcategories"]], ["Market", "Supermarket"])
-        self.assertEqual(tree["Groceries"]["budget_kind"], "monthly")
+        self.assertEqual(tree["Groceries"]["budget_kind"], "no rule")
         self.assertEqual(tree["Netflix etc"]["budget_kind"], "bills")
         self.assertTrue(tree["Tabs"]["is_tab_group"])
         self.assertTrue(tree["Tabs"]["subcategories"][0]["is_tab"])

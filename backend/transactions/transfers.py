@@ -116,8 +116,10 @@ def link_transfer(txn, target_account):
     else:
         counterpart.category = None
 
-    # A transfer is never spending, so neither side keeps a category.
-    txn.category = None
+    # A transfer between budget accounts is never spending, so neither side
+    # keeps a category. An external one keeps its budget side's.
+    if not (txn.account.is_budget_account and not target_account.is_budget_account):
+        txn.category = None
     txn.transfer_counterpart = counterpart
     txn.save(update_fields=["category", "transfer_counterpart", "updated_at"])
     counterpart.transfer_counterpart = txn
@@ -192,6 +194,34 @@ def auto_link_transfers(new_lines, account_ids):
         matches = _opposite_lines(line, account_ids)
         if len(matches) == 1 and [t.pk for t in _opposite_lines(matches[0], account_ids)] == [line.pk]:
             link_pair(line, matches[0])
+
+
+def is_external(txn):
+    """Whether `txn` is one side of a transfer between a budget account and
+    any other account - see openspec/specs/account-transfers, "An external
+    transfer can have a category"."""
+    counterpart = txn.transfer_counterpart
+    if counterpart is None:
+        return False
+    return txn.account.is_budget_account != counterpart.account.is_budget_account
+
+
+def category_keeps_link(txn):
+    """Whether giving `txn` a category (or none) keeps it linked: only the
+    budget side of an external transfer."""
+    return is_external(txn) and txn.account.is_budget_account
+
+
+def takes_no_category(txn):
+    """The other side of an external transfer: it never has a category."""
+    return is_external(txn) and not txn.account.is_budget_account
+
+
+NO_CATEGORY_HERE = "This side of the transfer takes no category. Give the {account} side one instead."
+
+
+def no_category_message(txn):
+    return NO_CATEGORY_HERE.format(account=txn.transfer_counterpart.account.name)
 
 
 @db_transaction.atomic

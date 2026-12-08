@@ -1,11 +1,25 @@
-import { AlertTriangle, CalendarClock, CalendarRange, ChevronDown, ChevronRight, Tags } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
+import { CalendarRange, Tags } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { getBudgetSummary, setBudgetStartMonth } from "../api/budgets";
+import {
+  autofillPot,
+  fillAll,
+  getBudgetSettings,
+  getEnvelopes,
+  moveMoney,
+  setBudgetStartMonth,
+  setFill,
+  setFills,
+  switchOver,
+} from "../api/budgets";
 import { listCategories } from "../api/categories";
 import { createPlan, listPlans } from "../api/plans";
-import { BillBar } from "../components/BillBar";
 import { BudgetSheet } from "../components/BudgetSheet";
+import { EnvelopeHeadline } from "../components/envelopes/EnvelopeHeadline";
+import { EnvelopeTable } from "../components/envelopes/EnvelopeTable";
+import { MoveDialog } from "../components/envelopes/MoveDialog";
+import { BeforeStart, StartMonthLine } from "../components/envelopes/StartMonth";
+import { SwitchOver } from "../components/envelopes/SwitchOver";
 import { Button, buttonVariants } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
 import { MonthSwitcher } from "../components/ui/MonthSwitcher";
@@ -14,24 +28,11 @@ import { Panel } from "../components/ui/Panel";
 import { PillSwitch } from "../components/ui/PillSwitch";
 import { YearSwitcher } from "../components/ui/YearSwitcher";
 import { YearPlanView } from "../components/YearPlanView";
-import { ProgressBar } from "../components/ui/ProgressBar";
-import { Stat } from "../components/ui/Stat";
 import { useToast } from "../components/ui/Toast";
 import { useMediaQuery } from "../hooks/useMediaQuery";
-import {
-  billWarning,
-  budgetExtras,
-  budgetList,
-  categoryWarning,
-  perDayCents,
-  startMonthLine,
-  verdict,
-  yearlyWarning,
-} from "../lib/budgetOverview";
-import { cn } from "../lib/cn";
+import { envelopeTable, money, withFills } from "../lib/envelopes";
 import { formatMoneyWhole as whole } from "../lib/money";
-import { currentMonth, isMonth, monthLabel } from "../lib/months";
-import { formatDayMonth } from "../lib/yearlyBudgets";
+import { currentMonth, isMonth, monthLabel, shiftMonth } from "../lib/months";
 
 const VIEWS = [
   { value: "month", label: "Month" },
@@ -120,35 +121,190 @@ function YearPage({ searchParams, setSearchParams, categories, setCategories }) 
 function MonthPage({ searchParams, setSearchParams, categories, setCategories }) {
   // The month lives in the address (?month=YYYY-MM) so the overview can
   // link to a given month - see specs/budgets.
-  const month = isMonth(searchParams.get("month")) ? searchParams.get("month") : currentMonth();
+  const nowMonth = currentMonth();
+  const month = isMonth(searchParams.get("month")) ? searchParams.get("month") : nowMonth;
   const setMonth = (m) => setSearchParams({ month: m }, { replace: true });
   // A category in the address opens its sheet, so the Forecast page can link
   // straight to a bill or budget.
   const linkedCategory = Number(searchParams.get("category")) || null;
-  const [summary, setSummary] = useState(null);
+  const [envelopes, setEnvelopes] = useState(null);
+  const [settings, setSettings] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
-  const [highlightId, setHighlightId] = useState(null);
+  const [highlight, setHighlight] = useState(() => new Set());
+  const [pending, setPending] = useState(() => new Set());
+  const [filling, setFilling] = useState(false);
+  const [dialog, setDialog] = useState(null);
   const isWide = useMediaQuery("(min-width: 640px)");
   const toast = useToast();
+  // Writes for the month run one after another, so fast typing can't land
+  // out of order; only the latest write's headline is taken.
+  const chain = useRef(Promise.resolve());
+  const latest = useRef(0);
+  const shown = useRef(month);
+  shown.current = month;
 
-  function reloadSummary() {
-    return getBudgetSummary(month).then(setSummary).catch((e) => toast.error(e.message));
+  async function reload(forMonth = month) {
+    try {
+      const data = await getEnvelopes(forMonth);
+      if (shown.current !== forMonth) return;
+      setEnvelopes(data);
+      if (!data.started && data.start_month == null) setSettings(await getBudgetSettings());
+    } catch (e) {
+      toast.error(e.message);
+    }
   }
 
   useEffect(() => {
     setSelectedId(linkedCategory);
-    reloadSummary();
+    setEnvelopes(null);
+    reload(month);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [month]);
 
-  // After a change from inside the sheet, which stays open.
-  async function reloadAll() {
-    await listCategories().then(setCategories);
-    await reloadSummary();
+  // A server headline, when it belongs to the latest write.
+  function takeHeadline(ticket, headline) {
+    if (ticket !== latest.current || !headline) return;
+    setEnvelopes((current) => current && { ...current, headline: { ...current.headline, ...headline } });
   }
 
-  // `message` says what changed when it wasn't a plain save (a removal);
-  // `undo` ({ run, message }) puts it back from the toast.
+  function enqueue(write) {
+    latest.current += 1;
+    const ticket = latest.current;
+    const run = chain.current.then(write);
+    chain.current = run.catch(() => {});
+    return run.then((answer) => {
+      takeHeadline(ticket, answer?.headline);
+      return answer;
+    });
+  }
+
+  function flash(ids) {
+    setHighlight(new Set(ids));
+  }
+
+  function failed(e) {
+    toast.error(e.data?.detail ?? (e.data ? Object.values(e.data).flat().join(" ") : e.message));
+    reload();
+  }
+
+  function undoAction(message, fills, ids) {
+    return {
+      label: "Undo",
+      onClick: async () => {
+        try {
+          await setFills(month, fills);
+          toast.success(message);
+          flash(ids);
+          await reload();
+        } catch (e) {
+          failed(e);
+        }
+      },
+    };
+  }
+
+  const pots = useMemo(() => envelopes?.pots ?? [], [envelopes]);
+  const potsById = useMemo(() => Object.fromEntries(pots.map((p) => [p.category_id, p])), [pots]);
+  const table = useMemo(() => (envelopes?.started ? envelopeTable(envelopes) : null), [envelopes]);
+  const labels = useMemo(
+    () => Object.fromEntries((table?.rows ?? []).filter((r) => r.type === "pot").map((r) => [r.pot.category_id, r.pot.label])),
+    [table],
+  );
+  const labelled = pots.map((p) => ({ ...p, label: labels[p.category_id] ?? p.category_name }));
+
+  function fill(pot, cents) {
+    const id = pot.category_id;
+    setEnvelopes((current) => withFills(current, { [id]: cents }));
+    setPending((p) => new Set(p).add(id));
+    enqueue(() => setFill(id, month, cents))
+      .catch(failed)
+      .finally(() =>
+        setPending((p) => {
+          const next = new Set(p);
+          next.delete(id);
+          return next;
+        }),
+      );
+  }
+
+  async function autofill(pot) {
+    const before = potsById[pot.category_id]?.filled_cents ?? pot.filled_cents;
+    try {
+      const answer = await enqueue(() => autofillPot(pot.category_id, month));
+      setEnvelopes((current) => withFills(current, { [pot.category_id]: answer.amount_cents }));
+      flash([pot.category_id]);
+      toast.success(`${pot.label} filled ${money(answer.amount_cents)}.`, {
+        action: undoAction(`${pot.label} is back to ${money(before)}.`, [
+          { category_id: pot.category_id, month, amount_cents: before },
+        ], [pot.category_id]),
+      });
+    } catch (e) {
+      failed(e);
+    }
+  }
+
+  async function handleFillAll() {
+    setFilling(true);
+    const changes = Object.fromEntries(
+      pots.filter((p) => p.below_proposal && p.proposal_cents != null).map((p) => [p.category_id, p.proposal_cents]),
+    );
+    setEnvelopes((current) => withFills(current, changes));
+    try {
+      const answer = await enqueue(() => fillAll(month));
+      const count = answer.changed.length;
+      const after = answer.headline?.to_assign_cents;
+      flash(answer.changed.map((c) => c.category_id));
+      await reload();
+      toast.success(
+        `Filled ${whole(answer.filled_cents)} across ${count} ${count === 1 ? "pot" : "pots"}.` +
+          (after < 0 ? ` To assign is now ${whole(after)}.` : ""),
+        {
+          replace: "fill-all",
+          action: undoAction(
+            "Fill all undone.",
+            answer.changed.map((c) => ({ category_id: c.category_id, month: c.month, amount_cents: c.before_cents })),
+            answer.changed.map((c) => c.category_id),
+          ),
+        },
+      );
+    } catch (e) {
+      failed(e);
+    } finally {
+      setFilling(false);
+    }
+  }
+
+  async function handleMove({ from, to, amountCents, lowerYearly }) {
+    const source = from != null ? potsById[from] : null;
+    const destination = to != null ? potsById[to] : null;
+    const name = (pot) => (pot ? (labels[pot.category_id] ?? pot.category_name) : "To assign");
+    const previous = [source, destination]
+      .filter(Boolean)
+      .map((p) => ({ category_id: p.category_id, month, amount_cents: p.filled_cents }));
+    try {
+      // Covering from To assign raises the pot's fill; anything else is a Move.
+      await enqueue(() =>
+        from == null
+          ? setFill(to, month, destination.filled_cents + amountCents)
+          : moveMoney({ month, from, to, amountCents, lowerYearly }),
+      );
+      setDialog(null);
+      flash(previous.map((p) => p.category_id));
+      const fresh = await getEnvelopes(month);
+      setEnvelopes(fresh);
+      const moved = `Moved ${money(amountCents)} from ${name(source)} to ${name(destination)}.`;
+      if (lowerYearly) {
+        const rule = fresh.pots.find((p) => p.category_id === from)?.rule;
+        const yearly = rule?.full_year_cents ?? rule?.amount_cents;
+        toast.success(yearly != null ? `${moved} ${name(source)} is now ${money(yearly)} a year.` : moved);
+      } else {
+        toast.success(moved, { action: undoAction("Move undone.", previous, previous.map((p) => p.category_id)) });
+      }
+    } catch (e) {
+      failed(e);
+    }
+  }
+
   async function handleBudgetSaved(id, _kindChanged, message, undo) {
     const action = undo && {
       label: "Undo",
@@ -156,36 +312,69 @@ function MonthPage({ searchParams, setSearchParams, categories, setCategories })
         try {
           await undo.run();
           toast.success(undo.message);
-          setHighlightId(id);
+          flash([id]);
           await reloadAll();
         } catch (e) {
           toast.error(e.data?.detail ?? e.message);
         }
       },
     };
-    toast.success(message ?? "Budget updated.", { action });
+    toast.success(message ?? "Pot updated.", { action });
     setSelectedId(null);
-    setHighlightId(id);
-    await listCategories().then(setCategories);
-    await reloadSummary();
+    flash([id]);
+    await reloadAll();
   }
 
-  async function handleStartMonth(startMonth) {
+  async function reloadAll() {
+    await listCategories().then(setCategories);
+    await reload();
+  }
+
+  // Answers the fills that would go when moving the start later, false on
+  // an error, else null.
+  async function handleStartMonth(value, confirm = false) {
     try {
-      await setBudgetStartMonth(startMonth);
-      toast.success(startMonth ? `Yearly budgets count from ${monthLabel(startMonth)}.` : "Start month cleared.");
-      await reloadSummary();
-      return true;
+      await setBudgetStartMonth(value, confirm);
+      toast.success(`Envelopes now start in ${monthLabel(value)}.`);
+      await reload();
+      return null;
     } catch (e) {
-      toast.error(e.message);
+      if (e.data?.fills_removed) return e.data;
+      toast.error(e.data?.detail ?? e.message);
       return false;
     }
   }
 
+  async function handleSwitchOver(start, kinds, income) {
+    try {
+      await switchOver(start, kinds, income);
+      toast.success(`Envelopes start in ${monthLabel(start)}.`);
+      await listCategories().then(setCategories);
+      if (start === month) await reload();
+      else setMonth(start);
+    } catch (e) {
+      toast.error(e.data?.detail ?? (e.data ? Object.values(e.data).flat().join(" ") : e.message));
+    }
+  }
+
+  function focusToFill() {
+    const first = labelled.find((p) => p.below_proposal);
+    document.querySelector(`[data-pot="${first?.category_id}"] input[data-fill-cell]`)?.focus();
+  }
+
+  const actions = {
+    fill,
+    autofill,
+    move: (pot) => setDialog({ mode: "move", pot: { ...potsById[pot.category_id], label: pot.label } }),
+    cover: (pot) => setDialog({ mode: "cover", pot: { ...potsById[pot.category_id], label: pot.label } }),
+    open: setSelectedId,
+    invalid: (text) => toast.error(`Couldn't read "${text}" as an amount.`),
+  };
+
   const header = (
     <PageHeader title="Budgets" actions={<CategoriesButton />}>
       <ViewSwitch value="month" onChange={(v) => v === "year" && setSearchParams({ view: "year", year: month.slice(0, 4) })} />
-      <MonthSwitcher month={month} onChange={setMonth} />
+      <MonthSwitcher month={month} onChange={setMonth} last={shiftMonth(nowMonth, 12)} />
     </PageHeader>
   );
 
@@ -213,269 +402,74 @@ function MonthPage({ searchParams, setSearchParams, categories, setCategories })
     if (linkedCategory) setSearchParams({ month }, { replace: true });
   }
 
-  const loaded = summary && categories;
-  const list = loaded ? budgetList(summary, categories) : null;
-  const selected = list ? ([...list.rows, ...list.noBudget.rows].find((r) => r.id === selectedId) ?? null) : null;
+  let body;
+  if (!envelopes || !categories) {
+    body = <Panel loading />;
+  } else if (!envelopes.started && envelopes.start_month == null) {
+    body = settings ? <SwitchOver settings={settings} categories={categories} onStart={handleSwitchOver} /> : <Panel loading />;
+  } else if (!envelopes.started) {
+    body = (
+      <Panel>
+        <BeforeStart start={envelopes.start_month} onGo={setMonth} onSave={handleStartMonth} />
+      </Panel>
+    );
+  } else {
+    body = (
+      <Fragment key={month}>
+        <EnvelopeHeadline
+          envelopes={envelopes}
+          pots={labelled}
+          month={month}
+          nowMonth={nowMonth}
+          filling={filling}
+          onFillAll={handleFillAll}
+          onFocusToFill={focusToFill}
+          onOpen={setSelectedId}
+        />
+        {month === nowMonth && <PlanLinks month={month} />}
+        <EnvelopeTable
+          table={table}
+          potsById={potsById}
+          month={month}
+          waitingCents={envelopes.headline.waiting_cents}
+          pending={pending}
+          highlight={highlight}
+          actions={actions}
+          footer={<StartMonthLine start={envelopes.start_month} onSave={handleStartMonth} />}
+        />
+        {dialog && (
+          <MoveDialog
+            mode={dialog.mode}
+            pot={dialog.pot}
+            pots={labelled}
+            toAssignCents={envelopes.headline.to_assign_cents}
+            month={month}
+            onSubmit={handleMove}
+            onClose={() => setDialog(null)}
+          />
+        )}
+      </Fragment>
+    );
+  }
 
   return (
     <section className="flex flex-col gap-6">
       {header}
-      {loaded ? (
-        <Fragment key={month}>
-          <Headline summary={summary} month={month} onOpen={setSelectedId} />
-          {month === currentMonth() && <PlanLinks month={month} />}
-          <Panel flush className="overflow-hidden">
-            <ul className="divide-y divide-border">
-              {list.rows.map((row) => (
-                <BudgetRow key={row.id} row={row} highlight={row.id === highlightId} onOpen={setSelectedId} />
-              ))}
-              {summary.yearly.starts && <BeforeStart starts={summary.yearly.starts} onMonthChange={setMonth} />}
-              {list.noBudget.count > 0 && (
-                <NoBudget group={list.noBudget} highlightId={highlightId} onOpen={setSelectedId} />
-              )}
-              <li className="flex min-h-11 items-center gap-3 px-5 py-2 text-sm">
-                <span className="flex-1 text-ink-secondary">Uncategorized</span>
-                <span className="num text-ink-secondary">{whole(summary.totals.uncategorized_cents)} spent</span>
-                <Link to="/review" className="text-accent hover:underline">
-                  Review →
-                </Link>
-              </li>
-              <StartMonthLine yearly={summary.yearly} onSave={handleStartMonth} />
-            </ul>
-          </Panel>
-        </Fragment>
-      ) : (
-        <Panel loading />
-      )}
+      {body}
       <BudgetSheet
-        row={selected}
+        categoryId={envelopes?.started ? selectedId : null}
+        envelopes={envelopes}
+        table={table}
         categories={categories ?? []}
         month={month}
-        startMonth={summary?.yearly?.start_month}
         wide={isWide}
+        onAutofill={autofill}
         onSaved={handleBudgetSaved}
         onChanged={reloadAll}
         onClose={closeSheet}
+        onOpen={setSelectedId}
       />
     </section>
-  );
-}
-
-function Headline({ summary, month, onOpen }) {
-  const { totals, attention, days_left: daysLeft } = summary;
-  const label = verdict(summary, month, currentMonth());
-  const extras = budgetExtras(totals);
-  const items = [
-    ...attention.categories.map((c) => ({ id: c.id, key: `category-${c.id}`, ...categoryWarning(c) })),
-    ...attention.yearly.map((y) => ({ id: y.id, key: `yearly-${y.id}`, ...yearlyWarning(y, month.slice(0, 4)) })),
-    ...(attention.bills ?? []).map((b) => ({ id: b.category_id, key: `bill-${b.bill_id}`, ...billWarning(b) })),
-  ];
-  const left = totals.limit_cents - totals.spent_cents;
-  // Bills not paid yet are spoken for, so they don't count as left per day.
-  const perDay = perDayCents(left - (totals.bills_unpaid_cents ?? 0), daysLeft);
-  return (
-    <Panel flush>
-      <div className="flex flex-col lg:flex-row">
-        <div className="flex min-w-0 flex-1 flex-col gap-1 p-5">
-          {totals.has_limits ? (
-            <Stat
-              label={label ?? "Budget"}
-              value={
-                <>
-                  {whole(totals.spent_cents)}
-                  <span className="text-base font-normal text-ink-muted"> of {whole(totals.limit_cents)}</span>
-                </>
-              }
-            >
-              <ProgressBar className="my-2" label="Budget spent" value={totals.spent_cents} max={totals.limit_cents} marker={totals.marker} />
-              <span className={cn("text-sm", left < 0 ? "text-critical" : "text-ink-secondary")}>
-                {left < 0 ? `${whole(-left)} over` : `${whole(left)} left`}
-                {perDay != null && ` · ${whole(perDay)} a day`}
-              </span>
-            </Stat>
-          ) : (
-            <Stat
-              label={label ?? "Spent"}
-              value={whole(totals.spent_cents + totals.outside_cents + totals.uncategorized_cents + totals.yearly_spent_cents)}
-            >
-              <span className="text-sm text-ink-secondary">Click a category to set a budget.</span>
-            </Stat>
-          )}
-          {totals.has_limits && extras.length > 0 && <span className="text-xs text-ink-muted">{extras.join(" · ")}</span>}
-        </div>
-        {items.length > 0 && (
-          <div className="border-t border-border lg:w-80 lg:border-t-0 lg:border-l">
-            <h2 className="px-5 pt-4 text-[15px] font-semibold text-ink-primary">Needs a look</h2>
-            <ul className="flex flex-col py-2">
-              {items.map((item) => (
-                <li key={item.key}>
-                  <button
-                    type="button"
-                    onClick={() => onOpen(item.id)}
-                    className="flex min-h-11 w-full items-center gap-3 px-5 py-1.5 text-left hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
-                  >
-                    {item.upcoming ? (
-                      <CalendarClock className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
-                    ) : (
-                      <AlertTriangle
-                        className={cn("h-4 w-4 shrink-0", item.critical ? "text-critical" : "text-warning")}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="flex min-w-0 flex-col">
-                      <span className={cn("truncate text-sm", item.critical ? "text-critical" : "text-ink-primary")}>
-                        {item.primary}
-                      </span>
-                      <span className="truncate text-xs text-ink-muted">{item.secondary}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-    </Panel>
-  );
-}
-
-const HIGHLIGHT = "animate-[review-return_400ms_ease-out] bg-accent/5";
-
-/**
- * One budget, the same shape for every kind: the name, a bar and one figure
- * on a line with the caption below, or stacked on a phone.
- */
-function BudgetRow({ row, highlight, onOpen }) {
-  return (
-    <li className={cn(highlight && HIGHLIGHT)}>
-      <button
-        type="button"
-        aria-label={`Open budget for ${row.name}`}
-        onClick={() => onOpen(row.id)}
-        className={cn(
-          "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-2.5 pr-5 text-left hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none",
-          // The name column gives up the indent, so all bars line up.
-          row.indent
-            ? "pl-9 sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)_8rem]"
-            : "pl-5 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)_8rem]",
-        )}
-      >
-        <span className={cn("truncate text-sm", row.indent ? "text-ink-secondary" : "font-medium text-ink-primary")}>
-          {row.name}
-        </span>
-        <span className="order-3 col-span-2 sm:order-none sm:col-span-1">
-          {row.bar && <ProgressBar label={`${row.name} spent`} {...row.bar} />}
-          {row.bills?.length > 0 && <BillBar label={`${row.name} bills`} bills={row.bills} overCents={row.overCents} />}
-        </span>
-        <span
-          className={cn(
-            "num text-right text-sm",
-            row.critical ? "font-medium text-critical" : row.budgeted ? "text-ink-primary" : "text-ink-secondary",
-          )}
-        >
-          {row.figure}
-        </span>
-        {row.caption && <span className="order-4 col-span-2 text-xs text-ink-muted sm:col-span-3">{row.caption}</span>}
-      </button>
-    </li>
-  );
-}
-
-function NoBudget({ group, highlightId, onOpen }) {
-  const [open, setOpen] = useState(false);
-  // A budget just removed lands here: open the group so its row shows.
-  const holdsHighlight = group.rows.some((row) => row.id === highlightId);
-  const [held, setHeld] = useState(holdsHighlight);
-  if (holdsHighlight !== held) {
-    setHeld(holdsHighlight);
-    if (holdsHighlight) setOpen(true);
-  }
-  const Chevron = open ? ChevronDown : ChevronRight;
-  return (
-    <>
-      <li>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="flex min-h-11 w-full items-center gap-2 px-5 py-2 text-left text-sm text-ink-secondary hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
-        >
-          <span>No budget ({group.count})</span>
-          <Chevron className="h-4 w-4" aria-hidden="true" />
-          <span className="num ml-auto">{whole(group.spentCents)} spent</span>
-        </button>
-      </li>
-      {open &&
-        group.rows.map((row) => (
-          <BudgetRow key={row.id} row={row} highlight={row.id === highlightId} onOpen={onOpen} />
-        ))}
-    </>
-  );
-}
-
-function BeforeStart({ starts, onMonthChange }) {
-  const startsMonth = starts.slice(0, 7);
-  return (
-    <li>
-      <EmptyState
-        action={
-          <Button variant="outline" size="sm" onClick={() => onMonthChange(startsMonth)}>
-            Go to {monthLabel(startsMonth)}
-          </Button>
-        }
-      >
-        Budgeting by year starts in {monthLabel(startsMonth)}.
-      </EmptyState>
-    </li>
-  );
-}
-
-function StartMonthLine({ yearly, onSave }) {
-  const [editing, setEditing] = useState(false);
-  const start = yearly.start_month?.slice(0, 7) ?? null;
-  return (
-    <li className="px-5 py-2 text-xs text-ink-muted">
-      {editing ? (
-        <StartMonthStrip
-          start={start}
-          onSave={async (value) => {
-            if (await onSave(value)) setEditing(false);
-          }}
-          onCancel={() => setEditing(false)}
-        />
-      ) : (
-        <div className="flex flex-wrap items-center gap-x-3">
-          <span>
-            {startMonthLine(yearly)}
-            {yearly.categories.length > 0 && `, to ${formatDayMonth(yearly.through)}`}
-          </span>
-          <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-            {start ? "Change" : "Set start month"}
-          </Button>
-        </div>
-      )}
-    </li>
-  );
-}
-
-function StartMonthStrip({ start, onSave, onCancel }) {
-  const [value, setValue] = useState(start ?? currentMonth());
-  return (
-    <div className="flex flex-wrap items-center gap-3">
-      <span className="text-sm text-ink-secondary">Yearly budgets count from</span>
-      <MonthSwitcher month={value} onChange={setValue} short />
-      <Button size="sm" onClick={() => onSave(value)}>
-        Save
-      </Button>
-      {start && (
-        <Button size="sm" variant="ghost" onClick={() => onSave(null)}>
-          Clear
-        </Button>
-      )}
-      <Button size="sm" variant="ghost" onClick={onCancel}>
-        Cancel
-      </Button>
-    </div>
   );
 }
 

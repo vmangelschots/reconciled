@@ -1,3 +1,4 @@
+from budgets.fixtures import make_limit
 from datetime import date
 from unittest.mock import patch
 
@@ -6,7 +7,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from accounts.models import Account, Loan
-from budgets.models import Bill, Category, CategoryLimit, YearlyBudget
+from budgets.models import Bill, BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
 from households.testing import TestCase
 from transactions.models import Transaction
 from transactions.transfers import link_transfer
@@ -220,7 +221,7 @@ class WhatHappenedTests(ForecastCase):
 class BudgetTests(ForecastCase):
     def limit(self, name, cents, parent=None, month=None):
         category = Category.objects.create(name=name, parent=parent)
-        CategoryLimit.objects.create(category=category, month=month, limit_cents=cents)
+        make_limit(category=category, month=month, limit_cents=cents)
         return category
 
     def budget_items(self, forecast):
@@ -246,13 +247,37 @@ class BudgetTests(ForecastCase):
 
     def test_next_month(self):
         groceries = self.limit("Groceries", 60000)
-        CategoryLimit.objects.create(category=groceries, month=date(2026, 12, 1), limit_cents=80000)
+        make_limit(category=groceries, month=date(2026, 12, 1), limit_cents=80000)
         self.assertIn((date(2026, 12, 1), "Groceries", -80000), self.budget_items(self.forecast()))
 
     def test_a_cap_inside_a_parent(self):
         food = self.limit("Food", 90000)
-        self.limit("Takeaway", 15000, parent=food)
+        Category.objects.create(name="Takeaway", parent=food)
         self.assertEqual({i[1] for i in self.budget_items(self.forecast())}, {"Food"})
+
+    def test_saving_for_electricity(self):
+        electricity = self.limit("Electricity", 30000)
+        CategoryLimit.objects.filter(category=electricity).update(cap_cents=160000)
+        Category.objects.filter(pk=electricity.pk).update(budget_kind=Category.BudgetKind.SAVE_UP)
+        self.assertEqual(self.budget_items(self.forecast()), [])
+
+    def test_a_manual_pot_is_not_spread(self):
+        Category.objects.create(name="Garden", budget_kind=Category.BudgetKind.MANUAL)
+        self.assertEqual(self.budget_items(self.forecast()), [])
+
+    def test_groceries_this_month_with_envelopes(self):
+        BudgetSettings.objects.update_or_create(defaults={"start_month": date(2026, 11, 1)})
+        groceries = self.limit("Groceries", 60000)
+        PotFill.objects.create(category=groceries, month=date(2026, 11, 1), amount_cents=60000)
+        self.pay(date(2026, 11, 3), -38000, groceries)
+        self.assertEqual(self.budget_items(self.forecast())[0], (date(2026, 11, 13), "Groceries", -22000))
+
+    def test_over_the_limit_with_envelopes(self):
+        BudgetSettings.objects.update_or_create(defaults={"start_month": date(2026, 11, 1)})
+        groceries = self.limit("Groceries", 60000)
+        PotFill.objects.create(category=groceries, month=date(2026, 11, 1), amount_cents=60000)
+        self.pay(date(2026, 11, 3), -65000, groceries)
+        self.assertFalse([i for i in self.budget_items(self.forecast()) if i[0].month == 11])
 
     def test_holidays(self):
         holidays = Category.objects.create(name="Holidays", budget_kind="yearly")
@@ -275,13 +300,6 @@ class BudgetTests(ForecastCase):
         YearlyBudget.objects.create(category=insurance, from_year=2026, amount_cents=64000, due_month=11, due_day=15)
         self.pay(date(2026, 11, 2), -20000, insurance)
         self.assertEqual(self.items(self.forecast(), "target"), [(date(2026, 11, 15), "Car insurance", -44000)])
-
-    def test_streaming_under_leisure(self):
-        leisure = self.limit("Leisure", 30000)
-        streaming = self.streaming(("Netflix", 5, 1799), ("Disney+", 8, 1199), ("Spotify", 21, 1099))
-        streaming.parent = leisure
-        streaming.save()
-        self.assertIn((date(2026, 12, 1), "Leisure", -25903), self.budget_items(self.forecast()))
 
 
 class ExpectedItemApiTests(ForecastCase):
@@ -309,7 +327,7 @@ class ExpectedItemApiTests(ForecastCase):
     def test_rejections(self):
         streaming = self.streaming(("Netflix", 5, 1799))
         groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=groceries, limit_cents=60000)
+        make_limit(category=groceries, limit_cents=60000)
         snacks = Category.objects.create(name="Snacks", parent=groceries)
         mortgage = Category.objects.create(name="Mortgage")
         Loan.objects.create(
@@ -341,7 +359,7 @@ class ExpectedItemApiTests(ForecastCase):
             ["This category's budget is already in the forecast. Remove its budget to expect it instead."],
         )
         groceries = Category.objects.create(name="Groceries")
-        CategoryLimit.objects.create(category=groceries, limit_cents=60000)
+        make_limit(category=groceries, limit_cents=60000)
         snacks = Category.objects.create(name="Snacks", parent=groceries)
         self.assertEqual(
             self.post(category=snacks.id).json()["category"], ["This category's budget is already in the forecast."]
@@ -367,7 +385,7 @@ class ExpectedItemApiTests(ForecastCase):
         with patch("budgets.utils.today", lambda: date(2026, 11, 27)):
             row = self.client.get(self.url).json()[0]
         self.assertEqual((row["status"], row["next_on"]), ("late", "2026-11-28"))
-        CategoryLimit.objects.create(category=item.category, limit_cents=100)
+        make_limit(category=item.category, limit_cents=100)
         with patch("budgets.utils.today", lambda: date(2026, 11, 27)):
             self.assertEqual(self.client.get(self.url).json()[0]["status"], "budgeted")
 

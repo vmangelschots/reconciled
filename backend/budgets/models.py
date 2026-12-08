@@ -30,16 +30,29 @@ class Category(HouseholdOwned):
     is_tab_group = models.BooleanField(default=False)
 
     class BudgetKind(models.TextChoices):
-        MONTHLY = "monthly"
+        """A pot's fill rule, `manual` being No rule, or `income` for a
+        category whose money goes to To assign instead of a pot - see
+        openspec/specs/envelopes and fill-rules."""
+
+        TOP_UP = "top_up"
+        ADD_MONTHLY = "add_monthly"
+        SAVE_UP = "save_up"
         YEARLY = "yearly"
-        # Yearly on a date: one amount due on a day and month each year.
+        # By date: one amount due on a day and month each year.
         TARGET = "target"
         # A list of fixed monthly bills - see budgets/bills.py.
         BILLS = "bills"
+        # No rule: proposes only what brings the pot back to zero.
+        MANUAL = "manual"
+        INCOME = "income"
 
-    # Monthly amounts live in CategoryLimit, yearly ones in YearlyBudget,
-    # bills in Bill - see openspec/specs/yearly-budgets and bill-budgets.
-    budget_kind = models.CharField(max_length=10, choices=BudgetKind.choices, default=BudgetKind.MONTHLY)
+    # Top up to, Add each month and Save up to amounts live in CategoryLimit,
+    # yearly ones in YearlyBudget, bills in Bill - see openspec/specs/fill-rules.
+    budget_kind = models.CharField(max_length=16, choices=BudgetKind.choices, default=BudgetKind.MANUAL)
+    # A top-level category's choice: one pot for itself and its subcategories,
+    # or a group of their own pots - see "A parent covers its subcategories or
+    # groups them". A parent with a rule always covers.
+    covers_subcategories = models.BooleanField(default=False, db_default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -99,6 +112,8 @@ class CategoryLimit(HouseholdScoped):
     # Always null on an override.
     from_month = models.DateField(null=True, blank=True)
     limit_cents = models.BigIntegerField()
+    # Save up to's maximum, on a default row, so it has the amount's history.
+    cap_cents = models.BigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -189,6 +204,36 @@ class Bill(HouseholdScoped):
         return f"{self.category.name}: {self.name} on the {self.day}"
 
 
+# Rules whose amount lives in CategoryLimit, with its default history and
+# month overrides.
+AMOUNT_KINDS = {Category.BudgetKind.TOP_UP, Category.BudgetKind.ADD_MONTHLY, Category.BudgetKind.SAVE_UP}
+YEARLY_KINDS = {Category.BudgetKind.YEARLY, Category.BudgetKind.TARGET}
+# Kinds without a fill rule: a pot without a rule, and Income, which has no pot.
+NO_RULE_KINDS = {Category.BudgetKind.MANUAL, Category.BudgetKind.INCOME}
+
+
+class PotFill(HouseholdScoped):
+    """What was put into a pot in one month: one row per pot per month, a
+    missing row meaning 0. Balances, To assign and the shortfall are worked
+    out from these and the transactions - see openspec/specs/envelopes."""
+
+    household_path = "category__household"
+
+    category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="fills")
+    month = models.DateField()
+    amount_cents = models.BigIntegerField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["month", "category_id"]
+        constraints = [
+            models.UniqueConstraint(fields=["category", "month"], name="unique_fill_per_pot_per_month"),
+        ]
+
+    def __str__(self):
+        return f"{self.category.name} {self.month.isoformat()[:7]}: {self.amount_cents}"
+
+
 class BudgetSettings(HouseholdScoped):
     """A household's one row of budget-wide settings; read with `load()`.
 
@@ -198,6 +243,9 @@ class BudgetSettings(HouseholdScoped):
 
     household = models.OneToOneField("households.Household", on_delete=models.PROTECT, related_name="+")
     start_month = models.DateField(null=True, blank=True)
+    # Subcategory budgets the switch-over removed because their parent had a
+    # budget: [{"category_id", "name", "parent_name", "held"}].
+    removed_caps = models.JSONField(default=list, blank=True)
 
     class Meta:
         verbose_name_plural = "budget settings"
@@ -252,19 +300,22 @@ class YearPlan(HouseholdOwned):
 
 class PlanBudget(HouseholdScoped):
     """A draft's budget for one category, in the shape of the budget editor:
-    a kind ("none" for no budget), a monthly default with exceptions per
+    a kind ("none" for no rule), a monthly default with exceptions per
     month ("1".."12" -> cents), or a yearly amount and due date. `base` is
     Current's budget for the category when it was copied (see plans.py)."""
 
     household_path = "plan__household"
 
+    # A draft without a rule for the category; applying it leaves a pot
+    # without a rule (Category.BudgetKind.MANUAL).
     NONE = "none"
-    KIND_CHOICES = [*Category.BudgetKind.choices, (NONE, "No budget")]
+    KIND_CHOICES = [(NONE, "No rule"), *Category.BudgetKind.choices]
 
     plan = models.ForeignKey(YearPlan, on_delete=models.CASCADE, related_name="budgets")
     category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="plan_budgets")
-    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    kind = models.CharField(max_length=16, choices=KIND_CHOICES)
     default_cents = models.BigIntegerField(null=True, blank=True)
+    cap_cents = models.BigIntegerField(null=True, blank=True)
     month_cents = models.JSONField(default=dict, blank=True)
     amount_cents = models.BigIntegerField(null=True, blank=True)
     due_month = models.PositiveSmallIntegerField(null=True, blank=True)

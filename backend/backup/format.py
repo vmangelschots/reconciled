@@ -18,6 +18,8 @@ existing data (more than adding a field with a default) must bump
 FORMAT_VERSION and add a converter here from the previous version. Version 1 is
 from before households; its rows already are one household's. Version 3
 replaced recurring transactions with expected items (_expected_from_recurring).
+Version 4 switched budgets to envelopes (_envelopes_from_limits). Version 5
+made every category a pot (_every_category_a_pot).
 """
 
 import json
@@ -35,8 +37,8 @@ from django.utils import timezone
 from banksync.sync import household_lock
 from households.context import current_household
 
-FORMAT_VERSION = 3
-READABLE_VERSIONS = {1, 2, 3}
+FORMAT_VERSION = 5
+READABLE_VERSIONS = {1, 2, 3, 4, 5}
 APP_MARKER = "reconciled"
 
 # Every model in the data apps is either backed up or excluded on purpose;
@@ -49,6 +51,7 @@ BACKED_UP_MODELS = [
     "budgets.CategoryLimit",
     "budgets.YearlyBudget",
     "budgets.Bill",
+    "budgets.PotFill",
     "budgets.BudgetSettings",
     "budgets.YearPlan",
     "budgets.PlanBudget",
@@ -178,6 +181,10 @@ def read_backup(content):
 
     if envelope["format_version"] < 3:
         data = _expected_from_recurring(data)
+    if envelope["format_version"] < 4:
+        data = _envelopes_from_limits(data)
+    if envelope["format_version"] < 5:
+        data = _every_category_a_pot(data)
     labels = {model._meta.label_lower for model in backed_up_models()}
     if any(not isinstance(row, dict) or row.get("model") not in labels for row in data):
         raise BackupError(UNREADABLE)
@@ -248,6 +255,61 @@ def _expected_from_recurring(data):
     return converted
 
 
+AMOUNT_KINDS = {"top_up", "add_monthly", "save_up"}
+BUDGET_ROWS = {"budgets.categorylimit", "budgets.yearlybudget", "budgets.bill"}
+
+
+def _envelopes_from_limits(data):
+    """Version 3 -> 4: the same rule as the migration
+    budgets/0015_switch_to_envelopes, read from the file's own rows. A monthly
+    category with a limit gets Top up to, one without has no pot; a
+    subcategory budget under a parent with one is dropped; the start month is
+    cleared, so the switch-over asks for one. Such a backup has no fills."""
+    if not all(isinstance(row, dict) and isinstance(row.get("fields"), dict) for row in data):
+        raise BackupError(UNREADABLE)
+    limited = {row["fields"].get("category") for row in data if row.get("model") == "budgets.categorylimit"}
+    loans = {row["fields"].get("payment_category") for row in data if row.get("model") == "accounts.loan"} - {None}
+    categories = {row.get("pk"): row["fields"] for row in data if row.get("model") == "budgets.category"}
+    for pk, fields in categories.items():
+        if fields.get("budget_kind") == "monthly":
+            fields["budget_kind"] = "top_up" if pk in limited else "none"
+    dropped = set()
+    for pk, fields in categories.items():
+        parent = categories.get(fields.get("parent"))
+        if (
+            parent is not None and pk not in loans
+            and fields.get("budget_kind") != "none" and parent.get("budget_kind") != "none"
+        ):
+            fields["budget_kind"] = "none"
+            dropped.add(pk)
+    converted = []
+    for row in data:
+        model, fields = row.get("model"), row["fields"]
+        if model in BUDGET_ROWS and fields.get("category") in dropped:
+            continue
+        if model == "budgets.planbudget" and fields.get("kind") == "monthly":
+            fields["kind"] = "top_up" if fields.get("default_cents") is not None or fields.get("month_cents") else "none"
+        if model == "budgets.budgetsettings":
+            fields["start_month"] = None
+        converted.append(row)
+    return converted
+
+
+def _every_category_a_pot(data):
+    """Version 4 -> 5: the same rule as the migration
+    budgets/0016_every_category_a_pot. A category without a pot becomes a pot
+    without a rule, and a top-level category with subcategories and a rule
+    covers them."""
+    categories = {row.get("pk"): row["fields"] for row in data if row.get("model") == "budgets.category"}
+    parents = {fields.get("parent") for fields in categories.values()} - {None}
+    for pk, fields in categories.items():
+        if fields.get("budget_kind") in (None, "none"):
+            fields["budget_kind"] = "manual"
+        if pk in parents and fields.get("parent") is None and fields["budget_kind"] != "manual":
+            fields["covers_subcategories"] = True
+    return data
+
+
 def clear_household(household, *, keep_credentials=True):
     """Delete the bound household's rows, leaving its login and invites. Raw
     deletes, children first: signals would recompute what's being deleted, and
@@ -271,6 +333,7 @@ def clear_household(household, *, keep_credentials=True):
         get("budgets.CategoryLimit"),
         get("budgets.YearlyBudget"),
         get("budgets.Bill"),
+        get("budgets.PotFill"),
         get("budgets.BudgetSettings"),
         get("budgets.Category"),
         get("accounts.Account"),

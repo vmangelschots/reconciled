@@ -8,20 +8,22 @@ of the month's pace.
 ## Requirements
 
 ### Requirement: A Bills category holds its bills
-A category of the Bills kind SHALL hold a list of bills, each with a day
+A pot with the Bills rule SHALL hold a list of bills, each with a day
 of the month from 1 to 31, a name and an amount above zero. A bill SHALL
 count from the month it starts in and, when it ends, through its last
-month. Its budget for a month SHALL be the total of the bills that count
-in that month. A Bills category with no bills SHALL have no budget.
+month. Autofill SHALL top the pot up to the total of the bills that count
+in the month (see the `fill-rules` capability). A Bills pot with no bills
+SHALL have no proposal.
 
 #### Scenario: Streaming's budget
-- **WHEN** "Streaming" is a Bills category with Netflix 17.99 on the 5th,
-  Disney+ 11.99 on the 8th and Spotify 10.99 on the 21st
-- **THEN** its budget for the month is 40.97
+- **WHEN** "Streaming" is a Bills pot with Netflix 17.99 on the 5th,
+  Disney+ 11.99 on the 8th and Spotify 10.99 on the 21st, and ended last
+  month at 0.00
+- **THEN** its proposal for the month is 40.97
 
 #### Scenario: A bill added in November
 - **WHEN** the user adds Spotify to "Streaming" in November 2026
-- **THEN** November and later count Spotify, and October's budget for
+- **THEN** November and later count Spotify, and October's proposal for
   "Streaming" doesn't include it
 
 #### Scenario: A bill without an amount
@@ -37,20 +39,21 @@ days.
 - **THEN** it is due on 28 February 2027
 
 ### Requirement: Switching to or from Bills drops the old amounts
-Switching a category to Bills SHALL delete its monthly limits, or its
-yearly amounts and history. Switching a Bills category to another kind
-SHALL delete its bills. When there is something to delete, the Budgets
-page SHALL ask for confirmation in a dialog first, saying what will be
-removed, as for the other kinds.
+Switching a pot to Bills SHALL delete its monthly amounts, or its yearly
+amounts and history. Switching a Bills pot to another rule SHALL delete its
+bills. Either way the pot SHALL keep its fills and balance. When there is
+something to delete, the Budgets page SHALL ask for confirmation in a dialog
+first, saying what will be removed, as for the other rules.
 
 #### Scenario: Monthly to Bills
-- **WHEN** "Streaming" has a 45.00 monthly limit and the user switches it
-  to Bills
-- **THEN** a dialog says the 45.00 monthly limit will be removed, and
-  after confirming "Streaming" has no limits and no bills yet
+- **WHEN** "Streaming" tops up to 45.00 and the user switches it to Bills
+- **THEN** a dialog says the 45.00 monthly amount will be removed, and
+  after confirming "Streaming" has no amounts and no bills yet, and keeps
+  its balance
 
 #### Scenario: Bills to monthly
-- **WHEN** "Streaming" has three bills and the user switches it to monthly
+- **WHEN** "Streaming" has three bills and the user switches it to Top up
+  to
 - **THEN** a dialog says its 3 bills will be removed
 
 ### Requirement: A bill is matched to its payment
@@ -178,23 +181,12 @@ month's pace.
 - **THEN** "Streaming" is not over, and "To review" offers to update
   Netflix
 
-### Requirement: Bills in the month's totals
-A Bills category's budget SHALL count as a monthly limit, and its spending
-as spending under a limit, in the Overview's budget tile and the Budgets
-headline, by the same rules as monthly limits, including a parent's
-budget covering its subcategories and a subcategory's cap.
-
-#### Scenario: Limits and bills together
-- **WHEN** "Groceries" has a 400.00 limit and "Streaming" has bills of
-  40.97
-- **THEN** the budget tile's limits total 440.97
-
 ### Requirement: Bill warnings in Needs attention
 Needs attention SHALL list each missed bill in the chosen month as
 "<bill> missed", with its category, day and amount beneath, opening the
-Budgets page on that month. A Bills category that is over SHALL be listed
-among the category warnings, as "<category> €N over". Bills that are due
-soon or not seen SHALL NOT be listed.
+Budgets page on that month. Bills that are due soon or not seen SHALL NOT
+be listed. A Bills pot that is over SHALL NOT be listed for that reason; a
+negative pot is listed as any pot is (see the `overview` capability).
 
 #### Scenario: Spotify missed
 - **WHEN** on 28 November Spotify of 10.99, due on the 21st, has not been
@@ -207,7 +199,7 @@ soon or not seen SHALL NOT be listed.
 - **THEN** Needs attention doesn't list it
 
 ### Requirement: The bill bar
-A Bills row SHALL show a bar with one segment per bill, sized by the
+A Bills pot's sheet SHALL show a bar with one segment per bill, sized by the
 bill's amount and filled by its state: paid, paid over and paid under in
 the positive colour, due soon lightly filled, not seen in the warning
 colour, missed in the critical colour, upcoming unfilled. When the
@@ -233,34 +225,34 @@ together. It SHALL show no pace marker.
 - **THEN** the bar has no critical segment for it
 
 ### Requirement: A Bills row on the Budgets page
-A Bills row's figure SHALL be what's left to pay, "Paid" when every bill
-is paid, or how much over in the critical colour. Its caption SHALL say
-how many bills are paid, then the most pressing other bill: missed, else
-not seen, else the next one due.
+A Bills row SHALL show Filled, Spent and Available as any pot does (see the
+`budget-overview` capability). Its caption SHALL say how many bills are
+paid, then the most pressing other bill: missed, else not seen, else the
+next one due. When the pot is over, the caption SHALL end with how much,
+in the critical colour.
 
 #### Scenario: Two of three paid
 - **WHEN** on 19 November Netflix and Disney+ are paid and Spotify of 10.99
   is due on the 21st
-- **THEN** the "Streaming" row shows "€11 to pay" and "2 of 3 paid ·
-  Spotify due 21 Nov"
+- **THEN** the "Streaming" row's caption says "2 of 3 paid · Spotify due
+  21 Nov"
 
 #### Scenario: All paid
 - **WHEN** every bill of "Streaming" is paid and nothing else was spent
-- **THEN** the row shows "Paid" with every segment in the positive colour
+- **THEN** the caption says "All paid"
 
 #### Scenario: A missed bill
 - **WHEN** Spotify is missed
-- **THEN** its segment is in the critical colour and the caption says
-  "2 of 3 paid · Spotify missed"
+- **THEN** the caption says "2 of 3 paid · Spotify missed"
 
 ### Requirement: Bills in the budget sheet
-The sheet of a Bills category SHALL list the viewed month's bills once,
-in order of their day, each with its day, name, amount and state, the
-payment's date for a paid bill, or its difference. Edit bills SHALL turn
-that list into editable lines, with the kind switch, an Add bill line,
-the total per month and the hint that a bill's day is the day it usually
-leaves the account, and Save and Cancel turn it back. The budget editor
-SHALL offer Bills as a fourth kind.
+The sheet of a Bills pot SHALL show the bill bar and list the viewed month's
+bills once, in order of their day, each with its day, name, amount and
+state, the payment's date for a paid bill, or its difference. Edit bills
+SHALL turn that list into editable lines, with the rule switch, an Add bill
+line, the total per month and the hint that a bill's day is the day it
+usually leaves the account, and Save and Cancel turn it back. The rule
+editor SHALL offer Bills as one of its rules.
 
 #### Scenario: The Streaming sheet
 - **WHEN** the user opens "Streaming" on 19 November
@@ -271,7 +263,7 @@ SHALL offer Bills as a fourth kind.
 #### Scenario: Add a bill
 - **WHEN** the user chooses Edit bills, adds "Spotify", day 21, 10.99 to
   "Streaming" and saves
-- **THEN** "Streaming" has three bills and a budget of 40.97 a month
+- **THEN** "Streaming" has three bills and tops up to 40.97 a month
 
 #### Scenario: A loan category has no prompts
 - **WHEN** a payment of "Mortgage" is 35.00 of insurance that pays no
@@ -330,13 +322,13 @@ any bill.
 - **THEN** its bill is not seen
 
 ### Requirement: A loan category isn't budgeted by hand
-A loan category SHALL NOT take a monthly limit, a yearly budget, another
-budget kind or manual bills. Spending in it beyond its loan bills SHALL
-count as over.
+A loan category SHALL NOT take another rule, rule amounts or manual bills.
+Its pot SHALL top up to its loans' installments in the month. Spending in
+it beyond its loan bills SHALL count as over.
 
 #### Scenario: No limit on Mortgage
-- **WHEN** the user tries to set a monthly limit on "Mortgage"
-- **THEN** the system rejects it, saying the loans set its budget
+- **WHEN** the user tries to give "Mortgage" a Top up to rule
+- **THEN** the system rejects it, saying the loans set its pot
 
 #### Scenario: Insurance in Mortgage
 - **WHEN** "Mortgage"'s loan bills total 1,470.00 and a 35.00 insurance

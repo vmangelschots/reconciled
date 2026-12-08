@@ -11,7 +11,7 @@ import { formatMoneyWhole as whole } from "../lib/money";
 
 vi.mock("../api/reports", () => ({ getSpendingCell: vi.fn() }));
 vi.mock("../api/transactions", () => ({ updateTransaction: vi.fn(), getReviewCount: vi.fn() }));
-vi.mock("../api/budgets", () => ({ getBudgetSummary: vi.fn(), setBudgetStartMonth: vi.fn() }));
+vi.mock("../api/budgets", () => ({ getEnvelopes: vi.fn(), getBudgetSettings: vi.fn(), setBudgetStartMonth: vi.fn() }));
 vi.mock("../api/categories", async () => {
   const actual = await vi.importActual("../api/categories");
   return { ...actual, listCategories: vi.fn() };
@@ -38,16 +38,16 @@ vi.mock("../api/plans", () => ({
 }));
 
 const CATEGORIES = [
-  { id: 1, name: "Groceries", parent: null, budget_kind: "monthly", monthly_limits: { default_cents: 65000, defaults: [], override_count: 0 } },
-  { id: 2, name: "Holidays", parent: null, budget_kind: "monthly", monthly_limits: { default_cents: 25000, defaults: [], override_count: 0 } },
-  { id: 3, name: "Income", parent: null, budget_kind: "monthly", monthly_limits: { default_cents: null, defaults: [], override_count: 0 } },
+  { id: 1, name: "Groceries", parent: null, budget_kind: "top_up", monthly_limits: { default_cents: 65000, defaults: [], override_count: 0 } },
+  { id: 2, name: "Holidays", parent: null, budget_kind: "top_up", monthly_limits: { default_cents: 25000, defaults: [], override_count: 0 } },
+  { id: 3, name: "Income", parent: null, budget_kind: "top_up", monthly_limits: { default_cents: null, defaults: [], override_count: 0 } },
 ];
 
 const months = (cents) => Array(12).fill(cents);
 
 function row(extra) {
   return {
-    category_id: 1, category_name: "Groceries", parent_id: null, kind: "monthly", locked: false,
+    category_id: 1, category_name: "Groceries", parent_id: null, kind: "top_up", locked: false,
     months: months(65000), default_cents: 65000, exceptions: {}, amount_cents: null, due: null, bills: [],
     year_cents: 780000, covered_by_parent: false, counted: true, plan_cents: 780000, actual_cents: 760000,
     heading_cents: null, current: null, change_cents: null, changed: false, changed_since_copy: null, loans: [],
@@ -84,11 +84,11 @@ function draftView(extra = {}) {
     rows: [
       row({
         default_cents: 60000, months: months(60000), plan_cents: 720000, changed: true, change_cents: -60000,
-        current: { kind: "monthly", plan_cents: 780000, display_cents: 65000 },
+        current: { kind: "top_up", plan_cents: 780000, display_cents: 65000 },
       }),
       row({
         category_id: 2, category_name: "Holidays", months: months(25000), default_cents: 25000, plan_cents: 300000,
-        current: { kind: "monthly", plan_cents: 300000, display_cents: 25000 },
+        current: { kind: "top_up", plan_cents: 300000, display_cents: 25000 },
       }),
     ],
     totals: { ...view().totals, left_cents: 2820000, change_left_cents: 60000 },
@@ -128,12 +128,14 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 9, 24));
   categoriesApi.listCategories.mockResolvedValue(CATEGORIES);
-  budgetsApi.getBudgetSummary.mockResolvedValue({
-    categories: [], uncategorized_spent_cents: 0, yearly_spent_cents: 0,
-    yearly: { year: 2026, through: "2026-10-24", start_month: null, starts: null, categories: [] },
-    totals: { has_limits: false, limit_cents: 0, spent_cents: 0, outside_cents: 0, yearly_spent_cents: 0, uncategorized_cents: 0, marker: null },
-    pace: null, days_left: 8, attention: { categories: [], yearly: [] },
-  });
+  budgetsApi.getEnvelopes.mockImplementation(async (month) => ({
+    month, start_month: "2026-01", started: true, current: true, pots: [], income: [],
+    headline: {
+      to_assign_cents: 0, shortfall_cents: 0, waiting_cents: 0, filled_cents: 0, spent_cents: 0, fill_all_cents: 0,
+      verdict: { kind: "open", to_fill: 0, below_zero: 0 },
+    },
+    attention: { shortfall: null, below_zero: [], by_date: [], bills: [] },
+  }));
   plansApi.listPlans.mockResolvedValue(LIST);
   plansApi.getCurrentPlan.mockResolvedValue(view());
   plansApi.getPlan.mockResolvedValue(draftView());
@@ -180,7 +182,23 @@ describe("Month and Year views", () => {
 });
 
 describe("Current budget", () => {
-  it("shows the real budget with left to save", async () => {
+  it("Filled and spent", async () => {
+    plansApi.getCurrentPlan.mockResolvedValue(
+      view({
+        actual: { kind: "so_far", from: "2027-01-01", until: "2027-06-14" },
+        rows: [row({ category_id: 3, category_name: "Clothing", kind: "yearly", amount_cents: 120000, plan_cents: 120000, actual_cents: 65000, filled_cents: 50000 })],
+        totals: { ...view().totals, actual_filled_cents: 50000, actual_expenses_cents: 65000 },
+      }),
+    );
+    renderPage("/budgets?view=year&year=2027");
+    const clothing = await screen.findByRole("button", { name: "Open Clothing" });
+    expect(clothing).toHaveTextContent(whole(120000));
+    expect(clothing).toHaveTextContent(`${whole(50000)} filled`);
+    expect(clothing).toHaveTextContent(whole(65000));
+    expect(screen.getByText(new RegExp(`${whole(50000)} filled · ${whole(65000)} spent so far`))).toBeInTheDocument();
+  });
+
+  it("shows the real budget with left to assign", async () => {
     renderPage("/budgets?view=year&year=2027");
 
     expect(await screen.findByText(whole(2760000))).toBeInTheDocument();
@@ -231,8 +249,8 @@ describe("Current budget", () => {
     plansApi.getCurrentPlan.mockResolvedValue(view({ income: [], has_income: false }));
     renderPage("/budgets?view=year&year=2027");
 
-    expect(await screen.findByText("Add income to see what's left to save.", { exact: false })).toBeInTheDocument();
-    expect(screen.getByText("planned expenses")).toBeInTheDocument();
+    expect(await screen.findByText("Add income to see what's left to assign.", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("planned fills")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Add income line" })).toBeInTheDocument();
   });
 
@@ -337,7 +355,7 @@ describe("Drafts", () => {
 
     const holidays = await screen.findByRole("button", { name: "Open Holidays" });
     expect(within(holidays).queryByText(whole(300000), { selector: ".line-through" })).toBeNull();
-    expect(within(holidays).getByText("yearly → monthly")).toHaveClass("text-warning");
+    expect(within(holidays).getByText("Yearly → Top up to")).toHaveClass("text-warning");
   });
 
   it("flags a row whose budget changed since the copy", async () => {
@@ -367,7 +385,28 @@ describe("Drafts", () => {
     await userEvent.type(within(sheet).getByLabelText("December"), "800");
     await userEvent.click(within(sheet).getByRole("button", { name: "Save to draft" }));
 
-    expect(plansApi.setPlanBudget).toHaveBeenCalledWith(7, 1, { kind: "monthly", default_cents: 60000, months: { 12: 80000 } });
+    expect(plansApi.setPlanBudget).toHaveBeenCalledWith(7, 1, { kind: "top_up", default_cents: 60000, months: { 12: 80000 } });
+  });
+
+  it("Save up to in a draft", async () => {
+    plansApi.setPlanBudget.mockResolvedValue({});
+    renderPage("/budgets?view=year&year=2027&plan=7");
+    await userEvent.click(await screen.findByRole("button", { name: "Open Holidays" }));
+
+    const sheet = screen.getByRole("dialog");
+    await userEvent.selectOptions(within(sheet).getByLabelText("Rule"), "save_up");
+    expect(within(sheet).queryByRole("note")).toBeNull();
+    const amount = within(sheet).getByLabelText("Amount");
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "300");
+    await userEvent.type(within(sheet).getByLabelText("Maximum"), "100");
+    expect(within(sheet).getByText(`The maximum can't be below ${whole(30000)}.`)).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Save to draft" })).toBeDisabled();
+
+    await userEvent.clear(within(sheet).getByLabelText("Maximum"));
+    await userEvent.type(within(sheet).getByLabelText("Maximum"), "1600");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Save to draft" }));
+    expect(plansApi.setPlanBudget).toHaveBeenCalledWith(7, 2, { kind: "save_up", default_cents: 30000, cap_cents: 160000, months: {} });
   });
 
   it("replaces the save toast rather than stacking", async () => {
@@ -392,7 +431,7 @@ describe("Drafts", () => {
     await userEvent.click(within(sheet).getByRole("button", { name: "Reset December" }));
     await userEvent.click(within(sheet).getByRole("button", { name: "Save to draft" }));
 
-    expect(plansApi.setPlanBudget).toHaveBeenCalledWith(7, 1, { kind: "monthly", default_cents: 65000, months: {} });
+    expect(plansApi.setPlanBudget).toHaveBeenCalledWith(7, 1, { kind: "top_up", default_cents: 65000, months: {} });
   });
 
   it("warns when the kind switches", async () => {
@@ -400,10 +439,10 @@ describe("Drafts", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open Holidays" }));
 
     const sheet = screen.getByRole("dialog");
-    await userEvent.click(within(sheet).getByRole("button", { name: "Yearly" }));
+    await userEvent.selectOptions(within(sheet).getByLabelText("Rule"), "yearly");
 
     expect(within(sheet).getByRole("note")).toHaveTextContent(
-      "Applying this makes Holidays yearly for every month, earlier ones included, and its monthly amounts go.",
+      "Applying this switches Holidays to Yearly for every month, earlier ones included, and its Top up to amounts go.",
     );
   });
 
@@ -434,7 +473,7 @@ describe("Drafts", () => {
     plansApi.removePlanBudget.mockResolvedValue({});
     renderPage("/budgets?view=year&year=2027&plan=7");
     await userEvent.click(await screen.findByRole("button", { name: "Open Groceries" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove budget" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove rule" }));
 
     expect(plansApi.removePlanBudget).toHaveBeenCalledWith(7, 1);
   });
@@ -486,12 +525,12 @@ describe("Applying", () => {
     from_month: 1,
     changes: [
       {
-        category_id: 2, category_name: "Holidays", from_kind: "monthly", to_kind: "yearly",
+        category_id: 2, category_name: "Holidays", from_kind: "top_up", to_kind: "yearly",
         kind_switch: { removes: { defaults: 1, overrides: 0, yearly_years: 0, bills: 0 } },
         remove: false, give: false, from_cents: null, to_cents: 300000, per: "year", exceptions: null, bills: null,
       },
       {
-        category_id: 1, category_name: "Groceries", from_kind: "monthly", to_kind: "monthly", kind_switch: null,
+        category_id: 1, category_name: "Groceries", from_kind: "top_up", to_kind: "top_up", kind_switch: null,
         remove: false, give: false, from_cents: 65000, to_cents: 60000, per: "month", exceptions: null, bills: null,
       },
     ],
@@ -508,8 +547,8 @@ describe("Applying", () => {
 
     const dialog = screen.getByRole("dialog");
     const items = await within(dialog).findAllByRole("listitem");
-    expect(items[0]).toHaveTextContent(`Holidays becomes yearly ${whole(300000)}`);
-    expect(items[0]).toHaveTextContent("its monthly limits go");
+    expect(items[0]).toHaveTextContent(`Holidays becomes Yearly ${whole(300000)}`);
+    expect(items[0]).toHaveTextContent("its monthly amounts go");
     expect(items[1]).toHaveTextContent(`${whole(65000)} → ${whole(60000)} a month`);
     expect(dialog).toHaveTextContent(`Transport: the draft keeps ${whole(12000)}, the budget has ${whole(14000)} now.`);
     expect(plansApi.previewApply).toHaveBeenCalledWith(7, 1);
@@ -648,7 +687,7 @@ describe("Ways in from the month view", () => {
     renderPage("/budgets");
 
     await screen.findByRole("button", { name: "Year" });
-    await waitFor(() => expect(budgetsApi.getBudgetSummary).toHaveBeenCalled());
+    await waitFor(() => expect(budgetsApi.getEnvelopes).toHaveBeenCalled());
     expect(screen.queryByRole("button", { name: "Plan the rest of the year" })).toBeNull();
   });
 });

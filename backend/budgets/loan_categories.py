@@ -34,9 +34,9 @@ def adopt(category):
 
 def release(category_id):
     """Once no active loan pays into it, a loan category goes back to a
-    monthly category without a limit: no budget."""
+    pot without a rule."""
     if category_id is None or active_loans().filter(payment_category_id=category_id).exists():
         return
     Category.objects.filter(id=category_id, budget_kind=Category.BudgetKind.BILLS).update(
-        budget_kind=Category.BudgetKind.MONTHLY
+        budget_kind=Category.BudgetKind.MANUAL
     )

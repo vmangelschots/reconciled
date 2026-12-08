@@ -64,30 +64,32 @@ date. A loan category's bills SHALL NOT be forecast as bills as well.
 - **THEN** its installments aren't in the forecast
 
 ### Requirement: Monthly budgets are spread over the month
-For each category with a monthly limit, the forecast SHALL spread what is
-left of the limit evenly over the month's days after today. What is left
-is the limit minus the month's spending, never below zero. A later month
-SHALL spread its whole limit, with that month's override, over all its
-days. A budget that a parent's budget covers SHALL NOT be spread itself.
+For each Top up to and Add each month pot, the forecast SHALL spread its
+Available at the end of today, never below zero, evenly over the current
+month's days after today. A later month SHALL spread the rule's amount for
+that month, its own amount when it has one, over all its days. Save up to
+pots and pots without a rule SHALL NOT be spread.
 
 #### Scenario: Groceries this month
-- **WHEN** it is 12 November, "Groceries" has a 600.00 limit and 380.00
-  was spent
+- **WHEN** it is 12 November and "Groceries" has 220.00 available
 - **THEN** the forecast takes 220.00 spread over 13 to 30 November, about
   12.22 a day
 
 #### Scenario: Over the limit
-- **WHEN** "Groceries" has already spent 650.00 of 600.00
+- **WHEN** "Groceries" is at -50.00
 - **THEN** nothing more is taken for it in November
 
 #### Scenario: Next month
-- **WHEN** December's limit for "Groceries" is overridden to 800.00
-- **THEN** the forecast takes 800.00 spread over 1 to 31 December
+- **WHEN** "Groceries" tops up to 1,000.00 for December only
+- **THEN** the forecast takes 1,000.00 spread over 1 to 31 December
 
 #### Scenario: A cap inside a parent
-- **WHEN** "Food" has a 900.00 limit and its subcategory "Takeaway" a
-  150.00 cap
-- **THEN** only "Food"'s 900.00 is spread, not "Takeaway"'s as well
+- **WHEN** "Food" tops up to 900.00 and covers its subcategory "Takeaway"
+- **THEN** only "Food" is spread
+
+#### Scenario: Saving for electricity
+- **WHEN** "Electricity" saves 300.00 a month up to 1,600.00
+- **THEN** nothing is taken for it
 
 ### Requirement: Yearly budgets are spread over the year
 For each yearly budget, the forecast SHALL spread what is left of the
@@ -106,32 +108,19 @@ In a later year it SHALL spread that year's amount over all its days.
 - **THEN** each January day takes 3,000.00 divided by 365
 
 ### Requirement: Yearly targets are forecast on their due date
-A yearly budget on a date SHALL be an outflow of what is left of its
-amount on its due date, when that date is after today and within the
-horizon. A target that is paid, as the `yearly-budgets` capability
-defines it, SHALL NOT be forecast. One not seen yet SHALL be forecast
-tomorrow, and an overdue one SHALL NOT be forecast.
+A By date pot SHALL be an outflow on its due date, when that date is after
+today and within the horizon, of its amount minus what it spent since its
+previous due date. Nothing SHALL be forecast when that is zero or less.
 
 #### Scenario: Car insurance
 - **WHEN** "Car insurance" is 640.00 due on 15 January and nothing was
-  paid
+  paid since last year's due date
 - **THEN** the forecast takes 640.00 on 15 January
 
 #### Scenario: Partly paid
 - **WHEN** "Car insurance" is 640.00 due on 15 November and 200.00 was
-  already paid
+  already paid since last year's due date
 - **THEN** the forecast takes 440.00 on 15 November
-
-### Requirement: Bills inside a budgeted parent are not counted twice
-When a parent's monthly or yearly budget covers a Bills subcategory, the
-part of it the forecast spreads SHALL leave out the subcategory's bills
-still to come in that period, since they are forecast on their days.
-
-#### Scenario: Streaming under Leisure
-- **WHEN** "Leisure" has a 300.00 limit, its Bills subcategory "Streaming"
-  has 40.97 of bills still to come in December, and nothing was spent yet
-- **THEN** December spreads 259.03 for "Leisure" and takes the bills on
-  their days
 
 ### Requirement: Expected items
 The user SHALL be able to add, edit and delete expected items. Each has a
@@ -277,9 +266,9 @@ beneath:
 
 ### Requirement: The forecast says what it counts
 Under the figures, the page SHALL say what the forecast counts: "Bills,
-loans, budgets and expected items. Spending without a budget isn't
-included." It SHALL show the Overview's stale-import line when an active
-account of the pot was last imported more than 7 days ago or never.
+loans, pots and expected items. Pots without a rule aren't included." It
+SHALL show the Overview's stale-import line when an active account of the
+pot was last imported more than 7 days ago or never.
 
 #### Scenario: A stale account
 - **WHEN** "Crelan" was last imported 12 days ago

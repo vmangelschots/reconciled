@@ -10,12 +10,14 @@ from django.core.management import call_command
 from django.test import TestCase
 
 from accounts.models import Account, Loan
-from budgets.models import Bill, Category, CategoryLimit, YearlyBudget
+from budgets.models import Bill, BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
+from budgets.envelopes import envelope_month
 from households.context import household_context
 from households.models import Household, Membership
 from transactions.models import Transaction
 
 DEMO = "demo"
+EXPECTED = {"accounts": 4, "loans": 1, "transactions": 6, "categories": 11, "bills": 3, "limits": 3, "yearly": 2}
 PASSWORD = "demo-pass-123"
 
 
@@ -51,7 +53,7 @@ class SeedDemoTests(TestCase):
 
         self.assertEqual(
             self.counts(),
-            {"accounts": 4, "loans": 1, "transactions": 3, "categories": 5, "bills": 3, "limits": 1, "yearly": 2},
+            EXPECTED,
         )
 
     def test_seeded_dates_follow_the_day_it_runs(self):
@@ -62,16 +64,54 @@ class SeedDemoTests(TestCase):
         with household_context(Household.objects.get()):
             netflix = Transaction.objects.get(payee="Netflix")
             self.assertEqual(netflix.date, month.replace(day=min(6, today.day)))
-            self.assertEqual(Transaction.objects.get(payee="Flights").date, date(today.year, 1, 3))
+            four_back = month
+            for _ in range(4):
+                four_back = (four_back - timedelta(days=1)).replace(day=1)
+            self.assertEqual(Transaction.objects.get(payee="Flights").date, four_back.replace(day=3))
             disney = Bill.objects.get(name="Disney+")
             self.assertEqual(disney.day, today.day - 3 if today.day > 3 else 1)
             loan = Loan.objects.get()
             self.assertEqual(loan.first_payment_date, (month + timedelta(days=32)).replace(day=2))
 
+    def test_envelopes_start_three_months_back(self):
+        self.seed()
+        today = date.today()
+        start = today.replace(day=1)
+        for _ in range(3):
+            start = (start - timedelta(days=1)).replace(day=1)
+        with household_context(Household.objects.get()):
+            self.assertEqual(BudgetSettings.load().start_month, start)
+            kinds = set(Category.objects.values_list("budget_kind", flat=True))
+            self.assertTrue({"top_up", "add_monthly", "yearly", "target", "save_up", "bills"} <= kinds)
+            medical = Category.objects.get(name="Medical")
+            self.assertEqual(
+                sorted(PotFill.objects.filter(category=medical).values_list("month", flat=True)),
+                [start, *(m for m in self.months_after(start, today))],
+            )
+            month = envelope_month(today.replace(day=1), today)
+            self.assertEqual([p["category_name"] for p in month["attention"]["below_zero"]], ["Medical"])
+            # An Income salary, a parent that groups pots without a rule.
+            self.assertEqual([c["category_name"] for c in month["income"]], ["Salary"])
+            pots = {p["category_name"]: p for p in month["pots"]}
+            self.assertTrue(pots["Home"]["groups"])
+            self.assertEqual((pots["Garden"]["kind"], pots["Gifts"]["kind"]), ("manual", "manual"))
+
+    def months_after(self, start, today):
+        month = start
+        while True:
+            month = (month + timedelta(days=32)).replace(day=1)
+            if month > today:
+                return
+            yield month
+
     def test_a_second_run_changes_nothing(self):
         self.seed()
         before = self.counts()
+        with household_context(Household.objects.get()):
+            fills = PotFill.objects.count()
         out = self.seed()
+        with household_context(Household.objects.get()):
+            self.assertEqual(PotFill.objects.count(), fills)
 
         self.assertIn("exists already", out)
         self.assertEqual(Household.objects.count(), 1)
@@ -115,7 +155,7 @@ class SeedDemoTests(TestCase):
         self.assertEqual(list(get_user_model().objects.values_list("username", flat=True)), [DEMO])
         self.assertEqual(
             self.counts(),
-            {"accounts": 4, "loans": 1, "transactions": 3, "categories": 5, "bills": 3, "limits": 1, "yearly": 2},
+            EXPECTED,
         )
 
     def test_reset_on_an_empty_installation_seeds(self):

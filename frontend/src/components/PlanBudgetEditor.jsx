@@ -3,19 +3,21 @@ import { useState } from "react";
 import { removePlanBudget, setPlanBills, setPlanBudget } from "../api/plans";
 import { cn } from "../lib/cn";
 import { formatMoney, formatMoneyWhole as whole } from "../lib/money";
-import { KIND_NAME, longMonth, shortMonth } from "../lib/yearPlans";
+import { AMOUNT_KINDS, KIND_NAME, longMonth, shortMonth } from "../lib/yearPlans";
 import { Button } from "./ui/Button";
 import { Input } from "./ui/Input";
-import { SegmentedControl } from "./ui/SegmentedControl";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/Select";
 import { useToast } from "./ui/Toast";
 
-const KINDS = [
-  { value: "monthly", label: "Monthly" },
-  { value: "yearly", label: "Yearly" },
-  { value: "target", label: "On a date" },
-  { value: "bills", label: "Bills" },
+// The rules, as the month view's rule editor groups them.
+const GROUPS = [
+  { label: "Every month", kinds: ["top_up", "add_monthly", "save_up"] },
+  { label: "For the year", kinds: ["yearly", "target"] },
+  { label: "Other", kinds: ["bills", "manual"] },
 ];
+const isMonthly = (kind) => AMOUNT_KINDS.includes(kind);
+const selectClass =
+  "h-9 w-full rounded-md border border-border bg-surface px-2 text-sm text-ink-primary focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none";
 const MONTH_NUMBERS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 function toCents(text) {
@@ -225,11 +227,12 @@ function MonthGrid({ months, realMonths, kept, fromMonth, defaultText, onChange 
 export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
   const toast = useToast();
   const fromMonth = plan.from_month;
-  const initialKind = row.kind === "none" ? "monthly" : row.kind;
+  const initialKind = row.kind === "none" || row.kind === "monthly" ? "top_up" : row.kind;
   const [kind, setKind] = useState(initialKind);
   const [amount, setAmount] = useState(
-    centsText(initialKind === "monthly" ? row.default_cents : initialKind === "bills" ? null : row.amount_cents),
+    centsText(isMonthly(initialKind) ? row.default_cents : ["bills", "manual"].includes(initialKind) ? null : row.amount_cents),
   );
+  const [cap, setCap] = useState(centsText(row.cap_cents));
   const [months, setMonths] = useState(() =>
     Object.fromEntries(Object.entries(row.exceptions ?? {}).map(([m, cents]) => [Number(m), centsText(cents)])),
   );
@@ -241,11 +244,17 @@ export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
 
   const realKind = row.current?.kind ?? row.kind;
   const switching = realKind !== "none" && kind !== realKind;
+  // Switching within the monthly rules, or between the yearly ones, drops nothing.
   const betweenYearly = ["yearly", "target"].includes(realKind) && ["yearly", "target"].includes(kind);
+  const betweenMonthly = isMonthly(realKind) && isMonthly(kind);
+  const capProblem =
+    kind === "save_up" && cap !== "" && amount !== "" && toCents(cap) < toCents(amount)
+      ? `The maximum can't be below ${whole(toCents(amount))}.`
+      : null;
 
   function changeKind(next) {
-    if ((next === "monthly") !== (kind === "monthly")) {
-      setAmount(centsText(next === "monthly" ? row.default_cents : row.amount_cents));
+    if (isMonthly(next) !== isMonthly(kind)) {
+      setAmount(centsText(isMonthly(next) ? row.default_cents : row.amount_cents));
     }
     if (next === "bills" && lines.length === 0) setLines([billLine(null, fromMonth)]);
     setKind(next);
@@ -273,9 +282,15 @@ export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
             until_month: l.until === "on" ? null : Number(l.until),
           })),
         );
+      } else if (kind === "manual") {
+        await setPlanBudget(plan.id, row.category_id, { kind });
       } else {
         if (amount === "") {
-          toast.error(kind === "monthly" ? "A monthly budget needs an amount." : "A yearly budget needs an amount.");
+          toast.error(isMonthly(kind) ? "A monthly budget needs an amount." : "A yearly budget needs an amount.");
+          return;
+        }
+        if (kind === "save_up" && cap === "") {
+          toast.error("Save up to needs a maximum.");
           return;
         }
         if (kind === "target" && (!dueDay || !dueMonth)) {
@@ -284,10 +299,11 @@ export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
         }
         const cents = toCents(amount);
         const data =
-          kind === "monthly"
+          isMonthly(kind)
             ? {
                 kind,
                 default_cents: cents,
+                ...(kind === "save_up" && { cap_cents: toCents(cap) }),
                 months: Object.fromEntries(
                   Object.entries(months)
                     .filter(([m, text]) => Number(m) >= fromMonth && text !== "")
@@ -308,7 +324,7 @@ export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
   async function removeBudget() {
     try {
       await removePlanBudget(plan.id, row.category_id);
-      onSaved(`${row.category_name} has no budget in ${plan.name}.`);
+      onSaved(`${row.category_name} has no rule in ${plan.name}.`);
     } catch (e) {
       toast.error(e.data?.detail ?? e.message);
     }
@@ -316,18 +332,34 @@ export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
 
   return (
     <form onSubmit={save} className="flex flex-col gap-3" aria-label={`Budget for ${row.category_name} in ${plan.name}`}>
-      <SegmentedControl label="Budget" options={KINDS} value={kind} onChange={changeKind} />
-      {switching && !betweenYearly && (
+      <label className="flex flex-col gap-1.5 text-sm text-ink-secondary">
+        Rule
+        <select className={selectClass} value={kind} onChange={(e) => changeKind(e.target.value)} aria-label="Rule">
+          {GROUPS.map((g) => (
+            <optgroup key={g.label} label={g.label}>
+              {g.kinds.map((k) => (
+                <option key={k} value={k}>
+                  {KIND_NAME[k]}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      {switching && !betweenYearly && !betweenMonthly && (
+
         <p className="flex items-start gap-1.5 text-xs text-warning" role="note">
           <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>
-            Applying this makes {row.category_name} {KIND_NAME[kind]} for every month, earlier ones included, and its{" "}
-            {KIND_NAME[realKind]} amounts go.
+            Applying this switches {row.category_name} to {KIND_NAME[kind]} for every month, earlier ones included,
+            and its {KIND_NAME[realKind]} amounts go.
           </span>
         </p>
       )}
       {kind === "bills" ? (
         <PlanBillLines lines={lines} fromMonth={fromMonth} onChange={setLines} />
+      ) : kind === "manual" ? (
+        <p className="text-sm text-ink-muted">Filled by hand each month; it plans nothing for the year.</p>
       ) : (
         <label className="flex items-center gap-2 text-sm text-ink-secondary">
           <Input
@@ -340,7 +372,25 @@ export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
             aria-label="Amount"
             className="w-28"
           />
-          {kind === "monthly" ? "a month" : kind === "yearly" ? "a year" : null}
+          {kind === "top_up" ? "a month, topped up to" : isMonthly(kind) ? "a month" : kind === "yearly" ? "a year" : null}
+        </label>
+      )}
+      {kind === "save_up" && (
+        <label className="flex flex-col gap-1 text-sm text-ink-secondary">
+          <span className="flex items-center gap-2">
+            up to
+            <Input
+              type="number"
+              step="0.01"
+              min="0"
+              value={cap}
+              onChange={(e) => setCap(e.target.value)}
+              placeholder="maximum"
+              aria-label="Maximum"
+              className="w-28"
+            />
+          </span>
+          {capProblem && <span className="text-xs text-critical">{capProblem}</span>}
         </label>
       )}
       {kind === "target" && (
@@ -369,7 +419,7 @@ export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
           </Select>
         </span>
       )}
-      {kind === "monthly" &&
+      {isMonthly(kind) &&
         (showMonths ? (
           <MonthGrid
             months={months}
@@ -388,7 +438,7 @@ export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
         {row.kind !== "none" ? (
           <Button type="button" size="sm" variant="outline" className="text-ink-secondary hover:text-critical" onClick={removeBudget}>
             <Trash2 className="h-4 w-4" aria-hidden="true" />
-            Remove budget
+            Remove rule
           </Button>
         ) : (
           <span />
@@ -397,7 +447,7 @@ export function PlanBudgetEditor({ plan, row, onSaved, onCancel }) {
           <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" disabled={saving}>
+          <Button type="submit" size="sm" disabled={saving || Boolean(capProblem)}>
             Save to draft
           </Button>
         </span>

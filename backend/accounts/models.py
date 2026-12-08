@@ -16,6 +16,10 @@ TYPE_TIERS = {
     "property": "property",
     "loan": "loans",
 }
+# The budget accounts: their money is in pots, To assign or waiting for a
+# category - see openspec/specs/envelopes, "Budget accounts".
+BUDGET_TIERS = {"everyday", "savings"}
+BUDGET_TYPES = [t for t, tier in TYPE_TIERS.items() if tier in BUDGET_TIERS]
 # Types whose value is set by hand - see the value-adjustments spec.
 VALUED_TYPES = {"investment", "property", "loan"}
 
@@ -79,6 +83,10 @@ class Account(HouseholdOwned):
     @property
     def tier(self):
         return TYPE_TIERS[self.account_type]
+
+    @property
+    def is_budget_account(self):
+        return self.tier in BUDGET_TIERS and not self.is_off_bank
 
     @property
     def current_balance_cents(self):

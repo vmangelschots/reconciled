@@ -44,6 +44,8 @@ class TransferApiTests(TestCase):
                 "account_id": self.savings.pk,
                 "account_name": "Savings",
                 "created_by_transfer": True,
+                "external": False,
+                "takes_category": False,
             },
         )
         self.assertEqual(counterpart["transfer"]["account_name"], "Checking")
