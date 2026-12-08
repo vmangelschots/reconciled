@@ -15,8 +15,7 @@ This is a change of the app's budgeting model. `openspec/config.yaml`
 describes the project as "traditional category budgeting, not zero-based
 envelope budgeting", and that line changes with it.
 
-Issue: none yet. One should be created and added to the Reconciled board
-before the PR.
+Issue: #89
 
 ## What Changes
 

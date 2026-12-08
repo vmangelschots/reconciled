@@ -69,7 +69,7 @@
 
 - [x] 10.1 Add open tab balances (at a date, for past months) to the budget money in `budgets/envelopes.py`, so To assign, the shortfall, the switch-over's starting To assign and the Overview tile include them, and return the tabs' net in the month response; verify with tests for "Lending to Jan", "Jan pays back", "Sarah paid for takeout", "Repaying Sarah", "Never paid back" and the budget-money invariant
 - [x] 10.2 Show "Includes €X on tabs" in the Budgets headline, linking to the open tabs, and mention tabs in the MCP tool description; verify with a page test for "Money on tabs" and run `npm test`, `npm run lint`, `npm run build`
-- [ ] 10.3 Run the full checks and check on the real-data copy that To assign moves only by the tabs' net
+- [x] 10.3 Run the full checks and check on the real-data copy that To assign moves only by the tabs' net
 
 ## 11. What a row puts first
 
@@ -77,6 +77,6 @@
 
 ## Workflow follow-up
 
-- Create a GitHub issue for this change (enhancement, Reconciled board) and add "Issue: #N" to proposal.md.
+- Created #89 (enhancement, Reconciled board) and added "Issue: #89" to proposal.md.
 - Open a GitHub issue for conditional rules (halving spending money below the buffer threshold) and one for the liquidity report (linking #55).
 - Archive the change on its branch before the PR is merged, and open the PR with `Fixes #N`.
