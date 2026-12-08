@@ -3,13 +3,16 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
 import { groupSums, money } from "../../lib/envelopes";
-import { formatMoneyWhole as whole } from "../../lib/money";
+import { formatMoney } from "../../lib/money";
 import { monthName } from "../../lib/months";
 import { Panel } from "../ui/Panel";
 import { FillCell } from "./FillCell";
 import { PotMenu } from "./PotMenu";
 
 const HIGHLIGHT = "animate-[review-return_400ms_ease-out] bg-accent/5";
+
+// Amounts in the table always show their cents, so the columns line up.
+const cents = formatMoney;
 
 // Name+caption, Filled, menu, Spent, Available on desktop; on a phone the
 // name and Available on one line, then the caption, then Filled, Spent and
@@ -22,7 +25,7 @@ function PotRow({ row, month, pending, highlight, actions }) {
   const below = pot.available_cents < 0;
   const toFillCents = pot.proposal_cents != null ? Math.max(0, pot.proposal_cents - pot.filled_cents) : 0;
   return (
-    <li className={cn(GRID, highlight && HIGHLIGHT)} data-pot={pot.category_id}>
+    <li className={cn(GRID, "group", highlight && HIGHLIGHT)} data-pot={pot.category_id}>
       <button
         type="button"
         onClick={() => actions.open(pot.category_id)}
@@ -43,12 +46,12 @@ function PotRow({ row, month, pending, highlight, actions }) {
       </button>
       <span
         className={cn(
-          "num text-right text-sm font-medium sm:order-last",
+          "num text-right text-sm font-semibold sm:order-last",
           below ? "text-critical" : "text-ink-primary",
         )}
         data-testid="available"
       >
-        {whole(pot.available_cents)}
+        {cents(pot.available_cents)}
       </span>
       <span className="col-span-2 flex items-center gap-3 sm:contents">
         <span className="w-32 sm:w-auto">
@@ -74,9 +77,15 @@ function PotRow({ row, month, pending, highlight, actions }) {
             onOpen={() => actions.open(pot.category_id)}
           />
         </span>
-        <span className="num ml-auto text-right text-sm text-ink-secondary sm:ml-0">
+        <span
+          className={cn(
+            "num ml-auto text-right text-sm sm:ml-0",
+            pot.spent_cents === 0 ? "text-ink-muted" : "text-ink-primary",
+          )}
+          data-testid="spent"
+        >
           <span className="sm:hidden">spent </span>
-          {whole(pot.spent_cents)}
+          {cents(pot.spent_cents)}
         </span>
       </span>
     </li>
@@ -96,12 +105,12 @@ function GroupRow({ row, potsById, onOpen }) {
         <span className="truncate text-sm font-medium text-ink-primary">{row.name}</span>
       </button>
       <span className={cn("num text-right text-sm sm:order-last", sums.available < 0 ? "text-critical" : "text-ink-secondary")}>
-        {whole(sums.available)}
+        {cents(sums.available)}
       </span>
       <span className="hidden sm:contents">
-        <span className="num pr-2 text-right text-sm text-ink-secondary">{money(sums.filled)}</span>
+        <span className="num pr-2 text-right text-sm text-ink-secondary">{cents(sums.filled)}</span>
         <span />
-        <span className="num text-right text-sm text-ink-secondary">{whole(sums.spent)}</span>
+        <span className="num text-right text-sm text-ink-secondary">{cents(sums.spent)}</span>
       </span>
     </li>
   );
@@ -114,7 +123,7 @@ function CoveredRow({ row, onOpen }) {
         <span className="truncate text-sm text-ink-secondary">{row.name}</span>
         <span className="text-xs text-ink-muted">From {row.parentName}</span>
       </button>
-      <span className="num text-right text-sm text-ink-secondary sm:col-start-4">{whole(row.spentCents)}</span>
+      <span className="num text-right text-sm text-ink-secondary sm:col-start-4">{cents(row.spentCents)}</span>
     </li>
   );
 }
@@ -134,7 +143,7 @@ function IncomeRows({ group, onOpen }) {
         >
           <span>Income ({group.count})</span>
           <Chevron className="h-4 w-4" aria-hidden="true" />
-          <span className="num ml-auto">{whole(group.inCents)} in</span>
+          <span className="num ml-auto">{cents(group.inCents)} in</span>
         </button>
       </li>
       {open &&
@@ -148,7 +157,7 @@ function IncomeRows({ group, onOpen }) {
               <span className="truncate text-sm text-ink-secondary">{r.name}</span>
               <span className="text-xs text-ink-muted">Into To assign</span>
             </button>
-            <span className="num text-right text-sm text-ink-secondary sm:col-start-5">{whole(r.inCents)}</span>
+            <span className="num text-right text-sm text-ink-secondary sm:col-start-5">{cents(r.inCents)}</span>
           </li>
         ))}
     </>
@@ -193,7 +202,7 @@ export function EnvelopeTable({ table, potsById, month, waitingCents, pending, h
         {waitingCents !== 0 && (
           <li className="flex min-h-11 items-center gap-3 px-4 py-2 text-sm sm:px-5">
             <span className="flex-1 text-ink-secondary">Uncategorized</span>
-            <span className="num text-ink-secondary">{whole(waitingCents)} waiting</span>
+            <span className="num text-ink-secondary">{cents(waitingCents)} waiting</span>
             <Link to="/review" className="text-accent hover:underline">
               Review →
             </Link>

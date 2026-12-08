@@ -71,6 +71,10 @@
 - [ ] 10.2 Show "Includes €X on tabs" in the Budgets headline, linking to the open tabs, and mention tabs in the MCP tool description; verify with a page test for "Money on tabs" and run `npm test`, `npm run lint`, `npm run build`
 - [ ] 10.3 Run the full checks and check on the real-data copy that To assign moves only by the tabs' net
 
+## 11. What a row puts first
+
+- [x] 11.1 Make Available the strongest figure in a pot row, Spent plain once something was spent and muted at zero, Filled quieter until hovered or edited, every table amount with its cents, and the pot menu shown on hover on wide screens; verify with page tests for "A pot with money left" and "Reading a row", then run `npm test`, `npm run lint`, `npm run build`
+
 ## Workflow follow-up
 
 - Create a GitHub issue for this change (enhancement, Reconciled board) and add "Issue: #N" to proposal.md.

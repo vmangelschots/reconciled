@@ -40,7 +40,7 @@ export function PotMenu({ pot, onAutofill, onMove, onCover, onOpen }) {
           type="button"
           tabIndex={-1}
           aria-label={`${pot.label} actions`}
-          className="flex h-11 w-10 items-center justify-center rounded-md text-ink-muted hover:bg-surface-2 hover:text-ink-primary focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none sm:h-9"
+          className="flex h-11 w-10 items-center justify-center rounded-md text-ink-muted transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 sm:opacity-0 hover:bg-surface-2 hover:text-ink-primary focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none sm:h-9"
         >
           <Ellipsis className="h-4 w-4" aria-hidden="true" />
         </button>

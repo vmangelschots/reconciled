@@ -142,7 +142,7 @@ describe("The switch-over", () => {
 
     expect(budgetsApi.switchOver).toHaveBeenCalledWith("2027-01", { 1: "top_up", 2: "add_monthly" }, [20, 21]);
     expect(await screen.findByText("Envelopes start in January 2027.")).toBeInTheDocument();
-    expect(screen.getByTestId("where")).toHaveTextContent("?month=2027-01");
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("?month=2027-01"));
   });
 
   it("Income is suggested", async () => {
@@ -307,8 +307,9 @@ describe("The pot table", () => {
     renderPage();
     await screen.findByTestId("to-assign");
     expect(within(row(1)).getByText("Top up to €800")).toBeInTheDocument();
-    expect(cell("Groceries")).toHaveValue("612");
-    expect(within(row(1)).getByTestId("available")).toHaveTextContent("€100");
+    expect(cell("Groceries")).toHaveValue("€612.00");
+    expect(within(row(1)).getByTestId("available")).toHaveTextContent("€100.00");
+    expect(within(row(1)).getByTestId("spent")).toHaveClass("text-ink-primary");
   });
 
   it("A pot below zero", async () => {
@@ -395,7 +396,7 @@ describe("The pot table", () => {
     });
     renderPage();
     const group = await screen.findByRole("button", { name: /Income \(2\)/ });
-    expect(group).toHaveTextContent("€4,380 in");
+    expect(group).toHaveTextContent("€4,380.00 in");
     expect(screen.queryByRole("button", { name: /No pot/ })).toBeNull();
     await userEvent.click(group);
     expect(screen.getByRole("button", { name: /Salary/ })).toBeInTheDocument();
@@ -438,7 +439,7 @@ describe("Filling", () => {
     await userEvent.click(cell("Medical"));
     await userEvent.keyboard("{Control>}a{/Control}600+12{Enter}");
     expect(budgetsApi.setFill).toHaveBeenCalledWith(2, "2027-01", 61200);
-    expect(cell("Medical")).toHaveValue("612");
+    expect(cell("Medical")).toHaveValue("€612.00");
   });
 
   it("Dividing a year", async () => {
@@ -489,7 +490,7 @@ describe("Filling", () => {
 
     expect(budgetsApi.autofillPot).toHaveBeenCalledWith(2, "2027-01");
     expect(await screen.findByText("Medical filled €150.")).toBeInTheDocument();
-    expect(cell("Medical")).toHaveValue("150");
+    expect(cell("Medical")).toHaveValue("€150.00");
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(budgetsApi.setFills).toHaveBeenCalledWith("2027-01", [{ category_id: 2, month: "2027-01", amount_cents: 0 }]);
   });

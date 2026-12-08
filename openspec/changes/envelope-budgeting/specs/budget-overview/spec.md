@@ -261,19 +261,20 @@ subcategory pots" (see the `envelopes` capability).
 
 ### Requirement: Pot rows
 A pot's row SHALL show its name with its rule in words beneath, and the
-viewed month's Filled, Spent and Available in three columns. Available SHALL
-be in the critical colour below zero. A By date pot's caption SHALL also
+viewed month's Filled, Spent and Available in three columns, always with
+their cents. Available SHALL be in the critical colour below zero. A By date pot's caption SHALL also
 give its next due date, and a pro-rated Yearly pot's caption its full amount
 and start month.
 
 #### Scenario: A pot with money left
 - **WHEN** "Groceries" tops up to 800.00 and in February was filled 612.00,
   spent 700.00 and has 100.00 available
-- **THEN** its row shows "Top up to €800", "€612", "€700" and "€100"
+- **THEN** its row shows "Top up to €800", "€612.00", "€700.00" and
+  "€100.00"
 
 #### Scenario: A pot below zero
 - **WHEN** "Medical" adds 150.00 a month and has -120.00 available
-- **THEN** its Available shows "-€120" in the critical colour
+- **THEN** its Available shows "-€120.00" in the critical colour
 
 #### Scenario: A yearly pot
 - **WHEN** "Clothing" is 1,200.00 a year
@@ -294,6 +295,23 @@ and start month.
 #### Scenario: No rule
 - **WHEN** "Gifts" has no rule
 - **THEN** its caption reads "No rule"
+
+### Requirement: What a row puts first
+In a pot's row, Available SHALL be the strongest figure. Spent SHALL be in
+the main ink once something was spent and muted at zero. Filled SHALL be
+quieter than both until it is hovered or edited. On a wide screen the pot's
+menu SHALL show only while the row is hovered or the menu has focus; on a
+phone it SHALL always show.
+
+#### Scenario: Reading a row
+- **WHEN** "Groceries" was filled 612.00, spent 700.00 and has 100.00
+  available
+- **THEN** "€100.00" is the boldest figure, "€700.00" is in the main ink and
+  "€612.00" is quieter
+
+#### Scenario: Nothing spent yet
+- **WHEN** nothing was spent from "Clothing" this month
+- **THEN** its Spent "€0.00" is muted
 
 ### Requirement: Editing Filled in place
 A pot's Filled SHALL be a field in the row. Enter or leaving the field SHALL

@@ -2,6 +2,7 @@ import * as PopoverPrimitive from "@radix-ui/react-popover";
 import { useRef, useState } from "react";
 import { cn } from "../../lib/cn";
 import { money } from "../../lib/envelopes";
+import { formatMoney } from "../../lib/money";
 import { amountText, parseAmount } from "../../lib/sums";
 import { Button } from "../ui/Button";
 
@@ -45,7 +46,8 @@ export function FillCell({ cents, label, onCommit, onInvalid, toFillCents = 0, p
     setDraftState(value);
   };
   const editing = draft != null;
-  const text = editing ? draft : amountText(cents);
+  // At rest it reads like the other columns; editing shows the plain amount.
+  const text = editing ? draft : formatMoney(cents);
 
   // Saves what was typed; false when it couldn't be read.
   function commit() {
@@ -162,7 +164,8 @@ export function FillCell({ cents, label, onCommit, onInvalid, toFillCents = 0, p
         className={cn(
           "num h-11 w-full rounded-md bg-transparent pr-2 pl-6 text-right text-sm ring-1 ring-border transition-colors sm:h-9 sm:ring-0",
           "hover:bg-surface-2 hover:ring-1 hover:ring-border focus:bg-surface focus:ring-2 focus:ring-accent focus:outline-none",
-          cents === 0 && !editing ? "text-ink-muted" : "text-ink-primary",
+          cents === 0 && !editing ? "text-ink-muted" : editing ? "text-ink-primary" : "text-ink-secondary",
+          "hover:text-ink-primary focus:text-ink-primary",
           pending && "opacity-60",
         )}
       />
