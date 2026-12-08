@@ -56,6 +56,7 @@ have to update them.
 
 ```
 budget money  = balance of Everyday + Savings accounts (archived included)
+                + sum(open tab balances)   (owed to us > 0, owed by us < 0)
 pot(M)        = sum(fills, start..M) - net outflow(pot's categories, start..end of M)
 waiting       = net flow of uncategorized rows in budget accounts since start
                 (no internal transfers, no split parents, no value adjustments)
@@ -65,7 +66,19 @@ to_assign     = budget money - sum(pot balance incl. all later fills) - waiting
 Everything not in a pot and not waiting lands in To assign by
 construction. That covers money in Income categories,
 external transfers without a category, value adjustments on budget accounts,
-tab rows in budget accounts, and all money from before the start month. So
+and all money from before the start month.
+
+Tabs are treated as small accounts inside the budget money. A tab's balance
+is the negated sum of its rows in any account, the off-bank "Paid by others"
+account included (see `repayment-tabs`). Lending 30.00 to Jan from "Crelan"
+moves money from one part of the budget money to another, so To assign
+stays put; Jan's repayment moves it back. A covered entry (Sarah paid 15.00
+of takeout) puts -15.00 on Sarah's tab and 15.00 of spending in the
+Takeaway pot: budget money and the pot both drop, so To assign stays put and
+the pot needs filling like after any purchase. Repaying Sarah is again a
+move inside the budget money. Without this, a covered entry raised To
+assign until the repayment, and lending lowered it until the money came
+back. So
 the first To assign is the whole liquid balance, which is what the user puts
 into pots on day one.
 
@@ -258,6 +271,11 @@ The actuals add filled-in-year per pot. In `apply.py`, the cap is written.
 "Expenses" wording becomes "planned fills".
 
 ## Risks / Trade-offs
+
+- Money owed to the household counts as available before it comes back.
+  If it never does, the user settles the tab outside the account into a
+  category, which turns it into that pot's spending. The headline says how
+  much of the budget money is on tabs, so it is never hidden.
 
 - [Editing an old transaction or fill changes past month figures,
   including past shortfalls.] → This is intended: the figures always follow

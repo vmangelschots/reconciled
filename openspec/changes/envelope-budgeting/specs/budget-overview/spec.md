@@ -18,6 +18,11 @@ current one the headline SHALL label it "Today".
 - **THEN** the headline shows "€1,240 to assign", "€85 waiting for a
   category" and "€3,130 filled · €2,410 spent"
 
+#### Scenario: Money on tabs
+- **WHEN** open tabs hold 45.00 owed to the household and 15.00 it owes
+- **THEN** the headline says "Includes €30 on tabs", which links to the
+  open tabs; with no open tabs it says nothing about them
+
 #### Scenario: Another month
 - **WHEN** it is January, To assign is 1,240.00 and the user views March
 - **THEN** the headline shows "€1,240 to assign" labelled "Today"

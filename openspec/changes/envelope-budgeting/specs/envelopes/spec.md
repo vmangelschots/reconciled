@@ -11,9 +11,11 @@ that is not in any pot is To assign.
 
 ### Requirement: Budget accounts
 The budget accounts SHALL be the accounts of the Everyday and Savings tiers,
-archived ones included. Their money SHALL always equal the pots' balances,
-plus To assign, plus the money waiting for a category. Investment, property
-and loan accounts SHALL NOT be budget accounts.
+archived ones included. The budget money SHALL be their money plus the
+balances of open tabs (see "Tabs count as budget money"), and SHALL always
+equal the pots' balances, plus To assign, plus the money waiting for a
+category. Investment, property and loan accounts SHALL NOT be budget
+accounts.
 
 #### Scenario: Checking and savings
 - **WHEN** "Crelan" (checking) holds 2,400.00, "Spaarrekening" (savings)
@@ -23,6 +25,36 @@ and loan accounts SHALL NOT be budget accounts.
 #### Scenario: Moving to savings changes nothing
 - **WHEN** 500.00 moves from "Crelan" to "Spaarrekening" as a transfer
 - **THEN** no pot, To assign or waiting figure changes
+
+### Requirement: Tabs count as budget money
+A tab SHALL count as part of the budget money with its balance as the
+`repayment-tabs` capability defines it: money someone owes the household
+adds to it, money the household owes takes from it. Lending to a tab,
+repaying one and recording what a tab's person paid for SHALL therefore not
+make To assign go up or down by themselves; only the pot of a covered
+entry's category spends.
+
+#### Scenario: Lending to Jan
+- **WHEN** 30.00 of a dinner paid from "Crelan" is put on the "Jan" tab
+- **THEN** the budget money and To assign are unchanged, and "Jan"'s 30.00
+  is part of the budget money
+
+#### Scenario: Jan pays back
+- **WHEN** Jan's 30.00 repayment comes into "Crelan" categorized "Tabs / Jan"
+- **THEN** To assign is unchanged
+
+#### Scenario: Sarah paid for takeout
+- **WHEN** the user records that Sarah paid 15.00 for takeout in "Takeaway"
+- **THEN** "Takeaway" has 15.00 more Spent, the budget money is 15.00 lower
+  and To assign is unchanged
+
+#### Scenario: Repaying Sarah
+- **WHEN** the user pays Sarah 15.00 from "Crelan" categorized "Tabs / Sarah"
+- **THEN** To assign is unchanged
+
+#### Scenario: Never paid back
+- **WHEN** Jan's 30.00 is settled outside the account into "Gifts"
+- **THEN** "Gifts" has 30.00 more Spent and the budget money is 30.00 lower
 
 ### Requirement: A pot's balance
 Every category SHALL spend from a pot, except Income categories and tabs

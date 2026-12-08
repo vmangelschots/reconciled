@@ -65,6 +65,12 @@
 - [x] 9.6 Follow through elsewhere: the forecast text and no spreading for pots without a rule, year-plan wording ("without a rule", no plan for No rule), the MCP tool's "no rule" and Income total, backup fields (Income, covering, old backups' categories without a limit as No rule), and the demo seed (an Income salary category, pots without a rule, a grouping parent); verify with tests for "A cap inside a parent", "Remove a budget in a draft", "Caps aren't counted twice", "Nothing yet", "A parent covers its subcategories" (MCP), "Categories without a budget in an old backup", "Income and covering survive" and the seed tests
 - [x] 9.7 Update `openspec/config.yaml`'s budgeting context for every category being a pot and Income categories, run the full checks, and walk the switch-over again on the copy of the real data (`reconciled_real`, re-restored from the dump): Income suggestions, Fill all covering pots without a rule, a grouping parent with a "(direct)" row, Remove rule and a split
 
+## 10. Tabs count as budget money
+
+- [ ] 10.1 Add open tab balances (at a date, for past months) to the budget money in `budgets/envelopes.py`, so To assign, the shortfall, the switch-over's starting To assign and the Overview tile include them, and return the tabs' net in the month response; verify with tests for "Lending to Jan", "Jan pays back", "Sarah paid for takeout", "Repaying Sarah", "Never paid back" and the budget-money invariant
+- [ ] 10.2 Show "Includes €X on tabs" in the Budgets headline, linking to the open tabs, and mention tabs in the MCP tool description; verify with a page test for "Money on tabs" and run `npm test`, `npm run lint`, `npm run build`
+- [ ] 10.3 Run the full checks and check on the real-data copy that To assign moves only by the tabs' net
+
 ## Workflow follow-up
 
 - Create a GitHub issue for this change (enhancement, Reconciled board) and add "Issue: #N" to proposal.md.

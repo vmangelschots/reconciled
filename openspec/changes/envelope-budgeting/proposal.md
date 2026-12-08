@@ -31,6 +31,11 @@ before the PR.
   categories and money crossing to or from a non-budget account without a
   category land in To assign. Nothing categorized spends from To assign
   directly.
+- **Tabs count as money, like small accounts.** An open tab's balance is
+  part of the budget money: what someone owes the household counts as
+  available, and what the household owes counts against it. Lending to a
+  tab or repaying one doesn't change To assign; something a tab's person
+  paid for is spending from its pot without making To assign go up.
 - **Filling is a month's cell.** The user goes to a month and sees each
   pot's **Filled**, **Spent** and **Available**. Typing in Filled moves money
   between that pot and To assign. A pot's menu offers **Autofill**, which
