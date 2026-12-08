@@ -232,6 +232,19 @@ describe("The headline", () => {
     expect(await screen.findByText("Click a category below to give it a rule.")).toBeInTheDocument();
   });
 
+  it("Money on tabs", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(month(undefined, { headline: { to_assign_cents: 50000, tabs_cents: 3000 } }));
+    renderPage();
+    expect(await screen.findByTestId("on-tabs")).toHaveTextContent("Includes €30 on tabs");
+    expect(within(screen.getByTestId("on-tabs")).getByRole("link", { name: "Open tabs →" })).toHaveAttribute("href", "/");
+  });
+
+  it("No open tabs", async () => {
+    renderPage();
+    await screen.findByTestId("to-assign");
+    expect(screen.queryByTestId("on-tabs")).toBeNull();
+  });
+
   it("Pots to fill", async () => {
     renderPage();
     expect(await screen.findByRole("button", { name: "2 pots to fill" })).toBeInTheDocument();

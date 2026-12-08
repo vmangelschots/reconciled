@@ -98,6 +98,14 @@ export function EnvelopeHeadline({ envelopes, pots, month, nowMonth, filling, on
               </Link>
             </span>
           )}
+          {Boolean(headline.tabs_cents) && (
+            <span className="text-sm text-ink-secondary" data-testid="on-tabs">
+              Includes {whole(headline.tabs_cents)} on tabs ·{" "}
+              <Link to="/" className="text-accent hover:underline">
+                Open tabs →
+              </Link>
+            </span>
+          )}
           {hint && <span className="text-xs text-ink-muted">{hint}</span>}
         </div>
         {items.length > 0 && (

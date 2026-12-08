@@ -25,7 +25,8 @@ def _kind(row):
     parent that covers them spend from its pot (spenders), so their spending is already in its spent and is not
     counted again in the totals; a parent that groups its subcategories has `groups` true. Yearly and By date pots also give what was filled of the year's amount
     (filled_this_year_cents). Bills pots list each bill with its state. `headline` has To assign (money in the
-    Everyday and Savings accounts that no pot holds; it may be below zero), the shortfall (To assign and every pot
+    Everyday and Savings accounts plus open tabs that no pot holds; it may be below zero), the tabs' net
+    (tabs_cents: owed to the household minus what it owes), the shortfall (To assign and every pot
     below zero together), money waiting for a category, the month's filled and spent across pots, and a verdict.
     `income` lists the Income categories with what each brought into To assign this month. `attention` lists a lasting shortfall, pots below zero, By
     date pots still short of a date within 30 days, and missed bills. Before the start month the answer says
