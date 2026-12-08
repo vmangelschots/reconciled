@@ -67,7 +67,7 @@
 
 ## 10. Tabs count as budget money
 
-- [ ] 10.1 Add open tab balances (at a date, for past months) to the budget money in `budgets/envelopes.py`, so To assign, the shortfall, the switch-over's starting To assign and the Overview tile include them, and return the tabs' net in the month response; verify with tests for "Lending to Jan", "Jan pays back", "Sarah paid for takeout", "Repaying Sarah", "Never paid back" and the budget-money invariant
+- [x] 10.1 Add open tab balances (at a date, for past months) to the budget money in `budgets/envelopes.py`, so To assign, the shortfall, the switch-over's starting To assign and the Overview tile include them, and return the tabs' net in the month response; verify with tests for "Lending to Jan", "Jan pays back", "Sarah paid for takeout", "Repaying Sarah", "Never paid back" and the budget-money invariant
 - [ ] 10.2 Show "Includes €X on tabs" in the Budgets headline, linking to the open tabs, and mention tabs in the MCP tool description; verify with a page test for "Money on tabs" and run `npm test`, `npm run lint`, `npm run build`
 - [ ] 10.3 Run the full checks and check on the real-data copy that To assign moves only by the tabs' net
 

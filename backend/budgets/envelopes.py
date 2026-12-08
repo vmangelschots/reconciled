@@ -88,13 +88,26 @@ def budget_accounts():
 
 
 def budget_money(at=None):
-    """The budget accounts' money, at the end of `at` or with every row."""
+    """The budget money at the end of `at`, or with every row: the budget
+    accounts' money plus what is on open tabs - see "Budget accounts"."""
     accounts = budget_accounts()
     starting = accounts.aggregate(total=Sum("starting_balance_cents"))["total"] or 0
     rows = Transaction.objects.ledger_rows().filter(account__in=accounts)
     if at is not None:
         rows = rows.filter(date__lte=at)
-    return starting + (rows.aggregate(total=Sum("amount_cents"))["total"] or 0)
+    return starting + (rows.aggregate(total=Sum("amount_cents"))["total"] or 0) + tab_money(at)
+
+
+def tab_money(at=None):
+    """The tabs' net balance at the end of `at`, or with every row: what
+    people owe the household minus what it owes them. A tab is like a small
+    account in the budget money, so lending to one, repaying one and what a
+    tab's person paid for don't move To assign by themselves - see "Tabs
+    count as budget money"."""
+    rows = Transaction.objects.counted_rows().in_tabs()
+    if at is not None:
+        rows = rows.filter(date__lte=at)
+    return -(rows.aggregate(total=Sum("amount_cents"))["total"] or 0)
 
 
 def waiting(start, at=None):
@@ -457,6 +470,7 @@ def envelope_month(month, today, settings=None):
             "to_assign_cents": to_assign_cents,
             "shortfall_cents": short_today,
             "waiting_cents": waiting_cents,
+            "tabs_cents": tab_money(),
             "filled_cents": sum(p.filled_cents for p in pot_list),
             "spent_cents": sum(p.spent_cents for p in pot_list),
             "fill_all_cents": sum(p.proposal_cents - p.filled_cents for p in pot_list if p.below_proposal),

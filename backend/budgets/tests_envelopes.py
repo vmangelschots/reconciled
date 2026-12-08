@@ -183,6 +183,81 @@ class ToAssignTests(EnvelopeTestCase):
         self.assertEqual(budget_money(), pots + to_assign(JAN) + waiting(JAN))
 
 
+class TabsTests(EnvelopeTestCase):
+    """See "Tabs count as budget money": a tab is a small account in the
+    budget money."""
+
+    def setUp(self):
+        super().setUp()
+        from transactions import covered
+
+        self.covered = covered
+        self.txn(240000, date(2026, 12, 1))
+        tabs = Category.objects.create(name="Tabs", is_tab_group=True)
+        self.jan = Category.objects.create(name="Jan", parent=tabs)
+        self.sarah = Category.objects.create(name="Sarah", parent=tabs)
+        self.gifts = Category.objects.create(name="Gifts")
+        self.takeaway = Category.objects.create(name="Takeaway")
+
+    def assert_adds_up(self):
+        pots = sum(p.available_cents for p in pot_months(JAN, JAN).values())
+        self.assertEqual(budget_money(), pots + to_assign(JAN) + waiting(JAN))
+
+    def test_lending_to_jan(self):
+        self.txn(-3000, date(2027, 1, 9), self.jan)
+        self.assertEqual(budget_money(), 240000)
+        self.assertEqual(to_assign(JAN), 240000)
+        self.assert_adds_up()
+
+    def test_jan_pays_back(self):
+        self.txn(-3000, date(2027, 1, 9), self.jan)
+        self.txn(3000, date(2027, 1, 20), self.jan)
+        self.assertEqual(to_assign(JAN), 240000)
+
+    def test_sarah_paid_for_takeout(self):
+        self.covered.create(
+            self.sarah,
+            self.covered.CoveredInput(date=date(2027, 1, 11), payee="Sushi Palace", amount_cents=1500, category=self.takeaway),
+        )
+        self.assertEqual(self.pot(self.takeaway, JAN).spent_cents, 1500)
+        self.assertEqual(budget_money(), 240000 - 1500)
+        self.assertEqual(to_assign(JAN), 240000)
+        self.assert_adds_up()
+
+    def test_repaying_sarah(self):
+        self.covered.create(
+            self.sarah,
+            self.covered.CoveredInput(date=date(2027, 1, 11), payee="Sushi Palace", amount_cents=1500, category=self.takeaway),
+        )
+        self.txn(-1500, date(2027, 1, 15), self.sarah)
+        self.assertEqual(to_assign(JAN), 240000)
+        self.assertEqual(budget_money(), 240000 - 1500)
+
+    def test_never_paid_back(self):
+        lent = self.txn(-3000, date(2027, 1, 9), self.jan)
+        lent.category = self.gifts
+        lent.save()
+        self.assertEqual(self.pot(self.gifts, JAN).spent_cents, 3000)
+        self.assertEqual(budget_money(), 240000 - 3000)
+        self.assert_adds_up()
+
+    def test_tab_money_at_a_date(self):
+        self.txn(-3000, date(2027, 1, 9), self.jan)
+        self.assertEqual(to_assign_at(JAN, JAN), to_assign(JAN))
+        self.assertEqual(budget_money(date(2027, 1, 8)), 240000)
+
+    def test_the_headline_gives_the_tabs_net(self):
+        self.txn(-4500, date(2027, 1, 9), self.jan)
+        self.covered.create(
+            self.sarah,
+            self.covered.CoveredInput(date=date(2027, 1, 11), payee="Sushi", amount_cents=1500, category=self.takeaway),
+        )
+        settings = BudgetSettings.load()
+        settings.start_month = JAN
+        settings.save()
+        self.assertEqual(envelope_month(JAN, date(2027, 1, 20))["headline"]["tabs_cents"], 3000)
+
+
 class EnvelopeMonthTestCase(EnvelopeTestCase):
     """Envelopes start in January 2027 with 1,000.00 in Crelan."""
 
