@@ -96,6 +96,15 @@ function addressDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value ?? "") && !Number.isNaN(Date.parse(value)) ? value : "";
 }
 
+function addressCategory(value) {
+  return /^\d+$/.test(value ?? "") ? Number(value) : null;
+}
+
+// A category's subcategories, by id.
+function childrenOf(categories, categoryId) {
+  return categories.filter((c) => c.parent === categoryId).map((c) => c.id);
+}
+
 // `all` is the All accounts ledger: every account's rows, each naming its
 // account, without the add form or account actions - see specs/transactions.
 export function TransactionsPage({ all = false }) {
@@ -107,12 +116,14 @@ export function TransactionsPage({ all = false }) {
   // An archived account isn't in the active list; it is fetched by id.
   const [archivedAccount, setArchivedAccount] = useState(null);
   const [transactions, setTransactions] = useState([]);
-  // A link can open the ledger on a date range - see specs/transactions.
+  // A link can open the ledger on a date range and a category, with or
+  // without its subcategories - see specs/transactions.
   const [searchParams] = useSearchParams();
   const [filters, setFilters] = useState({
     dateFrom: addressDate(searchParams.get("from")),
     dateTo: addressDate(searchParams.get("to")),
-    category: null,
+    category: addressCategory(searchParams.get("category")),
+    subcategories: searchParams.get("subcategories") === "1",
     search: "",
   });
   // At most one row is being edited: in the form or in the split editor.
@@ -140,7 +151,11 @@ export function TransactionsPage({ all = false }) {
   }
 
   useEffect(() => {
-    listCategories().then(setCategories);
+    listCategories().then((loaded) => {
+      setCategories(loaded);
+      // An unknown category from the address leaves the filter on All.
+      setFilters((f) => (f.category != null && !loaded.some((c) => c.id === f.category) ? { ...f, category: null } : f));
+    });
   }, []);
 
   const activeAccount = accounts.find((a) => a.id === accountId) ?? null;
@@ -178,6 +193,7 @@ export function TransactionsPage({ all = false }) {
       date_from: filters.dateFrom,
       date_to: filters.dateTo,
       category: filters.category ?? "",
+      with_subcategories: filters.category != null && filters.subcategories ? "1" : "",
       search: filters.search,
     })
       .then((data) => {
@@ -394,6 +410,11 @@ export function TransactionsPage({ all = false }) {
   const transferTargets = transferTargetsFor(accountId);
   const rowAccount = (t) => (all ? t.account : accountId);
   const columns = all ? 7 : 6;
+  const filterChildren = filters.category != null ? childrenOf(categories, filters.category) : [];
+  // The categories a part must be in to count as matching the filter.
+  const matching = new Set(
+    filters.category == null ? [] : [filters.category, ...(filters.subcategories ? filterChildren : [])],
+  );
   const filtering = Boolean(filters.dateFrom || filters.dateTo || filters.category != null || filters.search);
 
   if (!account && !all) {
@@ -499,13 +520,30 @@ export function TransactionsPage({ all = false }) {
             <CategoryCombobox
               categories={categories}
               value={filters.category}
-              onSelect={(categoryId) => setFilters({ ...filters, category: categoryId })}
+              onSelect={(categoryId) =>
+                setFilters({
+                  ...filters,
+                  category: categoryId,
+                  // Picking a parent shows what spends from it too.
+                  subcategories: categoryId != null && childrenOf(categories, categoryId).length > 0,
+                })
+              }
               clearLabel="All"
               placeholder="All"
               aria-label="Filter by category"
               className="w-40"
             />
           </div>
+          {filterChildren.length > 0 && (
+            <label className="flex h-9 items-center gap-1.5 text-sm whitespace-nowrap text-ink-secondary">
+              <input
+                type="checkbox"
+                checked={filters.subcategories}
+                onChange={(e) => setFilters({ ...filters, subcategories: e.target.checked })}
+              />
+              Include subcategories
+            </label>
+          )}
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="search">Search</Label>
             <Input
@@ -672,7 +710,7 @@ export function TransactionsPage({ all = false }) {
                         "hover:bg-transparent group-hover:bg-surface-2",
                         // While filtering by a category, the parts that
                         // didn't match step back.
-                        filters.category != null && part.category !== filters.category && "opacity-60",
+                        filters.category != null && !matching.has(part.category) && "opacity-60",
                       )}
                     >
                       <TableCell className={cn("py-1.5", barCell)} />

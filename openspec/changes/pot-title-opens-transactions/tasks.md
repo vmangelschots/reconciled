@@ -16,9 +16,9 @@
 
 ## 3. Category filter from the address, with subcategories
 
-- [ ] 3.1 Read `category` and `subcategories=1` from the address into the filters (unknown or malformed category stays "All"), in both ledgers
-- [ ] 3.2 "Include subcategories" toggle next to the category filter, shown only when the chosen category has subcategories; picking a parent turns it on; the list call sends `with_subcategories=1` when on
-- [ ] 3.3 Tests: opened with `?category=<Food>&subcategories=1&from=&to=` shows Food, the toggle on and the dates; toggling off refetches without the flag; leaf hides the toggle; unknown category stays All; account ledger offers the toggle too
+- [x] 3.1 Read `category` and `subcategories=1` from the address into the filters (unknown or malformed category stays "All"), in both ledgers
+- [x] 3.2 "Include subcategories" toggle next to the category filter, shown only when the chosen category has subcategories; picking a parent turns it on; the list call sends `with_subcategories=1` when on
+- [x] 3.3 Tests: opened with `?category=<Food>&subcategories=1&from=&to=` shows Food, the toggle on and the dates; toggling off refetches without the flag; leaf hides the toggle; unknown category stays All; account ledger offers the toggle too
 
 ## 4. Budgets: names open transactions, menus on every row
 

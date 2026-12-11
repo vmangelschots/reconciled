@@ -131,3 +131,64 @@ describe("All accounts ledger", () => {
     await waitFor(() => expect(transactionsApi.listTransactions).toHaveBeenLastCalledWith(expect.objectContaining({ account: 2 })));
   });
 });
+
+// See specs/transactions, "Including subcategories in the category filter"
+// and "Opening a ledger on a date range".
+describe("the category filter from the address", () => {
+  const FOOD = [
+    { id: 1, name: "Groceries", parent: null },
+    { id: 5, name: "Food", parent: null },
+    { id: 6, name: "Restaurants", parent: 5 },
+  ];
+
+  beforeEach(() => categoriesApi.listCategories.mockResolvedValue(FOOD));
+
+  const lastCall = () => transactionsApi.listTransactions.mock.lastCall[0];
+
+  it("opens on a parent with its subcategories and the dates", async () => {
+    renderAt("/transactions/all?category=5&subcategories=1&from=2026-12-01&to=2026-12-31");
+    await findTable();
+
+    expect(screen.getByRole("button", { name: "Filter by category" })).toHaveTextContent("Food");
+    expect(await screen.findByRole("checkbox", { name: "Include subcategories" })).toBeChecked();
+    expect(screen.getByLabelText("From")).toHaveValue("2026-12-01");
+    expect(screen.getByLabelText("To")).toHaveValue("2026-12-31");
+    expect(lastCall()).toEqual(
+      expect.objectContaining({ category: 5, with_subcategories: "1", date_from: "2026-12-01", date_to: "2026-12-31" }),
+    );
+  });
+
+  it("lists the parent alone once Include subcategories is off", async () => {
+    renderAt("/transactions/all?category=5&subcategories=1");
+    await findTable();
+
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Include subcategories" }));
+    await waitFor(() => expect(lastCall()).toEqual(expect.objectContaining({ category: 5, with_subcategories: "" })));
+  });
+
+  it("has no Include subcategories for a category without any", async () => {
+    renderAt("/transactions/all?category=1");
+    await findTable();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Filter by category" })).toHaveTextContent("Groceries"));
+    expect(screen.queryByRole("checkbox", { name: "Include subcategories" })).not.toBeInTheDocument();
+  });
+
+  it("leaves an unknown category on All", async () => {
+    renderAt("/transactions/all?category=99");
+    await findTable();
+    await waitFor(() => expect(lastCall()).toEqual(expect.objectContaining({ category: "" })));
+  });
+
+  it("turns Include subcategories on when a parent is picked, in an account's ledger too", async () => {
+    renderAt("/transactions/1");
+    await findTable();
+    const filter = screen.getByRole("button", { name: "Filter by category" });
+    filter.focus();
+    await userEvent.keyboard("food{Enter}");
+
+    expect(await screen.findByRole("checkbox", { name: "Include subcategories" })).toBeChecked();
+    await waitFor(() =>
+      expect(lastCall()).toEqual(expect.objectContaining({ account: 1, category: 5, with_subcategories: "1" })),
+    );
+  });
+});
