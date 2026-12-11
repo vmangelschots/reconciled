@@ -23,11 +23,11 @@
 
 ## 3. Saving share
 
-- [ ] 3.1 Compute the saving share per month: money out on categories that
+- [x] 3.1 Compute the saving share per month: money out on categories that
   count as saving, through split parts, plus the principal of installments
   matched that month.
-- [ ] 3.2 Add `saving_cents` per month to the money in/out figures.
-- [ ] 3.3 Tests from "The saving share of money out": pension, interest
+- [x] 3.2 Add `saving_cents` per month to the money in/out figures.
+- [x] 3.3 Tests from "The saving share of money out": pension, interest
   isn't saving, an unmatched payment.
 
 ## 4. Liquidity endpoint

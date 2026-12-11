@@ -178,7 +178,7 @@ class FiguresTests(SpendingCase):
         set_value(funds, date(2026, 3, 5), 800000)
         self.txn(-100, date(2026, 3, 9), self.home)
         report = self.body(start="2026-03", end="2026-03")
-        self.assertEqual(report["in_out"], [{"month": "2026-03", "in_cents": 0, "out_cents": 100}])
+        self.assertEqual(report["in_out"], [{"month": "2026-03", "in_cents": 0, "out_cents": 100, "saving_cents": 0}])
 
     def test_a_months_figures(self):
         self.txn(290000, date(2026, 3, 1), Category.objects.create(name="Income"))
