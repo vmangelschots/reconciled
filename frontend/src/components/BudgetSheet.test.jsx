@@ -146,7 +146,9 @@ afterEach(() => vi.useRealTimers());
 async function openSheet(name) {
   if (!document.querySelector("section")) renderPage();
   if (name === "Salary") await userEvent.click(await screen.findByRole("button", { name: /Income \(/ }));
-  await userEvent.click(await screen.findByRole("button", { name: name === "Salary" || name === "Takeout" ? new RegExp(name) : `Open ${name}` }));
+  // A row's sheet opens from its menu; its name opens its transactions.
+  await userEvent.click(await screen.findByRole("button", { name: `${name} actions` }));
+  await userEvent.click(screen.getByRole("menuitem", { name: `Open ${name}` }));
   return screen.findByRole("dialog");
 }
 

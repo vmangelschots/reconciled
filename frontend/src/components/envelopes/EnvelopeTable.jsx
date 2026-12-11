@@ -2,12 +2,13 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
-import { groupSums, money, reserveCaption } from "../../lib/envelopes";
+import { groupSums, money, potTransactionsLink, reserveCaption, transactionsLink } from "../../lib/envelopes";
 import { formatMoney } from "../../lib/money";
 import { monthName } from "../../lib/months";
 import { Panel } from "../ui/Panel";
 import { FillCell } from "./FillCell";
 import { PotMenu } from "./PotMenu";
+import { RowMenu } from "./RowMenu";
 
 const HIGHLIGHT = "animate-[review-return_400ms_ease-out] bg-accent/5";
 
@@ -19,6 +20,23 @@ const cents = formatMoney;
 // the menu - see specs/budget-overview, "A phone-width screen".
 const GRID =
   "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-2 sm:grid-cols-[minmax(0,1fr)_8rem_2.5rem_6.5rem_6.5rem] sm:px-5";
+// Rows without Filled keep their menu on the first line on a phone.
+const GRID_ONE_LINE = cn(GRID, "grid-cols-[minmax(0,1fr)_auto_auto]");
+
+// A row's name opens its transactions; on a phone, tapping the rest of the
+// row (not a link, button or field) opens its sheet - see
+// specs/budget-overview, "Budgets on a phone".
+function phoneRowTap(onOpen) {
+  return (e) => {
+    if (window.matchMedia?.("(min-width: 640px)").matches) return;
+    // React bubbles clicks from portals (menus, dialogs) through the row.
+    if (!e.currentTarget.contains(e.target)) return;
+    if (e.target.closest("a, button, input")) return;
+    onOpen();
+  };
+}
+
+const NAME = "flex min-w-0 flex-col text-left hover:underline";
 
 function PotRow({ row, month, pending, highlight, actions }) {
   const pot = row.pot;
@@ -26,13 +44,12 @@ function PotRow({ row, month, pending, highlight, actions }) {
   const reserve = reserveCaption(pot);
   const toFillCents = pot.proposal_cents != null ? Math.max(0, pot.proposal_cents - pot.filled_cents) : 0;
   return (
-    <li className={cn(GRID, "group", highlight && HIGHLIGHT)} data-pot={pot.category_id}>
-      <button
-        type="button"
-        onClick={() => actions.open(pot.category_id)}
-        className={cn("flex min-w-0 flex-col text-left hover:underline", row.indent && "sm:pl-4")}
-        aria-label={`Open ${pot.label}`}
-      >
+    <li
+      className={cn(GRID, "group", highlight && HIGHLIGHT)}
+      data-pot={pot.category_id}
+      onClick={phoneRowTap(() => actions.open(pot.category_id))}
+    >
+      <Link to={potTransactionsLink(row, month)} className={cn(NAME, row.indent && "sm:pl-4")}>
         <span className={cn("truncate text-sm", row.indent ? "text-ink-primary" : "font-medium text-ink-primary")}>
           {pot.label}
         </span>
@@ -46,7 +63,7 @@ function PotRow({ row, month, pending, highlight, actions }) {
           {reserve && ` · ${reserve.text}`}
           {reserve?.below && <span className="text-ink-secondary"> · {reserve.below}</span>}
         </span>
-      </button>
+      </Link>
       <span
         className={cn(
           "num text-right text-sm font-semibold sm:order-last",
@@ -74,6 +91,8 @@ function PotRow({ row, month, pending, highlight, actions }) {
         <span className="sm:order-none">
           <PotMenu
             pot={pot}
+            month={month}
+            transactionsTo={potTransactionsLink(row, month)}
             onAutofill={() => actions.autofill(pot)}
             onMove={() => actions.move(pot)}
             onCover={() => actions.cover(pot)}
@@ -95,44 +114,47 @@ function PotRow({ row, month, pending, highlight, actions }) {
   );
 }
 
-function GroupRow({ row, potsById, onOpen }) {
+// A group lists the parent and all its subcategories.
+function GroupRow({ row, potsById, month, onOpen }) {
   const sums = groupSums(row, potsById);
+  const to = transactionsLink(row.id, month, { subcategories: true });
   return (
-    <li className={GRID}>
-      <button
-        type="button"
-        onClick={() => onOpen(row.id)}
-        className="flex min-w-0 flex-col text-left hover:underline"
-        aria-label={`Open ${row.name}`}
-      >
+    <li className={cn(GRID_ONE_LINE, "group")} onClick={phoneRowTap(() => onOpen(row.id))}>
+      <Link to={to} className={NAME}>
         <span className="truncate text-sm font-medium text-ink-primary">{row.name}</span>
-      </button>
+      </Link>
       <span className={cn("num text-right text-sm sm:order-last", sums.available < 0 ? "text-critical" : "text-ink-secondary")}>
         {cents(sums.available)}
       </span>
-      <span className="hidden sm:contents">
-        <span className="num pr-2 text-right text-sm text-ink-secondary">{cents(sums.filled)}</span>
-        <span />
-        <span className="num text-right text-sm text-ink-secondary">{cents(sums.spent)}</span>
+      <span className="num hidden pr-2 text-right text-sm text-ink-secondary sm:block">{cents(sums.filled)}</span>
+      <RowMenu label={row.name} month={month} transactionsTo={to} onOpen={() => onOpen(row.id)} />
+      <span className="num hidden text-right text-sm text-ink-secondary sm:block">{cents(sums.spent)}</span>
+    </li>
+  );
+}
+
+// A subcategory spending from its parent's pot lists only itself.
+function CoveredRow({ row, month, onOpen }) {
+  const to = transactionsLink(row.id, month);
+  return (
+    <li className={cn(GRID_ONE_LINE, "group py-1.5")} onClick={phoneRowTap(() => onOpen(row.id))}>
+      <Link to={to} className={cn(NAME, "sm:pl-4")}>
+        <span className="truncate text-sm text-ink-secondary">{row.name}</span>
+        <span className="text-xs text-ink-muted">From {row.parentName}</span>
+      </Link>
+      <span className="num text-right text-sm text-ink-secondary sm:col-start-4 sm:row-start-1">{cents(row.spentCents)}</span>
+      <span className="sm:col-start-3 sm:row-start-1">
+        <RowMenu label={row.name} month={month} transactionsTo={to} onOpen={() => onOpen(row.id)} />
       </span>
     </li>
   );
 }
 
-function CoveredRow({ row, onOpen }) {
-  return (
-    <li className={cn(GRID, "py-1.5")}>
-      <button type="button" onClick={() => onOpen(row.id)} className="flex min-w-0 flex-col text-left hover:underline sm:pl-4">
-        <span className="truncate text-sm text-ink-secondary">{row.name}</span>
-        <span className="text-xs text-ink-muted">From {row.parentName}</span>
-      </button>
-      <span className="num text-right text-sm text-ink-secondary sm:col-start-4">{cents(row.spentCents)}</span>
-    </li>
-  );
-}
+// An income category lists itself and any subcategories.
+const incomeLink = (r, month) => transactionsLink(r.id, month, { subcategories: true });
 
 // Income categories, collapsed at the end: what they brought into To assign.
-function IncomeRows({ group, onOpen }) {
+function IncomeRows({ group, month, onOpen }) {
   const [open, setOpen] = useState(false);
   const Chevron = open ? ChevronDown : ChevronRight;
   return (
@@ -151,16 +173,17 @@ function IncomeRows({ group, onOpen }) {
       </li>
       {open &&
         group.rows.map((r) => (
-          <li key={r.id} className={cn(GRID, "py-1.5")}>
-            <button
-              type="button"
-              onClick={() => onOpen(r.id)}
-              className="flex min-w-0 flex-col text-left hover:underline sm:pl-4"
-            >
+          <li key={r.id} className={cn(GRID_ONE_LINE, "group py-1.5")} onClick={phoneRowTap(() => onOpen(r.id))}>
+            <Link to={incomeLink(r, month)} className={cn(NAME, "sm:pl-4")}>
               <span className="truncate text-sm text-ink-secondary">{r.name}</span>
               <span className="text-xs text-ink-muted">Into To assign</span>
-            </button>
-            <span className="num text-right text-sm text-ink-secondary sm:col-start-5">{cents(r.inCents)}</span>
+            </Link>
+            <span className="num text-right text-sm text-ink-secondary sm:col-start-5 sm:row-start-1">
+              {cents(r.inCents)}
+            </span>
+            <span className="sm:col-start-3 sm:row-start-1">
+              <RowMenu label={r.name} month={month} transactionsTo={incomeLink(r, month)} onOpen={() => onOpen(r.id)} />
+            </span>
           </li>
         ))}
     </>
@@ -187,8 +210,8 @@ export function EnvelopeTable({ table, potsById, month, waitingCents, pending, h
           <span className="text-right">Available</span>
         </li>
         {table.rows.map((row) => {
-          if (row.type === "group") return <GroupRow key={row.key} row={row} potsById={potsById} onOpen={actions.open} />;
-          if (row.type === "covered") return <CoveredRow key={row.key} row={row} onOpen={actions.open} />;
+          if (row.type === "group") return <GroupRow key={row.key} row={row} potsById={potsById} month={month} onOpen={actions.open} />;
+          if (row.type === "covered") return <CoveredRow key={row.key} row={row} month={month} onOpen={actions.open} />;
           const pot = potsById[row.pot.category_id];
           return (
             <PotRow
@@ -201,7 +224,7 @@ export function EnvelopeTable({ table, potsById, month, waitingCents, pending, h
             />
           );
         })}
-        {table.income.count > 0 && <IncomeRows group={table.income} onOpen={actions.open} />}
+        {table.income.count > 0 && <IncomeRows group={table.income} month={month} onOpen={actions.open} />}
         {waitingCents !== 0 && (
           <li className="flex min-h-11 items-center gap-3 px-4 py-2 text-sm sm:px-5">
             <span className="flex-1 text-ink-secondary">Uncategorized</span>

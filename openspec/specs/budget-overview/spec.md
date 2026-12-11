@@ -39,8 +39,8 @@ current one the headline SHALL label it "Today".
 
 #### Scenario: No limits yet
 - **WHEN** no pot has a rule
-- **THEN** the headline shows To assign and says to click a category to
-  give it a rule
+- **THEN** the headline shows To assign and says to open a pot from its
+  menu to give it a rule
 
 ### Requirement: Needs a look
 The page SHALL list the envelope and bill warnings of the Overview's Needs
@@ -145,16 +145,17 @@ count, as in the budgets capability.
 - **THEN** the list ends with "Uncategorized", "€42 spent" and a link to Review
 
 ### Requirement: Budget sheet
-Clicking a pot, Income or subcategory row's name SHALL open a sheet with
-that category's figures for the month, its rule editor and the viewed
-month's transactions. A Bills pot's sheet SHALL show its bill list instead
-of the editor, and collapse the transactions to "N transactions in
-<Month>", which opens them. It SHALL open from the side, or from the bottom
-on a phone. Saving SHALL close it and briefly highlight the row.
+Choosing "Open <name>" in a pot, parent group, Income or subcategory row's
+menu SHALL open a sheet with that category's figures for the month, its
+rule editor and the viewed month's transactions. A Bills pot's sheet SHALL
+show its bill list instead of the editor, and collapse the transactions to
+"N transactions in <Month>", which opens them. It SHALL open from the side,
+or from the bottom on a phone. Saving SHALL close it and briefly highlight
+the row.
 
 #### Scenario: Set a limit from the sheet
-- **WHEN** the user clicks "Groceries", changes its Top up to amount and
-  saves
+- **WHEN** the user opens "Groceries" from its menu, changes its Top up to
+  amount and saves
 - **THEN** the sheet closes, a toast confirms it, and the row shows the new
   rule and is highlighted
 
@@ -219,14 +220,14 @@ toast SHALL offer Undo.
 ### Requirement: Budgets on a phone
 On a phone, the headline and Needs a look SHALL be one block above the list.
 Each row SHALL show its name and Available on the first line, and its rule,
-Filled and Spent beneath. Tapping Filled SHALL edit the fill, tapping the
-pot's menu SHALL open it, and tapping elsewhere on the row SHALL open the
-sheet.
+Filled and Spent beneath. Tapping the name SHALL open its transactions,
+tapping Filled SHALL edit the fill, tapping the row's menu SHALL open it,
+and tapping elsewhere on the row SHALL open the sheet.
 
 #### Scenario: A phone-width screen
 - **WHEN** the user opens Budgets at 390px wide
-- **THEN** no row scrolls sideways, and tapping a row's name opens the sheet
-  from the bottom
+- **THEN** no row scrolls sideways, tapping a row's name opens its
+  transactions, and tapping its Available opens the sheet from the bottom
 
 #### Scenario: Filling on a phone
 - **WHEN** the user taps "Medical"'s Filled on a phone
@@ -457,3 +458,54 @@ as saving, without the toggle.
   "Mortgage"
 - **THEN** the sheet says "The principal of Mortgage's installments counts
   as saving" and offers no toggle
+
+### Requirement: A row's name opens its transactions
+Clicking the name of a pot, parent group, subcategory or income row SHALL
+open Transactions on All accounts, filtered to the viewed month and to the
+transactions that make up the row's Spent (or, for income, its money in):
+- a pot whose subcategories spend from it: the pot and those subcategories
+- a parent group: the parent and all its subcategories
+- a parent's own pot inside its group: the parent alone
+- a subcategory or income category: that category alone
+
+#### Scenario: A pot
+- **WHEN** the user views December 2026 and clicks "Groceries"
+- **THEN** Transactions opens on All accounts with category "Groceries" and
+  1-31 December 2026 as the dates, listing its transactions from every
+  account
+
+#### Scenario: A pot its subcategories spend from
+- **WHEN** "Food"'s subcategories "Restaurants" and "Snacks" spend from its
+  pot and the user clicks "Food"
+- **THEN** the list shows the month's transactions in "Food", "Restaurants"
+  and "Snacks", with Include subcategories on
+
+#### Scenario: A subcategory that spends from its parent
+- **WHEN** the user clicks "Restaurants", listed as spending from "Food"
+- **THEN** the list shows only the month's transactions in "Restaurants"
+
+#### Scenario: A parent's own pot
+- **WHEN** "Home" is a group whose subcategories have pots of their own,
+  and "Home" also has a pot of its own listed inside the group
+- **THEN** clicking the group's name lists "Home" and all its
+  subcategories, and clicking the pot's name lists only "Home"
+
+#### Scenario: Back to Budgets
+- **WHEN** the user goes back from that list
+- **THEN** Budgets shows the same month as before
+
+### Requirement: Every row has a menu
+Every pot, parent group, subcategory and income row SHALL have a menu. It
+SHALL offer "Open <name>", which opens the row's budget sheet, and
+"Transactions in <Month>", which does what clicking the name does. A pot's
+menu SHALL keep its other actions.
+
+#### Scenario: Opening a sheet from the menu
+- **WHEN** the user opens "Groceries"'s menu and chooses "Open Groceries"
+- **THEN** Groceries' budget sheet opens
+
+#### Scenario: A row that had no menu
+- **WHEN** the user opens the menu of "Restaurants", which spends from
+  "Food"
+- **THEN** it offers "Open Restaurants" and "Transactions in <Month>" and
+  nothing else

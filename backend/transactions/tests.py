@@ -254,3 +254,61 @@ class CategoryConfirmationTests(TestCase):
         self.assertTrue(self.txn.category_confirmed)
         self.assertEqual(self.txn.category_source, "ai")
         self.assertEqual(self.txn.category_reason, "Supermarket chain")
+
+
+class AllAccountsListTests(TestCase):
+    """The list behind the All accounts ledger - see specs/transactions,
+    "All accounts ledger" and "Including subcategories in the category
+    filter"."""
+
+    def setUp(self):
+        from .splits import SplitLine, save_split
+
+        self.client = APIClient()
+        user = get_user_model().objects.create_user(username="budgeter", password="x")
+        self.client.force_authenticate(user=user)
+        self.crelan = Account.objects.create(name="Crelan", account_type="checking", starting_balance_cents=0)
+        self.old = Account.objects.create(name="Old", account_type="checking", starting_balance_cents=0, archived=True)
+        self.food = Category.objects.create(name="Food")
+        self.restaurants = Category.objects.create(name="Restaurants", parent=self.food)
+        self.groceries = Category.objects.create(name="Groceries")
+        Transaction.objects.create(
+            account=self.crelan, date="2026-12-01", amount_cents=-1000, payee="Food own", category=self.food
+        )
+        Transaction.objects.create(
+            account=self.old, date="2026-12-02", amount_cents=-2000, payee="Restaurant", category=self.restaurants
+        )
+        Transaction.objects.create(
+            account=self.crelan, date="2026-12-03", amount_cents=-3000, payee="Shop", category=self.groceries
+        )
+        split = Transaction.objects.create(account=self.crelan, date="2026-12-04", amount_cents=-5000, payee="Mixed")
+        save_split(
+            split,
+            [SplitLine(amount_cents=-4000, category=self.groceries), SplitLine(amount_cents=-1000, category=self.restaurants)],
+        )
+
+    def payees(self, **params):
+        response = self.client.get(reverse("transaction-list"), params)
+        self.assertEqual(response.status_code, 200)
+        return sorted(t["payee"] for t in response.json())
+
+    def test_a_parent_with_its_subcategories(self):
+        self.assertEqual(
+            self.payees(category=self.food.id, with_subcategories="1"), ["Food own", "Mixed", "Restaurant"]
+        )
+
+    def test_the_parent_alone_without_the_flag(self):
+        self.assertEqual(self.payees(category=self.food.id), ["Food own"])
+
+    def test_a_leaf_with_the_flag(self):
+        self.assertEqual(self.payees(category=self.groceries.id, with_subcategories="1"), ["Mixed", "Shop"])
+
+    def test_every_account_without_tab_rows(self):
+
+        tab = Account.objects.create(name="Tabs", account_type="checking", starting_balance_cents=0, is_off_bank=True)
+        Transaction.objects.create(account=tab, date="2026-12-05", amount_cents=-700, payee="On a tab")
+        self.assertEqual(self.payees(), ["Food own", "Mixed", "Restaurant", "Shop"])
+
+    def test_rows_carry_their_account_name(self):
+        rows = self.client.get(reverse("transaction-list"), {"category": self.restaurants.id}).json()
+        self.assertEqual([(r["payee"], r["account_name"]) for r in rows], [("Mixed", "Crelan"), ("Restaurant", "Old")])

@@ -52,12 +52,15 @@ class PartSerializer(serializers.ModelSerializer):
 
 class TransactionSerializer(serializers.ModelSerializer):
     account = VisibleAccountField(required=False)
+    # The All accounts ledger names each row's account, archived ones too.
+    account_name = serializers.CharField(source="account.name", read_only=True)
 
     class Meta:
         model = Transaction
         fields = [
             "id",
             "account",
+            "account_name",
             "date",
             "amount_cents",
             "payee",

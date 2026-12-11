@@ -3,7 +3,7 @@
 // specs/budget-overview.
 import { billWarning } from "./budgetOverview";
 import { formatMoney, formatMoneyWhole } from "./money";
-import { monthName } from "./months";
+import { monthName, monthRange } from "./months";
 import { formatDayMonth } from "./yearlyBudgets";
 
 // "€612", or "€612.50" when there are cents.
@@ -218,7 +218,7 @@ export function verdictText(headline, pots) {
 
 // The muted hint under the totals, or null: at most one.
 export function headlineHint({ pots, month, current, startMonth, toAssignCents, nowMonth }) {
-  if (pots.every((p) => p.kind === "manual")) return "Click a category below to give it a rule.";
+  if (pots.every((p) => p.kind === "manual")) return "Open a category from its ⋯ menu to give it a rule.";
   if (month > nowMonth) return `Filling ${monthName(month)} early. Money you put here leaves To assign now.`;
   if (month === startMonth && pots.every((p) => p.filled_cents === 0) && current !== false)
     return "Start with Fill all, or type amounts in Filled.";
@@ -316,4 +316,26 @@ export function needsALook(attention) {
     ...envelopeWarnings(attention),
     ...(attention.bills ?? []).map((b) => ({ key: `bill-${b.bill_id}`, id: b.category_id, ...billWarning(b) })),
   ];
+}
+
+/**
+ * Where a Budgets row's name leads: All accounts on the viewed month,
+ * filtered to what the row's Spent counts - see specs/budget-overview, "A
+ * row's name opens its transactions". `subcategories` adds the category's
+ * subcategories (a pot they spend from, a group, an income category).
+ */
+export function transactionsLink(categoryId, month, { subcategories = false } = {}) {
+  const { from, to } = monthRange(month);
+  const params = new URLSearchParams({ category: String(categoryId) });
+  if (subcategories) params.set("subcategories", "1");
+  params.set("from", from);
+  params.set("to", to);
+  return `/transactions/all?${params}`;
+}
+
+// A pot row's link: a top pot also lists the subcategories that spend from
+// it; a pot inside a group (a subcategory's, or the parent's "(direct)"
+// one) lists only its own category.
+export function potTransactionsLink(row, month) {
+  return transactionsLink(row.pot.category_id, month, { subcategories: !row.indent && !row.pot.groups });
 }

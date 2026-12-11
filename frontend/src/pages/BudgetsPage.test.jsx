@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { BudgetsPage } from "./BudgetsPage";
 import { ToastProvider } from "../components/ui/Toast";
 import * as budgetsApi from "../api/budgets";
@@ -72,6 +72,19 @@ function Where() {
   return <p data-testid="where">{useLocation().search}</p>;
 }
 
+// Stands in for the All accounts ledger, with the browser's Back.
+function Ledger() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <p data-testid="ledger">{useLocation().search}</p>
+      <button type="button" onClick={() => navigate(-1)}>
+        Back
+      </button>
+    </>
+  );
+}
+
 function renderPage(path = "/budgets") {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -87,6 +100,7 @@ function renderPage(path = "/budgets") {
             }
           />
           <Route path="/review" element={<p>Review page</p>} />
+          <Route path="/transactions/all" element={<Ledger />} />
         </Routes>
       </ToastProvider>
     </MemoryRouter>,
@@ -229,7 +243,7 @@ describe("The headline", () => {
   it("No limits yet", async () => {
     budgetsApi.getEnvelopes.mockResolvedValue(month([pot(10, "Gifts", "manual")]));
     renderPage();
-    expect(await screen.findByText("Click a category below to give it a rule.")).toBeInTheDocument();
+    expect(await screen.findByText("Open a category from its ⋯ menu to give it a rule.")).toBeInTheDocument();
   });
 
   it("Money on tabs", async () => {
@@ -366,7 +380,7 @@ describe("The pot table", () => {
       month([{ ...GROCERIES, category_name: "Food", spenders: [{ category_id: 7, category_name: "Takeout", spent_cents: 5000 }] }]),
     );
     renderPage();
-    const takeout = await screen.findByRole("button", { name: /Takeout/ });
+    const takeout = await screen.findByRole("link", { name: /Takeout/ });
     expect(takeout).toHaveTextContent("From Food");
     expect(takeout.closest("li")).toHaveTextContent("€50");
     expect(within(takeout.closest("li")).queryByRole("textbox")).toBeNull();
@@ -427,8 +441,8 @@ describe("The pot table", () => {
     expect(group).toHaveTextContent("€4,380.00 in");
     expect(screen.queryByRole("button", { name: /No pot/ })).toBeNull();
     await userEvent.click(group);
-    expect(screen.getByRole("button", { name: /Salary/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Child benefit/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Salary/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Child benefit/ })).toBeInTheDocument();
   });
 
   it("Clothing not filled yet", async () => {
@@ -634,7 +648,10 @@ describe("Budgets on a phone", () => {
   it("A phone-width screen", async () => {
     renderPage();
     await screen.findByTestId("to-assign");
-    await userEvent.click(screen.getByRole("button", { name: "Open Groceries" }));
+    // The name opens the transactions; the rest of the row, the sheet.
+    const name = screen.getByRole("link", { name: /^Groceries/ });
+    expect(name.getAttribute("href")).toMatch(/^\/transactions\/all\?category=1&/);
+    await userEvent.click(within(name.closest("li")).getByTestId("available"));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Top up to €800");
   });
 
@@ -642,5 +659,70 @@ describe("Budgets on a phone", () => {
     renderPage();
     await screen.findByTestId("to-assign");
     expect(cell("Medical")).toHaveAttribute("inputmode", "decimal");
+  });
+});
+
+// See specs/budget-overview, "A row's name opens its transactions" and
+// "Every row has a menu".
+describe("A row's name opens its transactions", () => {
+  const DEC = "from=2026-12-01&to=2026-12-31";
+  const href = (name) => screen.getByRole("link", { name }).getAttribute("href");
+
+  it("A pot", async () => {
+    renderPage("/budgets?month=2026-12");
+    await screen.findByTestId("to-assign");
+    expect(href(/^Groceries/)).toBe(`/transactions/all?category=1&subcategories=1&${DEC}`);
+  });
+
+  it("each row type lists what its Spent counts", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([
+        { ...GROCERIES, category_name: "Food", spenders: [{ category_id: 7, category_name: "Takeout", spent_cents: 5000 }] },
+        pot(9, "Home", "manual", { groups: true, spent_cents: 2500 }),
+        pot(5, "Energy", "top_up", { parent_id: 9 }),
+      ]),
+    );
+    renderPage("/budgets?month=2026-12");
+    await screen.findByTestId("to-assign");
+
+    expect(href(/^Food/)).toBe(`/transactions/all?category=1&subcategories=1&${DEC}`);
+    expect(href(/^Takeout/)).toBe(`/transactions/all?category=7&${DEC}`);
+    expect(href(/^Home$/)).toBe(`/transactions/all?category=9&subcategories=1&${DEC}`);
+    expect(href(/^Home \(direct\)/)).toBe(`/transactions/all?category=9&${DEC}`);
+    expect(href(/^Energy/)).toBe(`/transactions/all?category=5&${DEC}`);
+  });
+
+  it("Back to Budgets", async () => {
+    renderPage("/budgets?month=2026-12");
+    await screen.findByTestId("to-assign");
+    await userEvent.click(screen.getByRole("link", { name: /^Groceries/ }));
+    expect(screen.getByTestId("ledger")).toHaveTextContent("category=1");
+
+    await userEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByTestId("where")).toHaveTextContent("month=2026-12");
+  });
+
+  it("Opening a sheet from the menu", async () => {
+    renderPage("/budgets?month=2026-12");
+    await screen.findByTestId("to-assign");
+    await userEvent.click(screen.getByRole("button", { name: "Groceries actions" }));
+    const transactions = screen.getByRole("menuitem", { name: "Transactions in December" });
+    expect(transactions).toHaveAttribute("href", href(/^Groceries/));
+
+    await userEvent.click(screen.getByRole("menuitem", { name: "Open Groceries" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Top up to €800");
+  });
+
+  it("A row that had no menu", async () => {
+    budgetsApi.getEnvelopes.mockResolvedValue(
+      month([{ ...GROCERIES, category_name: "Food", spenders: [{ category_id: 7, category_name: "Takeout", spent_cents: 5000 }] }]),
+    );
+    renderPage("/budgets?month=2026-12");
+    await screen.findByTestId("to-assign");
+    await userEvent.click(screen.getByRole("button", { name: "Takeout actions" }));
+
+    const items = within(screen.getByRole("menu")).getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual(["Open Takeout", "Transactions in December"]);
+    expect(items[1]).toHaveAttribute("href", `/transactions/all?category=7&${DEC}`);
   });
 });

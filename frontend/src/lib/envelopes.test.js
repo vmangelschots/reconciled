@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { pot, envelopes } from "../test/envelopes";
-import { envelopeTable, envelopeWarnings, ruleCaption, toFill, verdictText, withFills } from "./envelopes";
+import {
+  envelopeTable,
+  envelopeWarnings,
+  potTransactionsLink,
+  ruleCaption,
+  toFill,
+  transactionsLink,
+  verdictText,
+  withFills,
+} from "./envelopes";
 
 describe("ruleCaption", () => {
   it.each([
@@ -115,5 +124,38 @@ describe("envelopeWarnings", () => {
       "Medical €120 below zero",
       "Property tax €80 short, due in 8 days",
     ]);
+  });
+});
+
+// See specs/budget-overview, "A row's name opens its transactions".
+describe("transactionsLink", () => {
+  const DEC = "category=5&from=2026-12-01&to=2026-12-31";
+
+  it("filters All accounts on a category and the month", () => {
+    expect(transactionsLink(5, "2026-12")).toBe(`/transactions/all?${DEC}`);
+  });
+
+  it("adds the subcategories when asked", () => {
+    expect(transactionsLink(5, "2026-12", { subcategories: true })).toBe(
+      "/transactions/all?category=5&subcategories=1&from=2026-12-01&to=2026-12-31",
+    );
+  });
+
+  it("gives each row type what its Spent counts", () => {
+    const table = envelopeTable(
+      envelopes([
+        pot(9, "Home", "manual", { groups: true, spent_cents: 2500 }),
+        pot(5, "Energy", "top_up", { parent_id: 9 }),
+        pot(1, "Food", "top_up", { spenders: [{ category_id: 2, category_name: "Restaurants", spent_cents: 100 }] }),
+      ]),
+    );
+    const potRow = (id) => table.rows.find((r) => r.type === "pot" && r.pot.category_id === id);
+    const link = (row) => decodeURIComponent(potTransactionsLink(row, "2026-12"));
+
+    // A top pot its subcategories spend from: with them.
+    expect(link(potRow(1))).toContain("category=1&subcategories=1");
+    // A subcategory's own pot, and the parent's "(direct)" pot: alone.
+    expect(link(potRow(5))).toContain("category=5&from");
+    expect(link(potRow(9))).toContain("category=9&from");
   });
 });
