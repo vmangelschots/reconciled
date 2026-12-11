@@ -32,13 +32,13 @@
 
 ## 4. Liquidity endpoint
 
-- [ ] 4.1 `GET /api/reports/liquidity/`: net worth per month end with tier
+- [x] 4.1 `GET /api/reports/liquidity/`: net worth per month end with tier
   deltas and saving; free money per month end from the start month on, with
   reserves. Use one grouped query for fills and outflow, not one per month.
-- [ ] 4.2 The plan part: the current plan's income and planned fills per
+- [x] 4.2 The plan part: the current plan's income and planned fills per
   month, where free money is heading by December, and `has_income`.
-- [ ] 4.3 Before envelopes, return net worth only.
-- [ ] 4.4 Tests from the liquidity-report scenarios: sources add up,
+- [x] 4.3 Before envelopes, return net worth only.
+- [x] 4.4 Tests from the liquidity-report scenarios: sources add up,
   spending a saved-up pot, before the start, heading up and down, no
   income lines, no start month.
 

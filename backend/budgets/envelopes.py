@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from django.db.models import Sum
+from django.db.models.functions import TruncMonth
 
 from accounts.models import BUDGET_TYPES, Account
 from transactions.models import Transaction
@@ -216,6 +217,75 @@ def money_split(start, mapping, reserve_ids, month=None):
         "waiting_cents": waiting_cents,
         "balances": balances,
     }
+
+
+def _monthly(rows, key=None):
+    """{month: total}, or {(key, month): total}, of `rows` summed per
+    calendar month of their date."""
+    fields = ["month"] if key is None else [key, "month"]
+    grouped = rows.annotate(month=TruncMonth("date")).values(*fields).annotate(total=Sum("amount_cents"))
+    if key is None:
+        return {r["month"]: r["total"] for r in grouped}
+    return {(r[key], r["month"]): r["total"] for r in grouped}
+
+
+def month_end_splits(start, mapping, reserve_ids, months):
+    """{month: money_split at its end} for finished `months` on or after the
+    start month, from one grouped query per source instead of a pass per
+    month - the same figures as money_split(start, mapping, reserve_ids, m)."""
+    months = sorted(months)
+    if not months:
+        return {}
+    last = months[-1]
+    last_end = month_end(last)
+    accounts = budget_accounts()
+    starting = accounts.aggregate(total=Sum("starting_balance_cents"))["total"] or 0
+    ledger = _monthly(Transaction.objects.ledger_rows().filter(account__in=accounts, date__lte=last_end))
+    tabs = _monthly(Transaction.objects.counted_rows().in_tabs().filter(date__lte=last_end))
+    waiting_rows = _monthly(
+        Transaction.objects.counted_rows()
+        .excluding_adjustments()
+        .filter(account__in=accounts, category__isnull=True, transfer_counterpart__isnull=True)
+        .filter(date__gte=start, date__lte=last_end)
+    )
+    fills = {
+        (r["category_id"], r["month"]): r["total"]
+        for r in PotFill.objects.filter(month__gte=start, month__lte=last)
+        .values("category_id", "month")
+        .annotate(total=Sum("amount_cents"))
+    }
+    outflow = _monthly(
+        Transaction.objects.counted_rows()
+        .excluding_adjustments()
+        .filter(category__isnull=False, date__gte=start, date__lte=last_end),
+        key="category_id",
+    )
+
+    def upto(by_month, month):
+        return sum(cents for m, cents in by_month.items() if m <= month)
+
+    result = {}
+    for month in months:
+        balances = {}
+        for (category_id, m), cents in fills.items():
+            if m <= month:
+                balances[category_id] = balances.get(category_id, 0) + cents
+        for (category_id, m), cents in outflow.items():
+            pot = mapping.get(category_id)
+            if pot is not None and m <= month:
+                # `cents` is the rows' sum, below zero for spending.
+                balances[pot] = balances.get(pot, 0) + cents
+        budget = starting + upto(ledger, month) - upto(tabs, month)
+        waiting_cents = upto(waiting_rows, month)
+        earmarked = sum(max(0, cents) for pot, cents in balances.items() if pot not in reserve_ids)
+        result[month] = {
+            "budget_cents": budget,
+            "earmarked_cents": earmarked,
+            "free_cents": budget - earmarked - waiting_cents,
+            "waiting_cents": waiting_cents,
+            "balances": balances,
+        }
+    return result
 
 
 def reserves_of(categories, mapping):
