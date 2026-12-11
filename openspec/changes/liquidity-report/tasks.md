@@ -44,9 +44,9 @@
 
 ## 5. Needs attention
 
-- [ ] 5.1 Add "Free money down €N in 3 months" after the lasting shortfall,
+- [x] 5.1 Add "Free money down €N in 3 months" after the lasting shortfall,
   linking to Reports' Liquidity view.
-- [ ] 5.2 Tests: three falls, one month up, too early.
+- [x] 5.2 Tests: three falls, one month up, too early.
 
 ## 6. Budgets page
 

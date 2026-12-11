@@ -146,10 +146,12 @@ def _envelopes_tile(envelopes, spent_by_category, uncategorized_cents):
 
 def _envelope_attention(envelopes):
     """Needs attention's envelope items in their order: a lasting shortfall,
-    pots below zero, By date pots still short, then missed bills."""
+    free money falling, pots below zero, By date pots still short, then
+    missed bills."""
     attention = envelopes.get("attention") or {}
     return {
         "shortfall": attention.get("shortfall"),
+        "free_falling": attention.get("free_falling"),
         "below_zero": attention.get("below_zero", []),
         "by_date": attention.get("by_date", []),
         "bills": attention.get("bills", []),

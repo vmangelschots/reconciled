@@ -423,6 +423,28 @@ def lasting_shortfall(start, today, today_cents, mapping):
     return {"amount_cents": today_cents or at_last, "months": 2}
 
 
+# Free money falling at this many month ends in a row needs attention - see
+# openspec/specs/overview, "Free money falling needs attention".
+FALLING_MONTHS = 3
+
+
+def free_money_falling(start, today, mapping, reserve_ids):
+    """Needs attention's free money item, or None: free money lower at the
+    end of each of the last FALLING_MONTHS finished months than at the month
+    end before, with the fall over those months. It needs one more month end
+    from the start month on to compare the first with."""
+    months = [previous_month(today.replace(day=1))]
+    for _ in range(FALLING_MONTHS):
+        months.insert(0, previous_month(months[0]))
+    if months[0] < start:
+        return None
+    splits = month_end_splits(start, mapping, reserve_ids, months)
+    free = [splits[m]["free_cents"] for m in months]
+    if any(later >= earlier for earlier, later in zip(free, free[1:])):
+        return None
+    return {"amount_cents": free[0] - free[-1], "months": FALLING_MONTHS}
+
+
 def next_due(rule, today):
     """A By date pot's next due date on or after today."""
     this_year = due_date(date(today.year, rule.due_month or 12, 1), rule.due_day or 1)
@@ -596,6 +618,7 @@ def envelope_month(month, today, settings=None):
         },
         "attention": {
             "shortfall": lasting_shortfall(start, today, short_today, mapping),
+            "free_falling": free_money_falling(start, today, mapping, {r.id for r in reserves}),
             "below_zero": below_zero,
             "by_date": by_date,
             "bills": attention_bills(bill_attention_rows),

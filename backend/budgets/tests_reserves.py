@@ -251,3 +251,52 @@ class ReserveBelowGoalTests(ReserveTestCase):
         self.client.post(reverse("account-archive", args=[self.bond.id]))
         reserve = self.reserve()
         self.assertEqual((reserve["total_cents"], reserve["accounts"]), (1000000, []))
+
+
+class FreeMoneyFallingTests(ReserveTestCase):
+    """"Free money falling needs attention", on 10 May 2027."""
+
+    def setUp(self):
+        super().setUp()
+        from transactions.models import Transaction
+
+        self.Transaction = Transaction
+        Account.objects.filter(pk=self.crelan.pk).update(starting_balance_cents=1600000)
+        self.repairs = Category.objects.create(name="Repairs")
+
+    def spend(self, cents, on):
+        self.Transaction.objects.create(account=self.crelan, date=on, amount_cents=-cents, payee="x", category=self.repairs)
+
+    def attention(self):
+        from .envelopes import envelope_month
+
+        return envelope_month(date(2027, 5, 1), date(2027, 5, 10))["attention"]["free_falling"]
+
+    def test_three_falls_in_a_row(self):
+        self.spend(40000, date(2027, 2, 10))
+        self.spend(50000, date(2027, 3, 10))
+        self.spend(60000, date(2027, 4, 10))
+        self.assertEqual(self.attention(), {"amount_cents": 150000, "months": 3})
+
+    def test_one_month_up(self):
+        salary = Category.objects.create(name="Salary", budget_kind=Category.BudgetKind.INCOME)
+        self.spend(40000, date(2027, 2, 10))
+        self.Transaction.objects.create(
+            account=self.crelan, date=date(2027, 3, 1), amount_cents=300000, payee="x", category=salary
+        )
+        self.spend(60000, date(2027, 4, 10))
+        self.assertIsNone(self.attention())
+
+    def test_too_early(self):
+        BudgetSettings.objects.update(start_month=date(2027, 3, 1))
+        self.spend(50000, date(2027, 3, 10))
+        self.spend(60000, date(2027, 4, 10))
+        self.assertIsNone(self.attention())
+
+    def test_on_the_overview(self):
+        self.spend(40000, date(2027, 2, 10))
+        self.spend(50000, date(2027, 3, 10))
+        self.spend(60000, date(2027, 4, 10))
+        with patch("reports.views._today", lambda: date(2027, 5, 10)):
+            body = self.client.get(reverse("report-overview"), {"month": "2027-05"}).json()
+        self.assertEqual(body["attention"]["free_falling"]["amount_cents"], 150000)
