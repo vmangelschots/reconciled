@@ -17,7 +17,7 @@ from households.models import Household, Membership
 from transactions.models import Transaction
 
 DEMO = "demo"
-EXPECTED = {"accounts": 4, "loans": 1, "transactions": 6, "categories": 11, "bills": 3, "limits": 3, "yearly": 2}
+EXPECTED = {"accounts": 5, "loans": 1, "transactions": 8, "categories": 13, "bills": 3, "limits": 5, "yearly": 2}
 PASSWORD = "demo-pass-123"
 
 
@@ -169,3 +169,11 @@ class SeedDemoTests(TestCase):
 
         with self.assertRaises(CommandError):
             call_command("seed_demo", "--reset", "--if-empty", stdout=StringIO())
+
+    def test_a_buffer_reserve_and_pension(self):
+        self.seed()
+        with household_context(Household.objects.get()):
+            buffer = Category.objects.get(name="Buffer")
+            self.assertEqual((buffer.is_reserve, buffer.reserve_goal_cents), (True, 2000000))
+            self.assertEqual([link.account.name for link in buffer.reserve_links.all()], ["Bond 2027"])
+            self.assertTrue(Category.objects.get(name="Pension").counts_as_saving)

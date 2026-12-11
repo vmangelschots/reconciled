@@ -77,9 +77,9 @@
 ## 8. Overview, backup and demo
 
 - [ ] 8.1 Overview: render the new attention line with its link.
-- [ ] 8.2 Backup and restore of reserves, links and saving marks; restore
+- [x] 8.2 Backup and restore of reserves, links and saving marks; restore
   older backups with the defaults. Tests from the data-backup scenarios.
-- [ ] 8.3 Demo seed: a "Buffer" reserve with a goal and a linked bond
+- [x] 8.3 Demo seed: a "Buffer" reserve with a goal and a linked bond
   account, and a pension category that counts as saving.
 
 ## 9. Checks

@@ -20,7 +20,7 @@ from decimal import Decimal
 from accounts.models import Account, Loan, LoanCorrection
 from banksync.models import BankCredentials
 from budgets.summary import monthly_limits
-from budgets.models import PotFill, Bill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, YearlyBudget, YearPlan
+from budgets.models import PotFill, Bill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, ReserveAccount, YearlyBudget, YearPlan
 from forecasting.models import ExpectedItem
 from households.context import household_context
 from households.models import Household
@@ -439,6 +439,33 @@ class RestoreBackupTests(BackupTestCase):
         self.assertEqual(Category.objects.get(name="Salary").budget_kind, "income")
         self.assertTrue(Category.objects.get(name="Food").covers_subcategories)
         self.assertFalse(Category.objects.get(name="Home").covers_subcategories)
+
+    def test_the_buffer_survives(self):
+        bond = Account.objects.create(name="Bond 2027", account_type="investment", starting_balance_cents=1000000)
+        buffer = Category.objects.create(name="Buffer", is_reserve=True, reserve_goal_cents=2000000)
+        ReserveAccount.objects.create(category=buffer, account=bond)
+        Category.objects.create(name="Pension", counts_as_saving=True)
+        content = self.file_content()
+        self.mess_up()
+        restore_backup(read_backup(content))
+        buffer = Category.objects.get(name="Buffer")
+        self.assertEqual((buffer.is_reserve, buffer.reserve_goal_cents), (True, 2000000))
+        self.assertEqual([link.account.name for link in buffer.reserve_links.all()], ["Bond 2027"])
+        self.assertEqual(buffer.reserve_links.get().account, Account.objects.get(name="Bond 2027"))
+        self.assertTrue(Category.objects.get(name="Pension").counts_as_saving)
+
+    def test_a_backup_from_before_reserves(self):
+        envelope = json.loads(self.file_content())
+        for row in envelope["data"]:
+            if row["model"] == "budgets.category":
+                for field in ("is_reserve", "reserve_goal_cents", "counts_as_saving"):
+                    del row["fields"][field]
+        envelope["data"] = [row for row in envelope["data"] if row["model"] != "budgets.reserveaccount"]
+        envelope["migrations"]["budgets"] = "0016_every_category_a_pot"
+        restore_backup(read_backup(json.dumps(envelope)))
+        self.assertFalse(Category.objects.filter(is_reserve=True).exists())
+        self.assertFalse(Category.objects.filter(counts_as_saving=True).exists())
+        self.assertFalse(ReserveAccount.objects.exists())
 
     def test_expected_items_survive(self):
         content = self.file_content()
