@@ -5,7 +5,7 @@ from datetime import date
 from unittest import mock
 
 from accounts.models import Account
-from budgets.models import Bill, BudgetSettings, Category, PotFill, YearlyBudget
+from budgets.models import Bill, BudgetSettings, Category, PotFill, ReserveAccount, YearlyBudget
 from mcpserver import format as fmt
 from transactions.models import Transaction
 
@@ -82,3 +82,20 @@ class BudgetToolTests(ToolTestCase):
         self.assertEqual(body["message"], "Envelopes start in October 2026.")
         spent = {c["category_name"]: c["spent"] for c in body["spending"]["categories"]}
         self.assertEqual(spent, {"Groceries": "25.00 EUR"})
+
+    def test_the_buffer_through_mcp(self, _today):
+        bond = Account.objects.create(name="Bond 2027", account_type="investment", starting_balance_cents=1000000)
+        buffer = Category.objects.create(
+            name="Buffer", budget_kind=Category.BudgetKind.MANUAL, is_reserve=True, reserve_goal_cents=2000000
+        )
+        ReserveAccount.objects.create(category=buffer, account=bond)
+        PotFill.objects.create(category=buffer, month=date(2026, 10, 1), amount_cents=680000)
+        body = self.tool("get_budget")
+        page = self.api.get("/api/budgets/envelopes/", {"month": "2026-11"}).json()
+        reserve = next(r for r in body["pots"] if r["category_name"] == "Buffer")["reserve"]
+        self.assertEqual(
+            (reserve["total"], reserve["goal"], reserve["below"]), ("16800.00 EUR", "20000.00 EUR", "3200.00 EUR")
+        )
+        self.assertEqual(reserve["accounts"][0]["name"], "Bond 2027")
+        for key in ("free", "earmarked"):
+            self.assertEqual(body["headline"][key], fmt.money(page["headline"][f"{key}_cents"]), key)

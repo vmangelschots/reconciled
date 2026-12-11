@@ -147,3 +147,107 @@ class CountsAsSavingTests(ReserveTestCase):
     def test_income_doesnt_count_as_saving(self):
         salary = Category.objects.create(name="Salary", budget_kind=Category.BudgetKind.INCOME)
         self.assertEqual(self.patch_category(salary, {"counts_as_saving": True}).status_code, 400)
+
+
+class FreeMoneyTests(ReserveTestCase):
+    """"Free money": the household of the spec's scenarios, at the end of
+    January 2027."""
+
+    def setUp(self):
+        super().setUp()
+        from transactions.models import Transaction
+
+        self.Transaction = Transaction
+        Account.objects.filter(pk=self.crelan.pk).update(starting_balance_cents=2200000)
+        Category.objects.filter(pk=self.buffer.pk).update(is_reserve=True, reserve_goal_cents=2000000)
+        self.buffer.refresh_from_db()
+        self.electricity = Category.objects.create(name="Electricity")
+        self.medical = Category.objects.create(name="Medical")
+        PotFill.objects.create(category=self.buffer, month=JAN, amount_cents=1400000)
+        PotFill.objects.create(category=self.electricity, month=JAN, amount_cents=600000)
+
+    def split(self, month=JAN):
+        from .envelopes import money_split, pot_of, reserves_of
+        from .summary import budgeted_categories
+
+        categories = list(budgeted_categories().select_related("parent"))
+        mapping = pot_of(categories)
+        return money_split(JAN, mapping, {r.id for r in reserves_of(categories, mapping)}, month)
+
+    def spend(self, cents, category):
+        self.Transaction.objects.create(
+            account=self.crelan, date=date(2027, 1, 20), amount_cents=-cents, payee="x", category=category
+        )
+
+    def test_reserves_are_free(self):
+        split = self.split()
+        self.assertEqual((split["free_cents"], split["earmarked_cents"]), (1600000, 600000))
+
+    def test_a_pot_below_zero(self):
+        self.spend(12000, self.medical)
+        self.assertEqual(self.split()["free_cents"], 1588000)
+
+    def test_paying_out_of_a_pot(self):
+        before = self.split()
+        self.spend(600000, self.electricity)
+        after = self.split()
+        self.assertEqual(before["budget_cents"] - after["budget_cents"], 600000)
+        self.assertEqual(before["earmarked_cents"] - after["earmarked_cents"], 600000)
+        self.assertEqual(after["free_cents"], before["free_cents"])
+
+    def test_today_counts_later_fills(self):
+        PotFill.objects.create(category=self.electricity, month=date(2027, 2, 1), amount_cents=10000)
+        self.assertEqual(self.split(month=None)["earmarked_cents"], 610000)
+        self.assertEqual(self.split()["earmarked_cents"], 600000)
+
+    def test_the_envelopes_response(self):
+        headline = self.client.get(reverse("envelopes"), {"month": "2027-01"}).json()["headline"]
+        self.assertEqual((headline["free_cents"], headline["earmarked_cents"]), (1600000, 600000))
+
+
+class ReserveBelowGoalTests(ReserveTestCase):
+    def setUp(self):
+        super().setUp()
+        from transactions.models import Transaction
+
+        self.Transaction = Transaction
+        Account.objects.filter(pk=self.crelan.pk).update(starting_balance_cents=1000000)
+        self.mark(accounts=[self.bond])
+        PotFill.objects.create(category=self.buffer, month=JAN, amount_cents=1000000)
+
+    def reserve(self, month="2027-01"):
+        pots = self.client.get(reverse("envelopes"), {"month": month}).json()["pots"]
+        return next(p for p in pots if p["category_name"] == "Buffer")["reserve"]
+
+    def test_at_its_goal(self):
+        reserve = self.reserve()
+        self.assertEqual((reserve["total_cents"], reserve["below_cents"]), (2000000, 0))
+        self.assertEqual(reserve["accounts"][0]["value_cents"], 1000000)
+
+    def test_after_a_big_repair(self):
+        self.Transaction.objects.create(
+            account=self.crelan, date=date(2027, 1, 8), amount_cents=-320000, payee="Roofer", category=self.buffer
+        )
+        reserve = self.reserve()
+        self.assertEqual((reserve["total_cents"], reserve["below_cents"]), (1680000, 320000))
+
+    def test_back_at_the_goal(self):
+        self.Transaction.objects.create(
+            account=self.crelan, date=date(2027, 1, 8), amount_cents=-320000, payee="Roofer", category=self.buffer
+        )
+        PotFill.objects.filter(category=self.buffer, month=JAN).update(amount_cents=1320000)
+        self.assertEqual(self.reserve()["below_cents"], 0)
+
+    def test_a_pot_that_isnt_a_reserve(self):
+        Category.objects.create(name="Groceries")
+        pots = self.client.get(reverse("envelopes"), {"month": "2027-01"}).json()["pots"]
+        self.assertIsNone(next(p for p in pots if p["category_name"] == "Groceries")["reserve"])
+
+    def test_the_bond_matures(self):
+
+        self.Transaction.objects.create(
+            account=self.savings, date=date(2027, 1, 9), amount_cents=1020000, payee="Bond payout"
+        )
+        self.client.post(reverse("account-archive", args=[self.bond.id]))
+        reserve = self.reserve()
+        self.assertEqual((reserve["total_cents"], reserve["accounts"]), (1000000, []))

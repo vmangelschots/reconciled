@@ -14,11 +14,11 @@
 
 ## 2. Free money and reserve totals
 
-- [ ] 2.1 In `budgets/envelopes.py`, add `free_money(at)`/`earmarked(at)`
+- [x] 2.1 In `budgets/envelopes.py`, add `free_money(at)`/`earmarked(at)`
   for month ends and today, and a reserve's total and amount below its goal.
-- [ ] 2.2 Return `free_cents`, `earmarked_cents` and each pot's `reserve`
+- [x] 2.2 Return `free_cents`, `earmarked_cents` and each pot's `reserve`
   in the envelopes response and in the MCP month's budget tool.
-- [ ] 2.3 Tests from "Free money", "A reserve below its goal" and the MCP
+- [x] 2.3 Tests from "Free money", "A reserve below its goal" and the MCP
   scenario.
 
 ## 3. Saving share
