@@ -242,7 +242,7 @@ class AdjustmentsAreNotIncomeTests(AdjustmentTestCase):
         checking = self.account("Revolut", "checking")
         Transaction.objects.create(account=checking, date=date(2026, 3, 5), amount_cents=euros(-50), payee="Shop")
         report = self.client.get(reverse("report-spending"), {"start": "2026-03", "end": "2026-03"}).json()
-        self.assertEqual(report["in_out"], [{"month": "2026-03", "in_cents": 0, "out_cents": euros(50)}])
+        self.assertEqual(report["in_out"], [{"month": "2026-03", "in_cents": 0, "out_cents": euros(50), "saving_cents": 0}])
         BudgetSettings.objects.update_or_create(defaults={"start_month": date(2026, 3, 1)})
         month = self.client.get(reverse("envelopes"), {"month": "2026-03"}).json()
         self.assertEqual(month["headline"]["waiting_cents"], euros(-50))

@@ -171,10 +171,10 @@ function FreeSection({ free, periodStart, width }) {
           type="monotone"
           dataKey={s.key}
           name={s.name}
-          stackId="money"
           stroke={s.color}
+          strokeWidth={2}
           fill={s.color}
-          fillOpacity={0.25}
+          fillOpacity={0.12}
           isAnimationActive={false}
         />
       ))}
@@ -189,14 +189,19 @@ function FreeSection({ free, periodStart, width }) {
           <>
             <FreeTrend months={months} />
             {startNote}
-            <Legend series={FREE_SERIES} />
-            <div
-              role="img"
-              aria-label={`Free and earmarked money at each month end, ${months.length} months`}
-              className="max-w-full"
-            >
-              {width ? chart : <ResponsiveContainer width="100%" height={HEIGHT}>{chart}</ResponsiveContainer>}
-            </div>
+            {/* One month end is no trend: the table says it all. */}
+            {months.length > 1 && (
+              <>
+                <Legend series={FREE_SERIES} />
+                <div
+                  role="img"
+                  aria-label={`Free and earmarked money at each month end, ${months.length} months`}
+                  className="max-w-full"
+                >
+                  {width ? chart : <ResponsiveContainer width="100%" height={HEIGHT}>{chart}</ResponsiveContainer>}
+                </div>
+              </>
+            )}
             <table className="w-full text-sm" aria-label="Free money per month">
               <thead>
                 <tr className="text-xs text-ink-muted">

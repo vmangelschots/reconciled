@@ -84,8 +84,8 @@
 
 ## 9. Checks
 
-- [ ] 9.1 Run backend and frontend tests, lint and build. Check the
+- [x] 9.1 Run backend and frontend tests, lint and build. Check the
   Liquidity view on the real-data copy (`reconciled_real`) at desktop and
   phone width.
-- [ ] 9.2 Update `openspec/config.yaml`'s budgeting context with reserves
+- [x] 9.2 Update `openspec/config.yaml`'s budgeting context with reserves
   and free money.
