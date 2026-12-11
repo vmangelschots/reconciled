@@ -8,11 +8,11 @@
 
 ## 2. All accounts ledger
 
-- [ ] 2.1 `frontend/src/App.jsx`: route `transactions/all` to `TransactionsPage` (before `:accountId`)
-- [ ] 2.2 `TransactionsPage`: All accounts mode (`isAll`): title "All accounts", no account fetch/redirect/`setLastOpened`, list without `account`, no add form, no Import/Set value/portfolio/schedule, no account pills; empty state "No transactions for these filters." without Import
-- [ ] 2.3 Account column linking to the account's ledger (desktop column between Date and Payee, muted line under the payee on a phone), using `account_name`
-- [ ] 2.4 Per-row account in All mode: transfer targets in the inline category picker and the adjustment/loan row rules use the row's `account`, not the page's
-- [ ] 2.5 Tests (`TransactionsPage.all.test.jsx`): lists rows from two accounts with their account names and links; no add form or Import; inline category change shows straight away; empty state; `/transactions` still opens the last account and opening All doesn't change it
+- [x] 2.1 `frontend/src/App.jsx`: route `transactions/all` to `TransactionsPage` (before `:accountId`)
+- [x] 2.2 `TransactionsPage`: All accounts mode (`isAll`): title "All accounts", no account fetch/redirect/`setLastOpened`, list without `account`, no add form, no Import/Set value/portfolio/schedule, no account pills; empty state "No transactions for these filters." without Import
+- [x] 2.3 Account column linking to the account's ledger (desktop column between Date and Payee, muted line under the payee on a phone), using `account_name`
+- [x] 2.4 Per-row account in All mode: transfer targets in the inline category picker and the adjustment/loan row rules use the row's `account`, not the page's
+- [x] 2.5 Tests (`TransactionsPage.all.test.jsx`): lists rows from two accounts with their account names and links; no add form or Import; inline category change shows straight away; empty state; `/transactions` still opens the last account and opening All doesn't change it
 
 ## 3. Category filter from the address, with subcategories
 

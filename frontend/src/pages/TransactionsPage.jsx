@@ -96,9 +96,11 @@ function addressDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value ?? "") && !Number.isNaN(Date.parse(value)) ? value : "";
 }
 
-export function TransactionsPage() {
+// `all` is the All accounts ledger: every account's rows, each naming its
+// account, without the add form or account actions - see specs/transactions.
+export function TransactionsPage({ all = false }) {
   const { accountId: accountParam } = useParams();
-  const accountId = Number(accountParam);
+  const accountId = all ? null : Number(accountParam);
   const { accounts, loaded: accountsLoaded, setLastOpened } = useAccounts();
   const navigate = useNavigate();
   const [categories, setCategories] = useState([]);
@@ -146,7 +148,7 @@ export function TransactionsPage() {
   const isArchived = Boolean(account?.archived);
 
   useEffect(() => {
-    if (!accountsLoaded) return;
+    if (!accountsLoaded || all) return;
     if (activeAccount) {
       setLastOpened(activeAccount.id);
       return;
@@ -166,13 +168,13 @@ export function TransactionsPage() {
   }, [accountId, accountsLoaded, activeAccount?.id]);
 
   function reload() {
-    if (!account) {
+    if (!account && !all) {
       setLoading(false);
       return undefined;
     }
     setLoading(true);
     return listTransactions({
-      account: accountId,
+      account: all ? "" : accountId,
       date_from: filters.dateFrom,
       date_to: filters.dateTo,
       category: filters.category ?? "",
@@ -191,7 +193,7 @@ export function TransactionsPage() {
   useEffect(() => {
     reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [account?.id, filters, version]);
+  }, [all, account?.id, filters, version]);
 
   // The form reports a transfer target separately from the category: a
   // new transaction is created first, then linked (matching or creating
@@ -227,8 +229,9 @@ export function TransactionsPage() {
       await deleteTransaction(id);
       toast.success("Transaction deleted.");
       setTransactions((prev) => prev.filter((t) => t.id !== id));
-      // Deleting can change the amounts of the value adjustments after it.
-      if (VALUED_TYPES.has(account?.account_type)) reload();
+      // Deleting can change the amounts of the value adjustments after it;
+      // All accounts may hold a valued account's rows.
+      if (all || VALUED_TYPES.has(account?.account_type)) reload();
     } catch (e) {
       toast.error(e.data ? Object.values(e.data).flat().join(" ") : e.message);
     } finally {
@@ -386,10 +389,14 @@ export function TransactionsPage() {
   // The account list only holds active accounts; a row can't transfer to
   // its own account, nor to a loan whose schedule it pays - the schedule
   // already posts the principal (see the account-transfers spec).
-  const transferTargets = accounts.filter((a) => a.id !== accountId && a.loan_paid_from !== accountId);
+  // In All accounts each row goes by its own account.
+  const transferTargetsFor = (id) => accounts.filter((a) => a.id !== id && a.loan_paid_from !== id);
+  const transferTargets = transferTargetsFor(accountId);
+  const rowAccount = (t) => (all ? t.account : accountId);
+  const columns = all ? 7 : 6;
   const filtering = Boolean(filters.dateFrom || filters.dateTo || filters.category != null || filters.search);
 
-  if (!account) {
+  if (!account && !all) {
     return (
       <section className="flex flex-col gap-6">
         <PageHeader title="Transactions" />
@@ -400,10 +407,10 @@ export function TransactionsPage() {
 
   // A loan that follows its schedule isn't valued by hand: the next
   // installment would overwrite it. See the loan-schedules spec.
-  const hasSchedule = account.account_type === "loan" && account.has_loan;
-  const canSetValue = !isArchived && VALUED_TYPES.has(account.account_type) && !hasSchedule;
-  const canImportPortfolio = !isArchived && account.account_type === "investment";
-  const scheduleLink = account.account_type === "loan" && (hasSchedule || !isArchived) && (
+  const hasSchedule = !all && account.account_type === "loan" && account.has_loan;
+  const canSetValue = !all && !isArchived && VALUED_TYPES.has(account.account_type) && !hasSchedule;
+  const canImportPortfolio = !all && !isArchived && account.account_type === "investment";
+  const scheduleLink = !all && account.account_type === "loan" && (hasSchedule || !isArchived) && (
     <Link
       to={`/transactions/${account.id}/schedule`}
       className={buttonVariants({ variant: hasSchedule ? "outline" : "ghost", size: "sm" })}
@@ -434,7 +441,11 @@ export function TransactionsPage() {
         }
       >
         <span className="flex items-center gap-2 text-sm text-ink-secondary">
-          <span className={cn(accounts.length > 1 && !isArchived && "hidden lg:inline")}>{account.name}</span>
+          {all ? (
+            <span>All accounts</span>
+          ) : (
+            <span className={cn(accounts.length > 1 && !isArchived && "hidden lg:inline")}>{account.name}</span>
+          )}
           {isArchived && (
             <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-ink-muted ring-1 ring-border">
               Archived
@@ -443,7 +454,7 @@ export function TransactionsPage() {
         </span>
       </PageHeader>
 
-      {accounts.length > 1 && !isArchived && <AccountPills accounts={accounts} current={activeAccount} />}
+      {!all && accounts.length > 1 && !isArchived && <AccountPills accounts={accounts} current={activeAccount} />}
 
       {canSetValue && settingValue && (
         <SetValueDialog
@@ -506,7 +517,7 @@ export function TransactionsPage() {
         </div>
       </Panel>
 
-      {!isArchived && (
+      {!all && !isArchived && (
         <Panel title="Add transaction">
           <TransactionForm
             categories={categories}
@@ -525,6 +536,7 @@ export function TransactionsPage() {
           <TableHeader>
             <TableRow>
               <TableHead>Date</TableHead>
+              {all && <TableHead className="hidden sm:table-cell">Account</TableHead>}
               <TableHead>Payee</TableHead>
               <TableHead>Notes</TableHead>
               <TableHead>Category</TableHead>
@@ -547,7 +559,8 @@ export function TransactionsPage() {
                 <tbody key={t.id} className="group border-b border-border last:border-b-0">
                   <AdjustmentRow
                     transaction={t}
-                    accountId={accountId}
+                    accountId={rowAccount(t)}
+                    showAccount={all}
                     pending={pending}
                     onDelete={() => handleDelete(t.id)}
                   />
@@ -558,11 +571,11 @@ export function TransactionsPage() {
               return (
                 <tbody key={t.id} className="border-b border-border last:border-b-0">
                   <TableRow>
-                    <TableCell colSpan={6}>
+                    <TableCell colSpan={columns}>
                       <TransactionForm
                         initialValues={t}
                         categories={categories}
-                        transferAccounts={transferTargets}
+                        transferAccounts={transferTargetsFor(rowAccount(t))}
                         submitLabel="Save"
                         onSubmit={(values, transferAccountId) => handleSave(t, values, transferAccountId)}
                         onCancel={() => setEditing(null)}
@@ -577,9 +590,19 @@ export function TransactionsPage() {
               <tbody key={t.id} className="group border-b border-border last:border-b-0">
                 <TableRow className={cn("hover:bg-transparent group-hover:bg-surface-2", splitOpen && "bg-surface-2")}>
                   <TableCell className={cn(barCell, "whitespace-nowrap text-ink-secondary")}>{formatShortDate(t.date)}</TableCell>
+                  {all && (
+                    <TableCell className="hidden whitespace-nowrap sm:table-cell">
+                      <AccountLink transaction={t} />
+                    </TableCell>
+                  )}
                   <TableCell>
                     {t.payee}
                     {t.loan_match && <LoanMatchTag match={t.loan_match} />}
+                    {all && (
+                      <span className="block text-xs sm:hidden">
+                        <AccountLink transaction={t} />
+                      </span>
+                    )}
                   </TableCell>
                   {/* Long notes stay on one line; the full text is in the tooltip. */}
                   <TableCell className="max-w-xs truncate text-ink-secondary" title={t.notes || undefined}>
@@ -599,7 +622,7 @@ export function TransactionsPage() {
                         onSelect={(categoryId) => handleInlineCategorySelect(t.id, categoryId)}
                         allowCreate
                         onCreate={(name) => handleInlineCategoryCreate(t.id, name)}
-                        transferAccounts={transferTargets}
+                        transferAccounts={transferTargetsFor(rowAccount(t))}
                         transferAccountId={t.transfer?.account_id ?? null}
                         transferAccountName={t.transfer?.account_name}
                         transferTakesCategory={Boolean(t.transfer?.takes_category)}
@@ -630,11 +653,11 @@ export function TransactionsPage() {
                 </TableRow>
                 {splitOpen ? (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={6} className={cn("pt-0", barCell)}>
+                    <TableCell colSpan={columns} className={cn("pt-0", barCell)}>
                       <SplitEditor
                         transaction={t}
                         categories={categories}
-                        transferAccounts={transferTargets}
+                        transferAccounts={transferTargetsFor(rowAccount(t))}
                         onSave={(parts) => handleSaveSplit(t, parts)}
                         onUnsplit={(keep) => handleUnsplit(t, keep)}
                         onCancel={() => closeSplit(t.id)}
@@ -653,6 +676,7 @@ export function TransactionsPage() {
                       )}
                     >
                       <TableCell className={cn("py-1.5", barCell)} />
+                      {all && <TableCell className="hidden py-1.5 sm:table-cell" />}
                       <TableCell className="py-1.5" />
                       <TableCell className="max-w-xs truncate py-1.5 text-ink-secondary" title={part.notes || undefined}>
                         <span className="text-ink-muted">↳</span> {part.notes}
@@ -664,7 +688,7 @@ export function TransactionsPage() {
                           onSelect={(categoryId) => handleInlineCategorySelect(part.id, categoryId)}
                           allowCreate
                           onCreate={(name) => handleInlineCategoryCreate(part.id, name)}
-                          transferAccounts={transferTargets}
+                          transferAccounts={transferTargetsFor(rowAccount(t))}
                           transferAccountId={part.transfer?.account_id ?? null}
                           transferAccountName={part.transfer?.account_name}
                           direction={part.amount_cents < 0 ? "out" : "in"}
@@ -692,12 +716,13 @@ export function TransactionsPage() {
           {transactions.length === 0 && (
             <tbody>
               <TableRow>
-                <TableCell colSpan={6}>
+                <TableCell colSpan={columns}>
                   {filtering ? (
                     <EmptyState>No transactions match these filters.</EmptyState>
                   ) : (
                     <EmptyState
                       action={
+                        !all &&
                         !isArchived && (
                           <Link to={`/import?account=${account.id}`} className={buttonVariants({ variant: "outline" })}>
                             <Upload className="h-4 w-4" aria-hidden="true" />
@@ -717,6 +742,18 @@ export function TransactionsPage() {
         </Panel>
       )}
     </section>
+  );
+}
+
+// The row's account in All accounts, opening its ledger.
+function AccountLink({ transaction }) {
+  return (
+    <Link
+      to={`/transactions/${transaction.account}`}
+      className="text-ink-secondary underline-offset-2 hover:text-ink-primary hover:underline"
+    >
+      {transaction.account_name}
+    </Link>
   );
 }
 
@@ -740,11 +777,16 @@ function LoanMatchTag({ match }) {
 // deleted; the hidden Edit keeps Delete in line with the other rows. One
 // posted by a loan schedule names its installment instead of a category
 // and can't be deleted. See the value-adjustments spec.
-function AdjustmentRow({ transaction, accountId, pending, onDelete }) {
+function AdjustmentRow({ transaction, accountId, showAccount, pending, onDelete }) {
   const scheduled = transaction.loan_installment != null;
   return (
     <TableRow className="hover:bg-transparent group-hover:bg-surface-2">
       <TableCell className="whitespace-nowrap text-ink-secondary">{formatShortDate(transaction.date)}</TableCell>
+      {showAccount && (
+        <TableCell className="hidden whitespace-nowrap sm:table-cell">
+          <AccountLink transaction={transaction} />
+        </TableCell>
+      )}
       <TableCell>
         <span className="flex items-center gap-2 text-ink-secondary">
           <Scale className="h-4 w-4 shrink-0" aria-hidden="true" />

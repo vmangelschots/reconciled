@@ -45,6 +45,7 @@ export default function App() {
         <Route index element={<OverviewPage />} />
         <Route path="accounts" element={<AccountsPage />} />
         <Route path="transactions" element={<TransactionsIndex />} />
+        <Route path="transactions/all" element={<TransactionsPage all />} />
         <Route path="transactions/:accountId" element={<TransactionsPage />} />
         <Route path="transactions/:accountId/schedule" element={<LoanSchedulePage />} />
         <Route path="review" element={<ReviewPage />} />
