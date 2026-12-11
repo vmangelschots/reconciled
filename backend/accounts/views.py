@@ -4,7 +4,7 @@ from rest_framework.decorators import action
 from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
-from budgets.models import Category
+from budgets.models import Category, ReserveAccount
 from budgets.tabs import check_assignable
 from transactions import loans
 from transactions.adjustments import AdjustmentError, set_value
@@ -172,6 +172,9 @@ class AccountViewSet(
         account = self.get_object()
         account.archived = True
         account.save(update_fields=["archived"])
+        # An archived account no longer counts toward a reserve - see
+        # openspec/specs/envelopes, "A reserve's linked accounts".
+        ReserveAccount.objects.filter(account=account).delete()
         return Response(self.get_serializer(account).data)
 
     @action(detail=True, methods=["post"], url_path="set-value")

@@ -27,9 +27,12 @@ def adopt(category):
     category.limits.all().delete()
     category.yearly_budgets.all().delete()
     category.bills.all().delete()
-    if category.budget_kind != Category.BudgetKind.BILLS:
+    # Its installments' principal counts as saving instead - see
+    # openspec/specs/dashboard, "The saving share of money out".
+    if category.budget_kind != Category.BudgetKind.BILLS or category.counts_as_saving:
         category.budget_kind = Category.BudgetKind.BILLS
-        category.save(update_fields=["budget_kind", "updated_at"])
+        category.counts_as_saving = False
+        category.save(update_fields=["budget_kind", "counts_as_saving", "updated_at"])
 
 
 def release(category_id):

@@ -2,14 +2,14 @@
 
 ## 1. Reserves and saving in the model
 
-- [ ] 1.1 Add `is_reserve`, `reserve_goal_cents` and `counts_as_saving` to
+- [x] 1.1 Add `is_reserve`, `reserve_goal_cents` and `counts_as_saving` to
   `Category`, and a `ReserveAccount` link table, in one migration with
   defaults off.
-- [ ] 1.2 Validate reserves in the category serializer and API. Reject
+- [x] 1.2 Validate reserves in the category serializer and API. Reject
   Income, subcategories inside a covering parent, a missing or zero goal,
   budget-tier, archived or already-linked accounts. Unmarking clears the
   goal and links. Archiving an account drops its link.
-- [ ] 1.3 Tests for 1.1–1.2, from the "Reserve pots" and "A reserve's
+- [x] 1.3 Tests for 1.1–1.2, from the "Reserve pots" and "A reserve's
   linked accounts" scenarios.
 
 ## 2. Free money and reserve totals

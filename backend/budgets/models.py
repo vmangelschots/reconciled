@@ -53,6 +53,15 @@ class Category(HouseholdOwned):
     # or a group of their own pots - see "A parent covers its subcategories or
     # groups them". A parent with a rule always covers.
     covers_subcategories = models.BooleanField(default=False, db_default=False)
+    # A reserve pot, like the household buffer: its money counts as free
+    # money, and its total (balance plus linked off-budget accounts, see
+    # ReserveAccount) is held against its goal - see openspec/specs/envelopes,
+    # "Reserve pots". The goal is set exactly when it is a reserve.
+    is_reserve = models.BooleanField(default=False, db_default=False)
+    reserve_goal_cents = models.BigIntegerField(null=True, blank=True)
+    # Money out here builds wealth rather than being spent, like pension -
+    # see openspec/specs/dashboard, "The saving share of money out".
+    counts_as_saving = models.BooleanField(default=False, db_default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -87,6 +96,22 @@ class Category(HouseholdOwned):
                 raise ValidationError(
                     {"parent": "A subcategory cannot itself be used as a parent (two levels max)."}
                 )
+
+
+class ReserveAccount(HouseholdScoped):
+    """An off-budget account whose value counts toward a reserve's total. An
+    account counts toward one reserve at most; archiving it drops the link."""
+
+    household_path = "category__household"
+
+    category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="reserve_links")
+    account = models.OneToOneField("accounts.Account", on_delete=models.CASCADE, related_name="reserve_link")
+
+    class Meta:
+        ordering = ["account__name", "id"]
+
+    def __str__(self):
+        return f"{self.category.name}: {self.account.name}"
 
 
 class CategoryLimit(HouseholdScoped):
