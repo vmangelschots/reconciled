@@ -74,7 +74,8 @@ function renderPage() {
 
 async function open(name) {
   renderPage();
-  await userEvent.click(await screen.findByRole("button", { name: `Open ${name}` }));
+  await userEvent.click(await screen.findByRole("button", { name: `${name} actions` }));
+  await userEvent.click(screen.getByRole("menuitem", { name: `Open ${name}` }));
   return screen.getByRole("dialog");
 }
 
@@ -142,7 +143,7 @@ describe("A reserve's row", () => {
   it("At its goal", async () => {
     show([buffer({ goal_cents: 2000000, total_cents: 2000000, below_cents: 0, accounts: [] })]);
     renderPage();
-    await screen.findByRole("button", { name: "Open Buffer" });
+    await screen.findByRole("link", { name: /^Buffer/ });
     expect(row(1)).toHaveTextContent("€500 a month up to €10,000 · Reserve · €20,000 of €20,000");
     expect(within(row(1)).getByTestId("available")).toHaveTextContent("€10,000.00");
     expect(row(1)).not.toHaveTextContent("below goal");
@@ -151,7 +152,7 @@ describe("A reserve's row", () => {
   it("Below its goal", async () => {
     show([buffer({ goal_cents: 2000000, total_cents: 1680000, below_cents: 320000, accounts: [] }, { available_cents: 680000 })]);
     renderPage();
-    await screen.findByRole("button", { name: "Open Buffer" });
+    await screen.findByRole("link", { name: /^Buffer/ });
     const below = within(row(1)).getByText(/€3,200 below goal/);
     expect(below).toHaveClass("text-ink-secondary");
     expect(row(1)).toHaveTextContent("Reserve · €16,800 of €20,000");

@@ -35,3 +35,11 @@ export function daysSince(isoDate, now = new Date()) {
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.round((today - then) / 86_400_000);
 }
+
+// A month's first and last day as ISO dates: "2026-02" → 2026-02-01 to
+// 2026-02-28.
+export function monthRange(month) {
+  const [year, m] = month.split("-").map(Number);
+  const last = new Date(year, m, 0).getDate();
+  return { from: `${month}-01`, to: `${month}-${String(last).padStart(2, "0")}` };
+}

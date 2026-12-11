@@ -22,13 +22,13 @@
 
 ## 4. Budgets: names open transactions, menus on every row
 
-- [ ] 4.1 `frontend/src/lib/months.js`: `monthRange(month)` → first and last day; unit test
-- [ ] 4.2 A helper that builds a row's link (`/transactions/all?category=…&subcategories=1&from=…&to=…`) per the design's table: pot with spenders and group on, everything else off, income on when it has subcategories; unit test per row type
-- [ ] 4.3 `EnvelopeTable`: every row's name becomes a link to that address (same look, hover underline) for pot, group, covered and income rows
-- [ ] 4.4 `RowMenu` with "Open <name>" and "Transactions in <Month>"; `PotMenu` adds "Transactions in <Month>" after its actions; group, covered and income rows get `RowMenu` in the menu column (second line on a phone)
-- [ ] 4.5 Phone: tapping the row outside the name link, Filled and the menu opens the sheet; desktop rows stay not clickable
-- [ ] 4.6 The "no rules yet" headline hint, if shown, says to open a pot from its menu; otherwise leave it
-- [ ] 4.7 Update `BudgetsPage` tests that opened the sheet by clicking a name to use the menu; add tests: pot, pot with spenders, covered, group and indented parent pot link to the right address; each menu offers Open and Transactions; Open opens the sheet; Back returns to the same month
+- [x] 4.1 `frontend/src/lib/months.js`: `monthRange(month)` → first and last day; unit test
+- [x] 4.2 A helper that builds a row's link (`/transactions/all?category=…&subcategories=1&from=…&to=…`) per the design's table: pot with spenders and group on, everything else off, income on when it has subcategories; unit test per row type
+- [x] 4.3 `EnvelopeTable`: every row's name becomes a link to that address (same look, hover underline) for pot, group, covered and income rows
+- [x] 4.4 `RowMenu` with "Open <name>" and "Transactions in <Month>"; `PotMenu` adds "Transactions in <Month>" after its actions; group, covered and income rows get `RowMenu` in the menu column (second line on a phone)
+- [x] 4.5 Phone: tapping the row outside the name link, Filled and the menu opens the sheet; desktop rows stay not clickable
+- [x] 4.6 The "no rules yet" headline hint, if shown, says to open a pot from its menu; otherwise leave it
+- [x] 4.7 Update `BudgetsPage` tests that opened the sheet by clicking a name to use the menu; add tests: pot, pot with spenders, covered, group and indented parent pot link to the right address; each menu offers Open and Transactions; Open opens the sheet; Back returns to the same month
 
 ## 5. Check
 
