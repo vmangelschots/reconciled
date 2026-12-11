@@ -50,12 +50,12 @@
 
 ## 6. Budgets page
 
-- [ ] 6.1 Budget sheet: a Reserve toggle with goal and off-budget account
+- [x] 6.1 Budget sheet: a Reserve toggle with goal and off-budget account
   picker, and its toast. Counts as saving for normal categories. The
   principal note for a loan's payment category.
-- [ ] 6.2 Pot row caption: "Reserve · €X of €Y" and "€N below goal" in the
+- [x] 6.2 Pot row caption: "Reserve · €X of €Y" and "€N below goal" in the
   secondary colour.
-- [ ] 6.3 Frontend tests for 6.1–6.2.
+- [x] 6.3 Frontend tests for 6.1–6.2.
 
 ## 7. Reports page
 
