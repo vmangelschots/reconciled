@@ -53,8 +53,13 @@ class TransactionViewSet(viewsets.ModelViewSet):
 
         category_id = params.get("category")
         if category_id:
-            # A split transaction matches through any of its parts.
-            queryset = queryset.filter(Q(category_id=category_id) | Q(parts__category_id=category_id)).distinct()
+            # A split transaction matches through any of its parts; with
+            # `with_subcategories` a parent also matches its subcategories
+            # (categories are two levels deep) - see specs/transactions.
+            ids = [category_id]
+            if params.get("with_subcategories") == "1":
+                ids += list(Category.objects.filter(parent_id=category_id).values_list("id", flat=True))
+            queryset = queryset.filter(Q(category_id__in=ids) | Q(parts__category_id__in=ids)).distinct()
 
         search = params.get("search")
         if search:

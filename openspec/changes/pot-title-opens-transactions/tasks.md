@@ -2,9 +2,9 @@
 
 ## 1. Backend: subcategories and account names in the list
 
-- [ ] 1.1 `backend/transactions/views.py`: with `with_subcategories=1` and `category`, match the category and its children (own category or a split part's), keeping the exact match without the flag
-- [ ] 1.2 `backend/transactions/serializers.py`: add read-only `account_name` to list rows; select the account so the list doesn't add a query per row
-- [ ] 1.3 Tests in `backend/transactions/tests.py`: parent with the flag lists parent and subcategory rows (and a split with a part in a subcategory), without it only the parent; a leaf with the flag; no `account` lists every account but no tab rows; `account_name` present, archived account included
+- [x] 1.1 `backend/transactions/views.py`: with `with_subcategories=1` and `category`, match the category and its children (own category or a split part's), keeping the exact match without the flag
+- [x] 1.2 `backend/transactions/serializers.py`: add read-only `account_name` to list rows; select the account so the list doesn't add a query per row
+- [x] 1.3 Tests in `backend/transactions/tests.py`: parent with the flag lists parent and subcategory rows (and a split with a part in a subcategory), without it only the parent; a leaf with the flag; no `account` lists every account but no tab rows; `account_name` present, archived account included
 
 ## 2. All accounts ledger
 
