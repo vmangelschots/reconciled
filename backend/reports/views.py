@@ -11,6 +11,7 @@ from transactions.covered import account_label
 from transactions.loans import sync_loans
 
 from .balances import PROJECTION_DAYS, daily_balances, history_tier, month_end_balances
+from .liquidity import liquidity
 from .overview import category_label, month_overview
 from .report import months_in, spending_cell, spending_report
 from .spending import month_spending
@@ -154,6 +155,27 @@ class SpendingReportView(APIView):
         if len(months_in(start, end)) > MAX_REPORT_MONTHS:
             return Response({"detail": f"A period can be at most {MAX_REPORT_MONTHS} months."}, status=400)
         return Response(spending_report(start, end, today))
+
+
+class LiquidityView(APIView):
+    """Net worth and where its change came from, free money per month end and
+    the plan against income, for a period of whole months - see
+    openspec/specs/liquidity-report."""
+
+    def get(self, request):
+        start, error = _month_param(request, "start")
+        if error:
+            return error
+        end, error = _month_param(request, "end")
+        if error:
+            return error
+        today = _today()
+        if end < start or end > today.replace(day=1):
+            return Response({"detail": "The period must end on or after its start, and not past this month."}, status=400)
+        if len(months_in(start, end)) > MAX_REPORT_MONTHS:
+            return Response({"detail": f"A period can be at most {MAX_REPORT_MONTHS} months."}, status=400)
+        sync_loans(today)
+        return Response(liquidity(start, end, today))
 
 
 class SpendingCellView(APIView):

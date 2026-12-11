@@ -48,7 +48,7 @@ class TabRowsTests(ReportTestCase):
         months = self.in_out("2026-03")
         spending = self.client.get(reverse("report-category-spending"), {"month": "2026-03"}).json()
 
-        self.assertEqual(months[-1], {"month": "2026-03", "in_cents": 0, "out_cents": 3000})
+        self.assertEqual(months[-1], {"month": "2026-03", "in_cents": 0, "out_cents": 3000, "saving_cents": 0})
         self.assertEqual({c["name"]: c["spent_cents"] for c in spending["categories"]}, {"Restaurants": 3000})
         self.assertEqual(spending["uncategorized_cents"], 0)
 
@@ -58,7 +58,7 @@ class TabRowsTests(ReportTestCase):
 
         months = self.in_out("2026-03")
 
-        self.assertEqual(months[-1], {"month": "2026-03", "in_cents": 0, "out_cents": 100})
+        self.assertEqual(months[-1], {"month": "2026-03", "in_cents": 0, "out_cents": 100, "saving_cents": 0})
 
     def test_uncategorized_rows_still_count(self):
         self.txn(-4000, date(2026, 3, 3))

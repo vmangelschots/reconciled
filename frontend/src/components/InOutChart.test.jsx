@@ -65,3 +65,39 @@ describe("InOutTooltip", () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe("Saving in In vs out", () => {
+  const WITH_SAVING = MONTHS.map((m) => (m.month === "2026-03" ? { ...m, out_cents: 310000, saving_cents: 60097 } : { ...m, saving_cents: 0 }));
+
+  it("Hovering March: of which into saving", () => {
+    render(
+      <InOutTooltip
+        active
+        payload={[{ payload: { month: "2026-03", in_cents: 400000, out_cents: 310000, saving_cents: 60097 } }]}
+      />,
+    );
+    expect(screen.getByText(/Money out: €3,100\.00/)).toBeInTheDocument();
+    expect(screen.getByText("of which €601 into saving")).toBeInTheDocument();
+  });
+
+  it("A lighter shade on top of money out, named in the legend", () => {
+    const { container } = render(<InOutChart months={WITH_SAVING} width={720} />);
+    expect(within(screen.getByRole("list", { name: "Legend" })).getByText("into saving")).toBeInTheDocument();
+    expect(container.querySelectorAll('.recharts-bar-rectangle path[fill-opacity="0.4"]').length).toBeGreaterThan(0);
+  });
+
+  it("The table shows the month's saving", async () => {
+    render(<InOutChart months={WITH_SAVING} width={720} />);
+    await userEvent.click(screen.getByRole("button", { name: "Show as table" }));
+    const rows = within(screen.getByRole("table")).getAllByRole("row");
+    expect(within(rows[0]).getByText("Into saving")).toBeInTheDocument();
+    expect(within(rows[3]).getByText("€600.97")).toBeInTheDocument();
+  });
+
+  it("No saving marked: as before", () => {
+    render(<InOutChart months={MONTHS} width={720} />);
+    expect(within(screen.getByRole("list", { name: "Legend" })).queryByText("into saving")).toBeNull();
+    render(<InOutTooltip active payload={[{ payload: { month: "2026-03", in_cents: 1, out_cents: 1, saving_cents: 0 } }]} />);
+    expect(screen.queryByText(/into saving/)).toBeNull();
+  });
+});

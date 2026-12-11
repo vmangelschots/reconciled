@@ -12,6 +12,7 @@ from django.db.models import Sum
 
 from .envelopes import outflow_by_category
 from .models import NO_RULE_KINDS, BudgetSettings, Category, PotFill
+from .reserves import clear_reserve
 
 Kind = Category.BudgetKind
 
@@ -40,6 +41,9 @@ def combine(parent):
         else:
             fill.save(update_fields=["amount_cents"])
     PotFill.objects.filter(category__in=subs).delete()
+    # Its subcategories spend from its pot now, so none is a reserve.
+    for sub in subs:
+        clear_reserve(sub)
     # Income subcategories under a parent that now covers them spend from it.
     parent.subcategories.filter(budget_kind=Kind.INCOME).update(budget_kind=Kind.MANUAL)
     if not parent.covers_subcategories:

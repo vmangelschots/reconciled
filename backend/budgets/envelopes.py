@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from django.db.models import Sum
+from django.db.models.functions import TruncMonth
 
 from accounts.models import BUDGET_TYPES, Account
 from transactions.models import Transaction
@@ -20,6 +21,7 @@ from transactions.models import Transaction
 from .attention import attention_bills
 from .bills import bill_rows, due_date
 from .loan_bills import loan_lines as month_loan_lines
+from .reserves import reserve_figures
 from .models import BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
 from .rules import Rule, proposal
 from .summary import budgeted_categories, default_in_effect, monthly_limits, subcategories_by_parent
@@ -188,6 +190,109 @@ def to_assign_at(start, month, mapping=None):
     return budget_money(end) - sum(pots.values()) - waiting(start, end)
 
 
+# --- Free money -----------------------------------------------------------------
+
+
+def money_split(start, mapping, reserve_ids, month=None):
+    """The budget money split into earmarked, free and waiting, at the end of
+    `month`, or today, where later fills already count as in To assign -
+    see "Free money". Earmarked is what the non-reserve pots hold above
+    zero; free is the rest of the budget money minus what waits, so a pot
+    below zero lowers it and a reserve's money counts as free. Also returns
+    every pot's balance at that moment."""
+    if month is None:
+        balances = _subtract(fills_by_pot(start), outflow_by_pot(mapping, start))
+        budget, waiting_cents = budget_money(), waiting(start)
+    else:
+        end = month_end(month)
+        balances = balances_at(mapping, start, month)
+        budget, waiting_cents = budget_money(end), waiting(start, end)
+    earmarked = sum(max(0, cents) for pot, cents in balances.items() if pot not in reserve_ids)
+    return {
+        "budget_cents": budget,
+        "earmarked_cents": earmarked,
+        # What a pot below zero spent left the budget money without leaving
+        # earmarked money, so it comes out of free money.
+        "free_cents": budget - earmarked - waiting_cents,
+        "waiting_cents": waiting_cents,
+        "balances": balances,
+    }
+
+
+def _monthly(rows, key=None):
+    """{month: total}, or {(key, month): total}, of `rows` summed per
+    calendar month of their date."""
+    fields = ["month"] if key is None else [key, "month"]
+    grouped = rows.annotate(month=TruncMonth("date")).values(*fields).annotate(total=Sum("amount_cents"))
+    if key is None:
+        return {r["month"]: r["total"] for r in grouped}
+    return {(r[key], r["month"]): r["total"] for r in grouped}
+
+
+def month_end_splits(start, mapping, reserve_ids, months):
+    """{month: money_split at its end} for finished `months` on or after the
+    start month, from one grouped query per source instead of a pass per
+    month - the same figures as money_split(start, mapping, reserve_ids, m)."""
+    months = sorted(months)
+    if not months:
+        return {}
+    last = months[-1]
+    last_end = month_end(last)
+    accounts = budget_accounts()
+    starting = accounts.aggregate(total=Sum("starting_balance_cents"))["total"] or 0
+    ledger = _monthly(Transaction.objects.ledger_rows().filter(account__in=accounts, date__lte=last_end))
+    tabs = _monthly(Transaction.objects.counted_rows().in_tabs().filter(date__lte=last_end))
+    waiting_rows = _monthly(
+        Transaction.objects.counted_rows()
+        .excluding_adjustments()
+        .filter(account__in=accounts, category__isnull=True, transfer_counterpart__isnull=True)
+        .filter(date__gte=start, date__lte=last_end)
+    )
+    fills = {
+        (r["category_id"], r["month"]): r["total"]
+        for r in PotFill.objects.filter(month__gte=start, month__lte=last)
+        .values("category_id", "month")
+        .annotate(total=Sum("amount_cents"))
+    }
+    outflow = _monthly(
+        Transaction.objects.counted_rows()
+        .excluding_adjustments()
+        .filter(category__isnull=False, date__gte=start, date__lte=last_end),
+        key="category_id",
+    )
+
+    def upto(by_month, month):
+        return sum(cents for m, cents in by_month.items() if m <= month)
+
+    result = {}
+    for month in months:
+        balances = {}
+        for (category_id, m), cents in fills.items():
+            if m <= month:
+                balances[category_id] = balances.get(category_id, 0) + cents
+        for (category_id, m), cents in outflow.items():
+            pot = mapping.get(category_id)
+            if pot is not None and m <= month:
+                # `cents` is the rows' sum, below zero for spending.
+                balances[pot] = balances.get(pot, 0) + cents
+        budget = starting + upto(ledger, month) - upto(tabs, month)
+        waiting_cents = upto(waiting_rows, month)
+        earmarked = sum(max(0, cents) for pot, cents in balances.items() if pot not in reserve_ids)
+        result[month] = {
+            "budget_cents": budget,
+            "earmarked_cents": earmarked,
+            "free_cents": budget - earmarked - waiting_cents,
+            "waiting_cents": waiting_cents,
+            "balances": balances,
+        }
+    return result
+
+
+def reserves_of(categories, mapping):
+    """The reserve pots among `categories`."""
+    return [c for c in categories if c.is_reserve and mapping.get(c.id) == c.id]
+
+
 # --- Rules --------------------------------------------------------------------
 
 
@@ -318,6 +423,28 @@ def lasting_shortfall(start, today, today_cents, mapping):
     return {"amount_cents": today_cents or at_last, "months": 2}
 
 
+# Free money falling at this many month ends in a row needs attention - see
+# openspec/specs/overview, "Free money falling needs attention".
+FALLING_MONTHS = 3
+
+
+def free_money_falling(start, today, mapping, reserve_ids):
+    """Needs attention's free money item, or None: free money lower at the
+    end of each of the last FALLING_MONTHS finished months than at the month
+    end before, with the fall over those months. It needs one more month end
+    from the start month on to compare the first with."""
+    months = [previous_month(today.replace(day=1))]
+    for _ in range(FALLING_MONTHS):
+        months.insert(0, previous_month(months[0]))
+    if months[0] < start:
+        return None
+    splits = month_end_splits(start, mapping, reserve_ids, months)
+    free = [splits[m]["free_cents"] for m in months]
+    if any(later >= earlier for earlier, later in zip(free, free[1:])):
+        return None
+    return {"amount_cents": free[0] - free[-1], "months": FALLING_MONTHS}
+
+
 def next_due(rule, today):
     """A By date pot's next due date on or after today."""
     this_year = due_date(date(today.year, rule.due_month or 12, 1), rule.due_day or 1)
@@ -361,6 +488,14 @@ def envelope_month(month, today, settings=None):
         [c for c in categories if c.budget_kind == Kind.BILLS], subcategories_by_parent(categories), month, today, loans
     )
     outflow = outflow_by_category(month, month_range(month))
+    # A reserve's total at the end of the viewed month, or today from the
+    # current month on - see "A reserve below its goal".
+    reserves = reserves_of(categories, mapping)
+    reserve_rows = reserve_figures(
+        reserves,
+        {pot_id: p.available_cents for pot_id, p in pots.items()},
+        at=None if current_or_later else month_end(month),
+    )
 
     # A top-level pot with subcategory pots under it groups them.
     grouping = {c.parent_id for c in categories if c.parent_id is not None and mapping[c.id] == c.id}
@@ -395,6 +530,8 @@ def envelope_month(month, today, settings=None):
                 if category.budget_kind in (Kind.YEARLY, Kind.TARGET) else None
             ),
             "loan": category.id in loans,
+            "reserve": reserve_rows.get(category.id),
+            "counts_as_saving": category.counts_as_saving,
             "spenders": [
                 {"category_id": cid, "category_name": by_id[cid].name, "spent_cents": outflow.get(cid, 0)}
                 for cid in sorted(pot.spenders, key=lambda cid: by_id[cid].name.lower())
@@ -425,6 +562,7 @@ def envelope_month(month, today, settings=None):
 
     to_assign_cents = to_assign(start, mapping)
     waiting_cents = waiting(start)
+    free = money_split(start, mapping, {r.id for r in reserves})
     short_today = shortfall(to_assign_cents, balances_at(mapping, start, today.replace(day=1)).values())
     ended_short = 0 if current_or_later else shortfall_at(start, month, mapping)
     pot_list = list(pots.values())
@@ -471,6 +609,8 @@ def envelope_month(month, today, settings=None):
             "shortfall_cents": short_today,
             "waiting_cents": waiting_cents,
             "tabs_cents": tab_money(),
+            "free_cents": free["free_cents"],
+            "earmarked_cents": free["earmarked_cents"],
             "filled_cents": sum(p.filled_cents for p in pot_list),
             "spent_cents": sum(p.spent_cents for p in pot_list),
             "fill_all_cents": sum(p.proposal_cents - p.filled_cents for p in pot_list if p.below_proposal),
@@ -478,6 +618,7 @@ def envelope_month(month, today, settings=None):
         },
         "attention": {
             "shortfall": lasting_shortfall(start, today, short_today, mapping),
+            "free_falling": free_money_falling(start, today, mapping, {r.id for r in reserves}),
             "below_zero": below_zero,
             "by_date": by_date,
             "bills": attention_bills(bill_attention_rows),

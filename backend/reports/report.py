@@ -8,6 +8,7 @@ from django.db.models.functions import TruncMonth
 from budgets.models import Category
 from budgets.utils import month_range
 
+from .saving import saving_by_month
 from .spending import counted_transactions
 
 # A first month that starts after this day isn't a full month of data.
@@ -147,6 +148,7 @@ def spending_report(start, end, today):
     net = [i - s for i, s in zip(income, spending)]
     money_in = [flows.get(m, {}).get("money_in") or 0 for m in months]
     money_out = [-(flows.get(m, {}).get("money_out") or 0) for m in months]
+    saving = saving_by_month(months[0], months[-1])
 
     return {
         **report,
@@ -163,7 +165,14 @@ def spending_report(start, end, today):
             "total": _rate(sum(net), sum(income)),
         },
         "in_out": [
-            {"month": report["months"][i], "in_cents": money_in[i], "out_cents": money_out[i]}
+            {
+                "month": report["months"][i],
+                "in_cents": money_in[i],
+                "out_cents": money_out[i],
+                # Of money out, what went into saving - see "The saving
+                # share of money out".
+                "saving_cents": saving.get(months[i], 0),
+            }
             for i in range(len(months))
         ],
     }

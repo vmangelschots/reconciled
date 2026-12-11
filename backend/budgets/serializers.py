@@ -3,9 +3,12 @@ from rest_framework import serializers
 from transactions.models import Transaction
 
 from . import utils
-from .models import NO_RULE_KINDS, YEARLY_KINDS, Category
+from .models import NO_RULE_KINDS, YEARLY_KINDS, Category, ReserveAccount
 from .summary import default_in_effect
 from .yearly import values_for_year
+
+
+Kind = Category.BudgetKind
 
 
 def format_due(month, day):
@@ -26,6 +29,12 @@ class CategorySerializer(serializers.ModelSerializer):
     # The loans that set this category's budget - see
     # openspec/specs/bill-budgets.
     loans = serializers.SerializerMethodField()
+    # A reserve's linked off-budget accounts: written as ids, read with names -
+    # see openspec/specs/envelopes, "A reserve's linked accounts".
+    reserve_account_ids = serializers.ListField(
+        child=serializers.IntegerField(), write_only=True, required=False
+    )
+    reserve_accounts = serializers.SerializerMethodField()
 
     class Meta:
         model = Category
@@ -43,6 +52,11 @@ class CategorySerializer(serializers.ModelSerializer):
             "monthly_limits",
             "bills",
             "loans",
+            "is_reserve",
+            "reserve_goal_cents",
+            "reserve_account_ids",
+            "reserve_accounts",
+            "counts_as_saving",
             "created_at",
             "updated_at",
         ]
@@ -56,7 +70,10 @@ class CategorySerializer(serializers.ModelSerializer):
         parent = validated_data.get("parent")
         if parent is not None and parent.budget_kind == Category.BudgetKind.INCOME:
             validated_data["budget_kind"] = Category.BudgetKind.INCOME
-        return super().create(validated_data)
+        account_ids = validated_data.pop("reserve_account_ids", None)
+        category = super().create(validated_data)
+        self._save_reserve(category, account_ids)
+        return category
 
     def update(self, instance, validated_data):
         """Moving under an Income parent makes a category Income; moving out
@@ -69,7 +86,31 @@ class CategorySerializer(serializers.ModelSerializer):
                 validated_data["budget_kind"] = Kind.INCOME
             elif old_parent is not None and old_parent.budget_kind == Kind.INCOME:
                 validated_data["budget_kind"] = Kind.MANUAL
-        return super().update(instance, validated_data)
+        account_ids = validated_data.pop("reserve_account_ids", None)
+        category = super().update(instance, validated_data)
+        self._save_reserve(category, account_ids)
+        return category
+
+    def _save_reserve(self, category, account_ids):
+        """Unmarking a reserve drops its goal and links; a reserve's links
+        are replaced by the given accounts when they are given."""
+        from .reserves import clear_reserve
+
+        if not category.is_reserve:
+            clear_reserve(category)
+            return
+        if account_ids is not None:
+            ReserveAccount.objects.filter(category=category).exclude(account_id__in=account_ids).delete()
+            for account_id in account_ids:
+                ReserveAccount.objects.get_or_create(category=category, account_id=account_id)
+
+    def get_reserve_accounts(self, category):
+        if not category.is_reserve:
+            return []
+        return [
+            {"id": link.account_id, "name": link.account.name}
+            for link in sorted(category.reserve_links.all(), key=lambda link: (link.account.name.lower(), link.id))
+        ]
 
     def get_is_tab(self, category):
         return category.is_tab
@@ -162,6 +203,8 @@ class CategorySerializer(serializers.ModelSerializer):
                     {"name": "A category with this name already exists at this level."}
                 )
         self._validate_pots(parent)
+        self._validate_reserve(attrs, parent)
+        self._validate_saving(attrs, parent)
         self._validate_tab_group(attrs, parent)
         self._validate_covered_tabs(attrs, parent)
         return attrs
@@ -176,6 +219,73 @@ class CategorySerializer(serializers.ModelSerializer):
         if instance.budget_kind not in NO_RULE_KINDS and parent.covers_subcategories:
             raise serializers.ValidationError(
                 {"parent": f"{parent.name} holds the rule for its subcategories, so a category with its own rule can't go under it."}
+            )
+
+    def _value(self, attrs, name, default=None):
+        return attrs[name] if name in attrs else getattr(self.instance, name, default)
+
+    def _validate_reserve(self, attrs, parent):
+        """A reserve is a pot with a goal above zero, linked only to active
+        accounts outside the budget, each in one reserve at most - see
+        openspec/specs/envelopes, "Reserve pots"."""
+        from .reserves import linkable_accounts
+
+        if not self._value(attrs, "is_reserve", False):
+            attrs.pop("reserve_account_ids", None)
+            if "is_reserve" in attrs:
+                attrs["reserve_goal_cents"] = None
+            return
+        name = self._value(attrs, "name", "This category")
+        kind = getattr(self.instance, "budget_kind", Kind.MANUAL)
+        if kind == Kind.INCOME or (parent is not None and parent.budget_kind == Kind.INCOME):
+            raise serializers.ValidationError({"is_reserve": f"{name} is Income, so it has no pot to be a reserve."})
+        if parent is not None and parent.covers_subcategories and kind in NO_RULE_KINDS:
+            raise serializers.ValidationError(
+                {"is_reserve": f"{name} spends from {parent.name}'s pot, so it can't be a reserve itself."}
+            )
+        if self.instance is not None and (self.instance.is_tab or self.instance.is_tab_group):
+            raise serializers.ValidationError({"is_reserve": "Tabs aren't budgeted, so they can't be a reserve."})
+        goal = self._value(attrs, "reserve_goal_cents")
+        if goal is None or goal <= 0:
+            raise serializers.ValidationError({"reserve_goal_cents": "Give the reserve a goal above zero."})
+        account_ids = attrs.get("reserve_account_ids")
+        if account_ids is None:
+            return
+        if len(set(account_ids)) != len(account_ids):
+            raise serializers.ValidationError({"reserve_account_ids": "An account is listed twice."})
+        allowed = {a.id: a for a in linkable_accounts().filter(id__in=account_ids)}
+        for account_id in account_ids:
+            if account_id not in allowed:
+                raise serializers.ValidationError(
+                    {
+                        "reserve_account_ids": (
+                            "A reserve can only count active accounts outside the budget, "
+                            "like investments. Everyday and Savings money is already in the budget."
+                        )
+                    }
+                )
+        taken = ReserveAccount.objects.filter(account_id__in=account_ids).select_related("account", "category")
+        if self.instance is not None:
+            taken = taken.exclude(category=self.instance)
+        for link in taken:
+            raise serializers.ValidationError(
+                {"reserve_account_ids": f"{link.account.name} already counts toward {link.category.name}."}
+            )
+
+    def _validate_saving(self, attrs, parent):
+        """Money out on a category can count as saving, but not on Income,
+        and not on a loan's payment category, whose installments' principal
+        counts instead - see openspec/specs/budget-overview."""
+        if not attrs.get("counts_as_saving"):
+            return
+        from .loan_categories import loan_categories
+
+        kind = getattr(self.instance, "budget_kind", Kind.MANUAL)
+        if kind == Kind.INCOME or (parent is not None and parent.budget_kind == Kind.INCOME):
+            raise serializers.ValidationError({"counts_as_saving": "Income can't count as saving."})
+        if self.instance is not None and self.instance.id in loan_categories():
+            raise serializers.ValidationError(
+                {"counts_as_saving": "The principal of its loans' installments already counts as saving."}
             )
 
     def _validate_covered_tabs(self, attrs, parent):

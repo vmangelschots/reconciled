@@ -59,6 +59,18 @@ function pressingBill(bills) {
   return next ? `${next.name} due ${formatDayMonth(next.due_date)}` : null;
 }
 
+// A reserve's total against its goal for the pot's caption, and how far it is
+// below its goal, or null when it isn't a reserve - see specs/budget-overview,
+// "A reserve's row".
+export function reserveCaption(pot) {
+  const reserve = pot.reserve;
+  if (!reserve) return null;
+  return {
+    text: `Reserve · ${whole(reserve.total_cents)} of ${whole(reserve.goal_cents)}`,
+    below: reserve.below_cents > 0 ? `${whole(reserve.below_cents)} below goal` : null,
+  };
+}
+
 // The rule as a short caption under the pot's name.
 export function ruleCaption(pot) {
   const rule = pot.rule ?? {};

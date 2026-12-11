@@ -3,7 +3,7 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { Button } from "./ui/Button";
 import { ChartTooltip } from "./ui/ChartTooltip";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/Table";
-import { formatMoney, formatMoneyCompact } from "../lib/money";
+import { formatMoney, formatMoneyCompact, formatMoneyWhole } from "../lib/money";
 
 const HEIGHT = 280;
 
@@ -11,6 +11,13 @@ const SERIES = [
   { key: "in_cents", name: "Money in", color: "var(--positive)" },
   { key: "out_cents", name: "Money out", color: "var(--chart-series-2)" },
 ];
+// The part of money out that went into saving, as a lighter shade of the
+// money-out bar - see specs/dashboard, "Saving in In vs out".
+const SAVING = { key: "saving_cents", name: "into saving", color: "var(--chart-series-2)", opacity: 0.4 };
+
+function hasSaving(months) {
+  return months.some((m) => (m.saving_cents ?? 0) > 0);
+}
 
 // "2026-03" -> Date in local time (day 1), so labels never shift a month.
 function monthDate(month) {
@@ -37,6 +44,11 @@ export function InOutTooltip({ active, payload }) {
           {s.name}: {formatMoney(row[s.key])}
         </span>
       ))}
+      {row.saving_cents > 0 && (
+        <span className="flex items-center gap-2 pl-4.5 text-xs text-ink-secondary">
+          of which {formatMoneyWhole(row.saving_cents)} into saving
+        </span>
+      )}
       <strong className="text-ink-primary">Difference: {formatMoney(row.in_cents - row.out_cents)}</strong>
     </ChartTooltip>
   );
@@ -49,8 +61,11 @@ export function InOutTooltip({ active, payload }) {
  *   via ResponsiveContainer; tests pass a width because jsdom has no
  *   layout for ResponsiveContainer to measure.
  */
-export function InOutChart({ months, width, showTable: controlledShowTable }) {
+export function InOutChart({ months: rows, width, showTable: controlledShowTable }) {
   const [ownShowTable, setShowTable] = useState(false);
+  const saving = hasSaving(rows);
+  // Money out is drawn as what was spent with what went into saving on top.
+  const months = rows.map((m) => ({ ...m, spent_out_cents: m.out_cents - (m.saving_cents ?? 0) }));
   // A parent (a Panel header) can own the table toggle instead.
   const controlled = controlledShowTable !== undefined;
   const showTable = controlled ? controlledShowTable : ownShowTable;
@@ -73,9 +88,24 @@ export function InOutChart({ months, width, showTable: controlledShowTable }) {
         width={56}
       />
       <Tooltip content={<InOutTooltip />} cursor={{ fill: "var(--border)" }} isAnimationActive={false} />
-      {SERIES.map((s) => (
-        <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} radius={[4, 4, 0, 0]} isAnimationActive={false} />
-      ))}
+      <Bar dataKey="in_cents" name="Money in" fill={SERIES[0].color} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+      {saving ? (
+        [
+          <Bar key="spent" dataKey="spent_out_cents" name="Money out" stackId="out" fill={SERIES[1].color} isAnimationActive={false} />,
+          <Bar
+            key="saving"
+            dataKey={SAVING.key}
+            name="Into saving"
+            stackId="out"
+            fill={SAVING.color}
+            fillOpacity={SAVING.opacity}
+            radius={[4, 4, 0, 0]}
+            isAnimationActive={false}
+          />,
+        ]
+      ) : (
+        <Bar dataKey="out_cents" name="Money out" fill={SERIES[1].color} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+      )}
     </BarChart>
   );
 
@@ -91,6 +121,16 @@ export function InOutChart({ months, width, showTable: controlledShowTable }) {
             {s.name}
           </li>
         ))}
+        {saving && (
+          <li className="flex items-center gap-1.5">
+            <span
+              className="h-2.5 w-2.5 rounded-sm"
+              style={{ background: SAVING.color, opacity: SAVING.opacity }}
+              aria-hidden="true"
+            />
+            {SAVING.name}
+          </li>
+        )}
       </ul>
 
       <div
@@ -120,6 +160,7 @@ export function InOutChart({ months, width, showTable: controlledShowTable }) {
               <TableHead>Month</TableHead>
               <TableHead className="text-right">Money in</TableHead>
               <TableHead className="text-right">Money out</TableHead>
+              {saving && <TableHead className="text-right">Into saving</TableHead>}
               <TableHead className="text-right">Difference</TableHead>
             </TableRow>
           </TableHeader>
@@ -129,6 +170,7 @@ export function InOutChart({ months, width, showTable: controlledShowTable }) {
                 <TableCell>{longLabel(m.month)}</TableCell>
                 <TableCell className="num text-right">{formatMoney(m.in_cents)}</TableCell>
                 <TableCell className="num text-right">{formatMoney(m.out_cents)}</TableCell>
+                {saving && <TableCell className="num text-right">{formatMoney(m.saving_cents ?? 0)}</TableCell>}
                 <TableCell className="num text-right">{formatMoney(m.in_cents - m.out_cents)}</TableCell>
               </TableRow>
             ))}

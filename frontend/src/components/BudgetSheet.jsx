@@ -10,6 +10,7 @@ import { formatMoney } from "../lib/money";
 import { currentMonth, monthLabel, monthName } from "../lib/months";
 import { BudgetEditor, RemoveRule } from "./BudgetEditor";
 import { SpendingRows } from "./SpendingRows";
+import { PotSettings } from "./envelopes/PotSettings";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./ui/Dialog";
 import { BillBar } from "./BillBar";
 import { ProgressBar } from "./ui/ProgressBar";
@@ -342,6 +343,7 @@ function SheetBody({ entry, category, month, startMonth, categories, onAutofill,
           onSaved={onSaved}
           onChanged={onChanged}
         />
+        <PotSettings category={category} isPot onSaved={onSaved} />
         <CategoriesLink />
       </div>
     );
@@ -374,6 +376,7 @@ function SheetBody({ entry, category, month, startMonth, categories, onAutofill,
         )}
         {category && <CoverActions category={category} categories={categories} onSaved={onSaved} />}
       </div>
+      {!entry.income && <PotSettings category={category} isPot={pot != null} onSaved={onSaved} />}
       <h3 className="px-5 pt-4 text-xs font-medium tracking-wide text-ink-muted uppercase">
         Transactions in {monthLabel(month)}
       </h3>

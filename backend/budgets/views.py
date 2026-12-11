@@ -65,15 +65,20 @@ def remove_rule(category):
 def make_income(category):
     """Make `category` Income: no pot, so its fills go and its balance is
     To assign's again; its subcategories are Income too."""
+    from .reserves import clear_reserve
+
     for each in [category, *category.subcategories.all()]:
+        clear_reserve(each)
         each.limits.all().delete()
         each.yearly_budgets.all().delete()
         each.bills.all().delete()
         each.fills.all().delete()
-    category.subcategories.update(budget_kind=Kind.INCOME)
+    category.subcategories.update(budget_kind=Kind.INCOME, counts_as_saving=False)
+    category.counts_as_saving = False
     category.budget_kind = Kind.INCOME
     category.covers_subcategories = False
-    category.save(update_fields=["budget_kind", "covers_subcategories", "updated_at"])
+    category.save(update_fields=["budget_kind", "covers_subcategories", "counts_as_saving", "updated_at"])
+
 
 def cover_subcategories(category):
     """A top-level category with a rule covers its subcategories, their
@@ -102,7 +107,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return (
             Category.objects.select_related("parent")
-            .prefetch_related("yearly_budgets", "limits", "bills")
+            .prefetch_related("yearly_budgets", "limits", "bills", "reserve_links__account")
             .annotate(transaction_count=Count("transactions"))
         )
 

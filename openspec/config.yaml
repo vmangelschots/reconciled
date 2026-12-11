@@ -26,7 +26,14 @@ context: |
   their money goes into To assign. A parent with a rule is one pot covering
   its subcategories; otherwise it groups their pots. A pot can go
   below zero; the shortfall says how much money is missing. Fills are
-  bookkeeping only: no money moves between accounts. On top of that, a
+  bookkeeping only: no money moves between accounts. A pot can be a
+  reserve, like the household buffer: it has a goal, and off-budget
+  accounts (a bond in Investments) count toward its total. Free money is
+  the budget money minus what non-reserve pots hold above zero and what
+  waits for a category, so reserves count as free; Reports' Liquidity view
+  tracks it per month end next to net worth and the year plan's fit with
+  income. A category can count as saving (pension), as does a matched loan
+  installment's principal. On top of that, a
   PocketSmith-style cash-flow forecast projects future account balances
   forward from bills, loans, pots and scheduled income.
 

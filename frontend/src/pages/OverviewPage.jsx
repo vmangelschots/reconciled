@@ -8,6 +8,7 @@ import {
   Inbox,
   Landmark,
   Tag,
+  TrendingDown,
   RotateCcw,
   Upload,
 } from "lucide-react";
@@ -202,6 +203,21 @@ function staleImportItem(accounts) {
   };
 }
 
+// Free money lower at each of the last three month ends, after a lasting
+// shortfall, opening Reports on the Liquidity view - see specs/overview,
+// "Free money falling needs attention".
+function pushFreeFalling(items, attention) {
+  const falling = attention.free_falling;
+  if (!falling) return;
+  items.push({
+    key: "free-falling",
+    to: "/reports?view=liquidity",
+    icon: <TrendingDown className="h-4 w-4 text-ink-secondary" />,
+    primary: `Free money down ${whole(falling.amount_cents)} in ${falling.months} months`,
+    secondary: "See where it went in Liquidity",
+  });
+}
+
 function attentionItems(data, month, isCurrent) {
   const { attention, envelopes } = data;
   const items = [];
@@ -237,7 +253,9 @@ function attentionItems(data, month, isCurrent) {
       secondary: w.secondary,
       tone: w.critical ? "text-critical" : undefined,
     });
+    if (w.kind === "shortfall") pushFreeFalling(items, attention);
   }
+  if (!attention.shortfall) pushFreeFalling(items, attention);
   for (const b of attention.bills ?? []) items.push(billItem(b, month));
   for (const loan of attention.missed_loans ?? []) items.push(missedLoanItem(loan));
   if (attention.bank_sync_stopped) items.push(syncStoppedItem());

@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
-import { groupSums, money } from "../../lib/envelopes";
+import { groupSums, money, reserveCaption } from "../../lib/envelopes";
 import { formatMoney } from "../../lib/money";
 import { monthName } from "../../lib/months";
 import { Panel } from "../ui/Panel";
@@ -23,6 +23,7 @@ const GRID =
 function PotRow({ row, month, pending, highlight, actions }) {
   const pot = row.pot;
   const below = pot.available_cents < 0;
+  const reserve = reserveCaption(pot);
   const toFillCents = pot.proposal_cents != null ? Math.max(0, pot.proposal_cents - pot.filled_cents) : 0;
   return (
     <li className={cn(GRID, "group", highlight && HIGHLIGHT)} data-pot={pot.category_id}>
@@ -42,6 +43,8 @@ function PotRow({ row, month, pending, highlight, actions }) {
           )}
         >
           {pot.caption}
+          {reserve && ` · ${reserve.text}`}
+          {reserve?.below && <span className="text-ink-secondary"> · {reserve.below}</span>}
         </span>
       </button>
       <span

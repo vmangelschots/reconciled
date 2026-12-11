@@ -27,7 +27,12 @@ def _kind(row):
     (filled_this_year_cents). Bills pots list each bill with its state. `headline` has To assign (money in the
     Everyday and Savings accounts plus open tabs that no pot holds; it may be below zero), the tabs' net
     (tabs_cents: owed to the household minus what it owes), the shortfall (To assign and every pot
-    below zero together), money waiting for a category, the month's filled and spent across pots, and a verdict.
+    below zero together), money waiting for a category, free money (free_cents: the budget money minus what non-reserve
+    pots hold above zero and what waits, so reserves count as free) and earmarked money (earmarked_cents: what the
+    non-reserve pots hold above zero), the month's filled and spent across pots, and a verdict. A reserve pot has
+    `reserve` with its goal, the off-budget accounts linked to it, its total (balance plus those accounts' values) and
+    below_cents, how far that total is under the goal; other pots have reserve null. `counts_as_saving` marks a
+    category whose money out is saving, like pension.
     `income` lists the Income categories with what each brought into To assign this month. `attention` lists a lasting shortfall, pots below zero, By
     date pots still short of a date within 30 days, and missed bills. Before the start month the answer says
     envelopes haven't started and gives the month's spending per category instead.

@@ -15,7 +15,7 @@ from django.db import transaction
 from accounts.models import Account, Loan
 from backup.format import clear_household
 from budgets.fills import fill_all
-from budgets.models import Bill, BudgetSettings, Category, CategoryLimit, YearlyBudget
+from budgets.models import Bill, BudgetSettings, Category, CategoryLimit, ReserveAccount, YearlyBudget
 from households.context import household_context
 from households.models import Household, Membership
 from transactions.models import Transaction
@@ -145,6 +145,23 @@ def _seed_rows():
 
     electricity = Category.objects.create(name="Electricity", budget_kind="save_up")
     CategoryLimit.objects.create(category=electricity, limit_cents=30000, cap_cents=160000)
+
+    # The household buffer: a reserve saving toward its goal, with a bond
+    # outside the budget counting toward it - see openspec/specs/envelopes,
+    # "Reserve pots". Pension counts as saving in Reports.
+    bond = Account.objects.create(name="Bond 2027", account_type="investment", starting_balance_cents=1000000)
+    buffer = Category.objects.create(
+        name="Buffer", budget_kind="save_up", is_reserve=True, reserve_goal_cents=2000000
+    )
+    CategoryLimit.objects.create(category=buffer, limit_cents=50000, cap_cents=1000000)
+    ReserveAccount.objects.create(category=buffer, account=bond)
+    pension = Category.objects.create(name="Pension", budget_kind="add_monthly", counts_as_saving=True)
+    CategoryLimit.objects.create(category=pension, limit_cents=15000)
+    for months_back in (1, 2):
+        Transaction.objects.create(
+            account=crelan, date=_months_back(month, months_back).replace(day=20), amount_cents=-15000,
+            payee="Pensioensparen", category=pension,
+        )
 
     # Salary is Income: it goes to To assign, not into a pot.
     Category.objects.create(name="Salary", budget_kind="income")

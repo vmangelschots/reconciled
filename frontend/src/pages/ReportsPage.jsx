@@ -3,8 +3,9 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAccounts } from "../accounts/AccountsContext";
 import { listCategories } from "../api/categories";
-import { getSpendingReport } from "../api/reports";
+import { getLiquidity, getSpendingReport } from "../api/reports";
 import { InOutChart } from "../components/InOutChart";
+import { LiquidityView } from "../components/LiquidityView";
 import { SpendingChart } from "../components/SpendingChart";
 import { SpendingSheet } from "../components/SpendingSheet";
 import { SpendingTable } from "../components/SpendingTable";
@@ -33,7 +34,9 @@ import { assignableCategories } from "../lib/tabs";
 const CHART_VIEWS = [
   { value: "spending", label: "Spending" },
   { value: "in-out", label: "In vs out" },
+  { value: "liquidity", label: "Liquidity" },
 ];
+const VIEW_VALUES = new Set(CHART_VIEWS.map((v) => v.value));
 
 // A warning once this share of the period's spending has no category.
 const UNCATEGORIZED_WARNING_SHARE = 0.1;
@@ -120,7 +123,9 @@ export function ReportsPage() {
   const wide = useMediaQuery("(min-width: 1024px)");
   const { accounts, loaded } = useAccounts();
   const [custom, setCustom] = useState(false);
-  const [view, setView] = useState("spending");
+  // The view is in the URL (?view=liquidity), so Needs attention can open
+  // Reports on the Liquidity view.
+  const view = VIEW_VALUES.has(searchParams.get("view")) ? searchParams.get("view") : "spending";
   const [version, setVersion] = useState(0);
   const [selection, setSelection] = useState(null);
   const [hoverMonth, setHoverMonth] = useState(null);
@@ -142,11 +147,27 @@ export function ReportsPage() {
   const report = shown.data?.months?.length > 0 ? shown.data : null;
   const series = useMemo(() => (report ? buildSeries(report) : []), [report]);
 
+  const liquidity = useReport(
+    () => getLiquidity(period.start, period.end),
+    view === "liquidity" ? `${period.start}/${period.end}/${version}` : null,
+  );
+
   const pickerKey = custom || period.key === "custom" ? "custom" : period.key;
+
+  // Period params with the view kept.
+  function withView(params, nextView = view) {
+    return nextView === "spending" ? params : { ...params, view: nextView };
+  }
+
+  function setView(nextView) {
+    const params = Object.fromEntries(searchParams.entries());
+    delete params.view;
+    setSearchParams(withView(params, nextView));
+  }
 
   function pickPeriod(key) {
     setCustom(key === "custom");
-    if (key !== "custom") setSearchParams(paramsForPeriod(key));
+    if (key !== "custom") setSearchParams(withView(paramsForPeriod(key)));
   }
 
   const noAccounts = loaded && accounts.length === 0;
@@ -201,6 +222,7 @@ export function ReportsPage() {
     );
   }
 
+  const viewSwitch = <PillSwitch label="Chart" options={CHART_VIEWS} value={view} onChange={setView} />;
   const loading = shown.loading && !shown.data;
   const error = shown.error ? "Couldn't load the report." : null;
   const stale = shown.loading && shown.data;
@@ -212,18 +234,22 @@ export function ReportsPage() {
         {pickerKey === "custom" && (
           <CustomPeriod
             period={period}
-            onChange={(next) => setSearchParams(paramsForPeriod("custom", next))}
+            onChange={(next) => setSearchParams(withView(paramsForPeriod("custom", next)))}
           />
         )}
         {report && (
           <>
             <p className="text-xs text-ink-muted">
               {monthLabel(report.months[0], { short: true })} –{" "}
-              {monthLabel(report.months[report.months.length - 1], { short: true })} · All accounts · Excludes
-              transfers and tabs
+              {monthLabel(report.months[report.months.length - 1], { short: true })} · All accounts
+              {view !== "liquidity" && " · Excludes transfers and tabs"}
             </p>
-            <Summary report={report} />
-            <UncategorizedWarning report={report} />
+            {view !== "liquidity" && (
+              <>
+                <Summary report={report} />
+                <UncategorizedWarning report={report} />
+              </>
+            )}
             {firstWeeks && (
               <p className="text-sm text-ink-muted">This report is useful after your first full month.</p>
             )}
@@ -231,7 +257,20 @@ export function ReportsPage() {
         )}
       </div>
 
-      {emptyPeriod ? (
+      {view === "liquidity" ? (
+        <div className={cn("transition-opacity", liquidity.loading && liquidity.data && "opacity-60")}>
+          {liquidity.data ? (
+            <LiquidityView data={liquidity.data} actions={viewSwitch} />
+          ) : (
+            <Panel
+              title="Net worth"
+              actions={viewSwitch}
+              loading={liquidity.loading}
+              error={liquidity.error ? "Couldn't load the Liquidity view." : null}
+            />
+          )}
+        </div>
+      ) : emptyPeriod ? (
         <Panel>
           <EmptyState>No data in this period.</EmptyState>
         </Panel>
@@ -241,7 +280,7 @@ export function ReportsPage() {
             title={view === "spending" ? "Spending per month" : "In vs out"}
             loading={loading}
             error={error}
-            actions={report && <PillSwitch label="Chart" options={CHART_VIEWS} value={view} onChange={setView} />}
+            actions={report && viewSwitch}
           >
             {report &&
               (view === "spending" ? (
