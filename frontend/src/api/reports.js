@@ -19,6 +19,12 @@ export function getSpendingReport(start, end) {
   return apiFetch(`/api/reports/spending/?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
 }
 
+// The Liquidity view: net worth per month end, free money and the plan -
+// see specs/liquidity-report. start, end: "YYYY-MM", both included.
+export function getLiquidity(start, end) {
+  return apiFetch(`/api/reports/liquidity/?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
+}
+
 // The rows behind one report figure. category: an id or "uncategorized";
 // direct: only a parent's own rows; income: a figure of money in.
 export function getSpendingCell(month, category, { direct = false, income = false } = {}) {

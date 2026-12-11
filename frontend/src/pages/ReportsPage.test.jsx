@@ -12,7 +12,7 @@ import { report } from "../test/spendingReportFixture";
 
 vi.mock("../api/accounts", () => ({ listAccounts: vi.fn() }));
 vi.mock("../api/categories", () => ({ listCategories: vi.fn() }));
-vi.mock("../api/reports", () => ({ getSpendingReport: vi.fn(), getSpendingCell: vi.fn() }));
+vi.mock("../api/reports", () => ({ getSpendingReport: vi.fn(), getSpendingCell: vi.fn(), getLiquidity: vi.fn() }));
 
 function Where() {
   const location = useLocation();
@@ -182,3 +182,34 @@ describe("ReportsPage", () => {
     expect(reportsApi.getSpendingCell).toHaveBeenCalledWith("2026-08", 1, expect.objectContaining({ month: "2026-08" }));
   });
 });
+
+describe("The Liquidity view", () => {
+  const LIQUIDITY = {
+    months: ["2025-10"],
+    start_month: "2025-10",
+    net_worth: [{ month: "2025-10", total_cents: 100000, change_cents: 5000, tiers: null, saving_cents: 0 }],
+    free: { start_month: "2025-10", months: [], reserves: [] },
+    plan: { year: 2026, has_income: false, months: [], heading_cents: null, free_cents: 0 },
+  };
+
+  beforeEach(() => reportsApi.getLiquidity.mockResolvedValue(LIQUIDITY));
+
+  it("Opening the view", async () => {
+    renderPage();
+    await screen.findByText(/All accounts/);
+    await userEvent.click(screen.getByRole("button", { name: "Liquidity" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("?view=liquidity");
+    const titles = (await screen.findAllByRole("heading", { level: 2 })).map((h) => h.textContent);
+    expect(titles).toEqual(["Net worth", "Free money", "This year's plan"]);
+    expect(reportsApi.getLiquidity).toHaveBeenCalledWith("2025-10", "2026-09");
+  });
+
+  it("Following the period", async () => {
+    renderPage("/reports?view=liquidity");
+    await screen.findByRole("heading", { name: "Net worth" });
+    await userEvent.click(screen.getByRole("button", { name: "Last year" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("?period=last-year&view=liquidity");
+    await waitFor(() => expect(reportsApi.getLiquidity).toHaveBeenLastCalledWith("2025-01", "2025-12"));
+  });
+});
+

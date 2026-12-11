@@ -59,24 +59,24 @@
 
 ## 7. Reports page
 
-- [ ] 7.1 Add the Liquidity view beside Spending and In vs out, following
+- [x] 7.1 Add the Liquidity view beside Spending and In vs out, following
   the report's period.
-- [ ] 7.2 Net worth section: per month total, change and tier parts, and
+- [x] 7.2 Net worth section: per month total, change and tier parts, and
   "€N into saving".
-- [ ] 7.3 Free money section: a chart of free and earmarked money, the
+- [x] 7.3 Free money section: a chart of free and earmarked money, the
   "since <month>" line, the reserves list, and the before-the-start note.
-- [ ] 7.4 This year's plan section: months with income, planned and the
+- [x] 7.4 This year's plan section: months with income, planned and the
   difference, over-income months marked, the heading line, the no-income
   prompt and the link to the plan.
-- [ ] 7.5 In vs out: the saving shade, its legend, and the tooltip and
+- [x] 7.5 In vs out: the saving shade, its legend, and the tooltip and
   table figures when there is saving.
-- [ ] 7.6 Phone layout: stacked sections, no sideways scrolling, latest
+- [x] 7.6 Phone layout: stacked sections, no sideways scrolling, latest
   month first.
-- [ ] 7.7 Frontend tests for 7.1–7.6.
+- [x] 7.7 Frontend tests for 7.1–7.6.
 
 ## 8. Overview, backup and demo
 
-- [ ] 8.1 Overview: render the new attention line with its link.
+- [x] 8.1 Overview: render the new attention line with its link.
 - [x] 8.2 Backup and restore of reserves, links and saving marks; restore
   older backups with the defaults. Tests from the data-backup scenarios.
 - [x] 8.3 Demo seed: a "Buffer" reserve with a goal and a linked bond
