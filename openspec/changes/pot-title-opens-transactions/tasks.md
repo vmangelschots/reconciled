@@ -32,5 +32,5 @@
 
 ## 5. Check
 
-- [ ] 5.1 Frontend `npm test`, `npm run lint`, `npm run build`; backend `python manage.py test transactions budgets`
-- [ ] 5.2 Run the app on a copy of real data: click several pot names (incl. a parent with spenders and a group) at desktop and 390px, check the list matches the row's Spent except tab rows, the menu opens the sheet, Back keeps the month, and nothing scrolls sideways
+- [x] 5.1 Frontend `npm test`, `npm run lint`, `npm run build`; backend `python manage.py test transactions budgets`
+- [x] 5.2 Run the app on a copy of real data: click several pot names (incl. a parent with spenders and a group) at desktop and 390px, check the list matches the row's Spent except tab rows, the menu opens the sheet, Back keeps the month, and nothing scrolls sideways
