@@ -65,3 +65,60 @@
   copy, set the condition on the household's spending money and check
   that a buffer below its goal halves next month's proposal.
 - [x] 5.4 Add conditions to `openspec/config.yaml`'s budgeting context.
+
+## 6. Buffers: one goal, no linked accounts
+
+- [ ] 6.1 A buffer's goal from its rule: Save up to's maximum or Top up to's
+  amount in the month. Use it for "below its goal", the envelopes response
+  (`reserve` without `accounts`), the Liquidity view and the condition
+  check at the month before.
+- [ ] 6.2 Reject marking a pot without Save up to or Top up to as a buffer,
+  and reject switching a buffer's rule to another kind or removing it
+  ("Unmark it as a buffer first").
+- [ ] 6.3 Migration: unmark reserves without a maximum and clear the
+  conditions on them, drop `reserve_goal_cents`, delete `ReserveAccount`.
+  Remove the linked-account API, serializer fields and code.
+- [ ] 6.4 Backup format 6 with a converter: drop reserve links and goals,
+  unmark reserves without a maximum. Tests from the data-backup scenarios.
+- [ ] 6.5 Backend tests from "Buffer pots", "A buffer below its goal" and
+  "Buffer money"; update the reserve and liquidity tests.
+
+## 7. Budgets page: editor, captions and labels
+
+- [ ] 7.1 Move the condition into BudgetEditor: "While [buffer] is below its
+  goal, fill [Half | A quarter | Nothing | Custom]", sent with the rule's
+  PUT. Offer it only when another buffer exists. Remove the condition
+  form from PotSettings.
+- [ ] 7.2 The Buffer toggle: on Save up to or Top up to it saves at once; on
+  other pots it switches the rule editor to Save up to and marks the pot
+  when the rule is saved. Remove the goal and account form and its copy.
+- [ ] 7.3 Captions keep the rule's full amount, adding "halved / paused / N%
+  while <buffer> is below goal". Labels beside the name: "Buffer", "€N
+  below goal", and "Halved / Paused / N%" while a condition holds. The
+  sheet's proposal line adds the same word. Year plan rows use the same
+  caption text.
+- [ ] 7.4 The unmark dialog says "<pots> will no longer fill less; its/their
+  condition is removed".
+- [ ] 7.5 Frontend tests for 7.1–7.4; update the reserve and condition
+  tests.
+
+## 8. Names and Needs attention
+
+- [ ] 8.1 Buffer money and planned money in the Liquidity view, the Overview
+  ("Buffer money down €N in 3 months"), the budgeting context and the MCP
+  tool (keys `buffer`, `buffer_money`, `planned_money`, and its
+  description).
+- [ ] 8.2 Needs attention and Needs a look: "<buffer> €N below goal · <pot>
+  halved, …" while a buffer's condition holds for pots this month, after
+  buffer money falling, opening the buffer's sheet.
+- [ ] 8.3 Tests from the overview, liquidity-report and mcp-server
+  scenarios.
+
+## 9. Demo and checks
+
+- [ ] 9.1 Demo seed: the buffer without a bond link or separate goal.
+- [ ] 9.2 Run backend and frontend tests, lint and build. Check the Budgets
+  page, a sheet, the Liquidity view and the Overview at desktop and phone
+  width in the demo, and the halving on the real-data copy.
+- [ ] 9.3 Update `openspec/config.yaml`'s budgeting context with buffers,
+  buffer money and conditions.
