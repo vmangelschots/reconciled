@@ -99,3 +99,17 @@ class BudgetToolTests(ToolTestCase):
         self.assertEqual(reserve["accounts"][0]["name"], "Bond 2027")
         for key in ("free", "earmarked"):
             self.assertEqual(body["headline"][key], fmt.money(page["headline"][f"{key}_cents"]), key)
+
+    def test_halved_through_mcp(self, _today):
+        buffer = Category.objects.create(
+            name="Buffer", budget_kind=Category.BudgetKind.MANUAL, is_reserve=True, reserve_goal_cents=1000000
+        )
+        self.groceries.condition_reserve, self.groceries.condition_percent = buffer, 50
+        self.groceries.save()
+        groceries = next(r for r in self.tool("get_budget")["pots"] if r["category_name"] == "Groceries")
+        self.assertEqual(
+            groceries["rule"]["condition"],
+            {"reserve_id": buffer.id, "reserve_name": "Buffer", "percent": 50, "holds": True},
+        )
+        # Half of 400.00, minus nothing carried in from October.
+        self.assertEqual(groceries["proposal"], "200.00 EUR")

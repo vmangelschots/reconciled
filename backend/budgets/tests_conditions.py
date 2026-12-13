@@ -15,7 +15,7 @@ from transactions.models import Transaction
 
 from budgets.fixtures import make_limit
 
-from .models import BudgetSettings, Category, PotFill
+from .models import BudgetSettings, Category, CategoryLimit, PotFill, ReserveAccount
 
 JAN = date(2027, 1, 1)
 TODAY = date(2027, 1, 10)
@@ -144,3 +144,124 @@ class ConditionWithoutItsReserveTests(ConditionTestCase):
         self.spending.refresh_from_db()
         self.assertIsNone(self.spending.condition_reserve)
         self.assertIsNone(self.spending.condition_percent)
+
+
+class ConditionProposalTestCase(ConditionTestCase):
+    """Proposals per month, with the condition on Spending money at 50%."""
+
+    def setUp(self):
+        super().setUp()
+        self.spending.condition_reserve, self.spending.condition_percent = self.buffer, 50
+        self.spending.save()
+
+    def fill(self, category, month, cents):
+        PotFill.objects.create(category=category, month=month, amount_cents=cents)
+
+    def spend(self, category, day, cents):
+        Transaction.objects.create(account=self.savings, date=day, amount_cents=-cents, payee="x", category=category)
+
+    def pot(self, category, month):
+        from .envelopes import pot_months
+
+        return pot_months(month, JAN)[category.id]
+
+    def proposal(self, category, month):
+        return self.pot(category, month).proposal_cents
+
+
+class WhatAConditionProposesTests(ConditionProposalTestCase):
+    FEB = date(2027, 2, 1)
+
+    def test_top_up_to_at_half(self):
+        self.fill(self.spending, JAN, 5000)
+        pot = self.pot(self.spending, self.FEB)
+        self.assertEqual(pot.proposal_cents, 15000)
+        self.assertEqual((pot.rule.reduced_percent, pot.rule.reserve_id), (50, self.buffer.id))
+
+    def test_add_each_month_paused(self):
+        hobbies = Category.objects.create(
+            name="Hobbies", budget_kind=Kind.ADD_MONTHLY, condition_reserve=self.buffer, condition_percent=0
+        )
+        make_limit(category=hobbies, limit_cents=10000)
+        self.assertEqual(self.proposal(hobbies, self.FEB), 0)
+
+    def test_save_up_to_keeps_its_maximum(self):
+        holiday = Category.objects.create(
+            name="Holiday", budget_kind=Kind.SAVE_UP, condition_reserve=self.buffer, condition_percent=50
+        )
+        make_limit(category=holiday, limit_cents=30000, cap_cents=200000)
+        self.fill(holiday, JAN, 190000)
+        self.assertEqual(self.proposal(holiday, self.FEB), 10000)
+        # Further from its maximum it saves half its amount a month.
+        PotFill.objects.filter(category=holiday).update(amount_cents=100000)
+        self.assertEqual(self.proposal(holiday, self.FEB), 15000)
+
+    def test_a_december_amount(self):
+        make_limit(category=self.spending, month=date(2027, 12, 1), limit_cents=60000)
+        self.assertEqual(self.proposal(self.spending, date(2027, 12, 1)), 30000)
+
+    def test_rounds_up_to_the_cent(self):
+        self.spending.condition_percent = 33
+        self.spending.save()
+        CategoryLimit.objects.filter(category=self.spending).update(limit_cents=10001)
+        # 33% of 100.01 is 33.0033, rounded up.
+        self.assertEqual(self.proposal(self.spending, self.FEB), 3301)
+
+    def test_the_reserve_is_full(self):
+        self.fill(self.buffer, JAN, 1000000)
+        pot = self.pot(self.spending, self.FEB)
+        self.assertEqual(pot.proposal_cents, 40000)
+        self.assertIsNone(pot.rule.reduced_percent)
+
+    def test_linked_accounts_count(self):
+        bond = Account.objects.create(name="Bond 2027", account_type="investment", starting_balance_cents=500000)
+        ReserveAccount.objects.create(category=self.buffer, account=bond)
+        self.fill(self.buffer, JAN, 500000)
+        self.assertEqual(self.proposal(self.spending, self.FEB), 40000)
+
+    def test_the_start_month_uses_the_day_before(self):
+        # Pots hold nothing before the start month, so Buffer is below its goal.
+        self.assertEqual(self.proposal(self.spending, JAN), 20000)
+
+
+class ConditionCheckedAtTheMonthBeforeTests(ConditionProposalTestCase):
+    MAR, APR = date(2027, 3, 1), date(2027, 4, 1)
+
+    def setUp(self):
+        super().setUp()
+        self.fill(self.buffer, JAN, 1000000)
+
+    def test_buffer_drops_in_march(self):
+        self.spend(self.buffer, date(2027, 3, 2), 320000)
+        self.assertEqual(self.proposal(self.spending, self.MAR), 40000)
+        self.assertEqual(self.proposal(self.spending, self.APR), 20000)
+        self.assertEqual(self.proposal(self.spending, date(2027, 5, 1)), 20000)
+
+    def test_filled_back_up(self):
+        self.spend(self.buffer, date(2027, 3, 2), 320000)
+        self.fill(self.buffer, date(2027, 6, 1), 320000)
+        self.assertEqual(self.proposal(self.spending, date(2027, 6, 1)), 20000)
+        self.assertEqual(self.proposal(self.spending, date(2027, 7, 1)), 40000)
+
+
+class ConditionInTheEnvelopesTests(ConditionProposalTestCase):
+    def envelopes(self):
+        response = self.client.get(reverse("envelopes"), {"month": "2027-01"})
+        return {p["category_name"]: p for p in response.json()["pots"]}
+
+    def test_holds(self):
+        pot = self.envelopes()["Spending money"]
+        self.assertEqual(
+            pot["rule"]["condition"],
+            {"reserve_id": self.buffer.id, "reserve_name": "Buffer", "percent": 50, "holds": True},
+        )
+        self.assertEqual(pot["rule"]["amount_cents"], 20000)
+        self.assertEqual(pot["proposal_cents"], 20000)
+
+    def test_autofill_fills_the_reduced_proposal(self):
+        url = reverse("fill-autofill", args=[self.spending.id, "2027-01"])
+        self.assertEqual(self.client.post(url).status_code, 200)
+        self.assertEqual(PotFill.objects.get(category=self.spending, month=JAN).amount_cents, 20000)
+
+    def test_other_pots_have_none(self):
+        self.assertIsNone(self.envelopes()["Buffer"]["rule"]["condition"])

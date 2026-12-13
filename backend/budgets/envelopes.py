@@ -23,7 +23,7 @@ from .bills import bill_rows, due_date
 from .loan_bills import loan_lines as month_loan_lines
 from .reserves import reserve_figures
 from .models import BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
-from .rules import Rule, proposal
+from .rules import Rule, proposal, reduced
 from .summary import budgeted_categories, default_in_effect, monthly_limits, subcategories_by_parent
 from .utils import month_range
 from .yearly import prorated_cents, values_for_year
@@ -296,9 +296,27 @@ def reserves_of(categories, mapping):
 # --- Rules --------------------------------------------------------------------
 
 
-def rules_for(pots, month, start, loan_lines=None):
+def has_condition(pot):
+    return pot.condition_reserve_id is not None and pot.condition_percent is not None
+
+
+def reserves_below(categories, pots, balances, at):
+    """{reserve id: whether it is below its goal} for the reserves the
+    conditions of `pots` look at, with `balances` the pot balances at the end
+    of `at` - see "A condition is checked at the month before". `at` None
+    means today."""
+    ids = {p.condition_reserve_id for p in pots if has_condition(p)}
+    reserves = [c for c in categories if c.id in ids and c.is_reserve]
+    figures = reserve_figures(reserves, balances, at=at) if reserves else {}
+    return {rid: f["below_cents"] > 0 for rid, f in figures.items()}
+
+
+def rules_for(pots, month, start, loan_lines=None, below=None):
     """{pot id: Rule} for `month`. A yearly amount in the start month's
-    year is the share from the start month through December."""
+    year is the share from the start month through December. `below` is
+    {reserve id: below its goal}: a pot whose condition's reserve is below
+    fills its percentage of the month's amount."""
+    below = below or {}
     amounts, own = monthly_limits(month, loan_lines)
     caps = {}
     save_up = [p.id for p in pots if p.budget_kind == Kind.SAVE_UP]
@@ -330,8 +348,15 @@ def rules_for(pots, month, start, loan_lines=None):
         elif kind in (Kind.MANUAL, Kind.INCOME):
             rules[pot.id] = Rule(kind)
         else:
+            amount = amounts.get(pot.id)
+            holds = has_condition(pot) and below.get(pot.condition_reserve_id, False) and amount is not None
             rules[pot.id] = Rule(
-                kind, amount_cents=amounts.get(pot.id), cap_cents=caps.get(pot.id), own_month=pot.id in own
+                kind,
+                amount_cents=reduced(amount, pot.condition_percent) if holds else amount,
+                cap_cents=caps.get(pot.id),
+                own_month=pot.id in own,
+                reduced_percent=pot.condition_percent if holds else None,
+                reserve_id=pot.condition_reserve_id if holds else None,
             )
     return rules
 
@@ -358,14 +383,19 @@ class PotMonth:
         return self.proposal_cents is not None and self.filled_cents < self.proposal_cents
 
 
-def pot_months(month, start, loan_lines=None):
-    """{pot id: PotMonth} for `month` (on or after the start month)."""
+def pot_months(month, start, loan_lines=None, below=None):
+    """{pot id: PotMonth} for `month` (on or after the start month). A
+    condition holds when its reserve was below its goal at the end of the
+    month before, unless `below` says otherwise (the forecast's guess)."""
     categories = list(budgeted_categories().select_related("parent"))
     mapping = pot_of(categories)
     pots = [c for c in categories if mapping[c.id] == c.id]
-    rules = rules_for(pots, month, start, loan_lines)
     before = previous_month(month)
     carry = balances_at(mapping, start, before)
+    if below is None:
+        # In the start month that is the day before it, when pots hold nothing.
+        below = reserves_below(categories, pots, carry, month_end(before))
+    rules = rules_for(pots, month, start, loan_lines, below)
     filled = fills_by_pot(start, only=month)
     spent = outflow_by_pot(mapping, month, month_range(month))
     year_start = max(start, date(month.year, 1, 1))
@@ -517,6 +547,16 @@ def envelope_month(month, today, settings=None):
                 "payments_cents": pot.rule.payments_cents,
                 "full_year_cents": pot.rule.full_year_cents,
                 "own_month": pot.rule.own_month,
+                "condition": (
+                    {
+                        "reserve_id": category.condition_reserve_id,
+                        "reserve_name": by_id[category.condition_reserve_id].name,
+                        "percent": category.condition_percent,
+                        "holds": pot.rule.reduced_percent is not None,
+                    }
+                    if has_condition(category) and category.condition_reserve_id in by_id
+                    else None
+                ),
             },
             "filled_cents": pot.filled_cents,
             "spent_cents": pot.spent_cents,

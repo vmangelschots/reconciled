@@ -17,13 +17,13 @@
 
 ## 2. Proposals
 
-- [ ] 2.1 In `rules_for`, reduce the month's amount when the reserve's
+- [x] 2.1 In `rules_for`, reduce the month's amount when the reserve's
   total at the end of the month before (or the day before the start
   month) is below its goal. Record `reduced_percent` and `reserve_id` on
   `Rule`. Compute reserve totals once per month.
-- [ ] 2.2 Return `rule.condition` with `holds` in the envelopes response
+- [x] 2.2 Return `rule.condition` with `holds` in the envelopes response
   and the MCP month's budget tool.
-- [ ] 2.3 Tests from "What a condition proposes" and "A condition is
+- [x] 2.3 Tests from "What a condition proposes" and "A condition is
   checked at the month before":
   - half of Top up to;
   - 0% Add each month;
