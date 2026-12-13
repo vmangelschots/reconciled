@@ -16,7 +16,11 @@ from .models import ReserveAccount
 
 def clear_reserve(category, save=True):
     """Make `category` an ordinary pot again: no goal and no linked accounts.
-    Its rule, fills and balance stay."""
+    Its rule, fills and balance stay, and the pots that filled less while it
+    was below its goal fill their full amount again."""
+    from .conditions import drop_conditions_on
+
+    drop_conditions_on(category)
     ReserveAccount.objects.filter(category=category).delete()
     if category.is_reserve or category.reserve_goal_cents is not None:
         category.is_reserve = False

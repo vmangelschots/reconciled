@@ -11,6 +11,7 @@ from transactions.models import Transaction
 
 from . import utils
 from .bill_changes import apply_bills
+from .conditions import ConditionError, dependents, drop_conditions_on, parse_condition, set_condition
 from .covering import CoverError, combine, split, split_preview
 from .defaults import set_default
 from .loan_categories import active_loans, loan_categories
@@ -106,7 +107,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return (
-            Category.objects.select_related("parent")
+            Category.objects.select_related("parent", "condition_reserve")
             .prefetch_related("yearly_budgets", "limits", "bills", "reserve_links__account")
             .annotate(transaction_count=Count("transactions"))
         )
@@ -140,7 +141,9 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 },
                 status=400,
             )
-        return super().destroy(request, *args, **kwargs)
+        with transaction.atomic():
+            drop_conditions_on(category)
+            return super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=["put"], url_path="limit")
     def set_limit(self, request, pk=None):
@@ -232,6 +235,13 @@ class CategoryViewSet(viewsets.ModelViewSet):
         kind = request.data.get("kind")
         if kind not in ALL_KINDS:
             return Response({"kind": "Must be one of: " + ", ".join(sorted(ALL_KINDS)) + "."}, status=400)
+        # A condition given with the rule replaces the pot's; without one, it
+        # stays while the kind does - see "A condition on a reserve".
+        has_condition = "condition" in request.data
+        try:
+            condition = parse_condition(category, kind, request.data.get("condition"))
+        except ConditionError as exc:
+            return Response({"condition": str(exc)}, status=400)
         if kind == Kind.MANUAL:
             with transaction.atomic():
                 remove_rule(category)
@@ -302,6 +312,8 @@ class CategoryViewSet(viewsets.ModelViewSet):
             category.budget_kind = kind
             category.save(update_fields=["budget_kind", "updated_at"])
             cover_subcategories(category)
+            if has_condition:
+                set_condition(category, condition)
 
         return self._category_response(category)
 
@@ -378,6 +390,16 @@ class CategoryViewSet(viewsets.ModelViewSet):
             return Response({"pots": split_preview(category)})
         except CoverError as exc:
             return Response({"detail": str(exc)}, status=400)
+
+    @action(detail=True, methods=["get"], url_path="reserve")
+    def reserve(self, request, pk=None):
+        """{dependents: [{category_id, category_name}]}: the pots that fill
+        less while this reserve is below its goal, for the dialog before
+        unmarking it - see "Unmarking a reserve that others depend on"."""
+        category = self.get_object()
+        return Response(
+            {"dependents": [{"category_id": c.id, "category_name": c.name} for c in dependents(category)]}
+        )
 
     def _category_response(self, category):
         return Response(CategorySerializer(self.get_queryset().get(pk=category.pk), context=self.get_serializer_context()).data)

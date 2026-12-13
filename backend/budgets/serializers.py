@@ -35,6 +35,8 @@ class CategorySerializer(serializers.ModelSerializer):
         child=serializers.IntegerField(), write_only=True, required=False
     )
     reserve_accounts = serializers.SerializerMethodField()
+    # Set with the rule through PUT .../budget/ - see "A condition on a reserve".
+    condition = serializers.SerializerMethodField()
 
     class Meta:
         model = Category
@@ -57,6 +59,7 @@ class CategorySerializer(serializers.ModelSerializer):
             "reserve_account_ids",
             "reserve_accounts",
             "counts_as_saving",
+            "condition",
             "created_at",
             "updated_at",
         ]
@@ -111,6 +114,11 @@ class CategorySerializer(serializers.ModelSerializer):
             {"id": link.account_id, "name": link.account.name}
             for link in sorted(category.reserve_links.all(), key=lambda link: (link.account.name.lower(), link.id))
         ]
+
+    def get_condition(self, category):
+        from .conditions import condition_of
+
+        return condition_of(category)
 
     def get_is_tab(self, category):
         return category.is_tab

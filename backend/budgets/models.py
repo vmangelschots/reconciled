@@ -62,6 +62,16 @@ class Category(HouseholdOwned):
     # Money out here builds wealth rather than being spent, like pension -
     # see openspec/specs/dashboard, "The saving share of money out".
     counts_as_saving = models.BooleanField(default=False, db_default=False)
+    # A Top up to, Add each month or Save up to rule can fill a percentage of
+    # its amount while a reserve is below its goal - see
+    # openspec/specs/fill-rules, "A condition on a reserve". Both are set or
+    # both are null; a change of kind clears them (see save()).
+    condition_reserve = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.SET_NULL, related_name="conditioned_pots"
+    )
+    condition_percent = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MaxValueValidator(99)]
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -83,6 +93,31 @@ class Category(HouseholdOwned):
 
     def __str__(self):
         return self.name
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        instance = super().from_db(db, field_names, values)
+        instance._loaded_kind = instance.__dict__.get("budget_kind")
+        return instance
+
+    def save(self, *args, **kwargs):
+        """A condition belongs to the rule it was set on: switching kind, or
+        a kind that takes none, drops it."""
+        loaded = getattr(self, "_loaded_kind", None)
+        changed = loaded is not None and loaded != self.budget_kind
+        if (changed or self.budget_kind not in CONDITION_KINDS) and (
+            self.condition_reserve_id is not None or self.condition_percent is not None
+        ):
+            self.clear_condition()
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None:
+                kwargs["update_fields"] = {*update_fields, "condition_reserve", "condition_percent"}
+        super().save(*args, **kwargs)
+        self._loaded_kind = self.budget_kind
+
+    def clear_condition(self):
+        self.condition_reserve = None
+        self.condition_percent = None
 
     @property
     def is_tab(self):
@@ -232,6 +267,8 @@ class Bill(HouseholdScoped):
 # Rules whose amount lives in CategoryLimit, with its default history and
 # month overrides.
 AMOUNT_KINDS = {Category.BudgetKind.TOP_UP, Category.BudgetKind.ADD_MONTHLY, Category.BudgetKind.SAVE_UP}
+# Rules that can fill less while a reserve is below its goal.
+CONDITION_KINDS = AMOUNT_KINDS
 YEARLY_KINDS = {Category.BudgetKind.YEARLY, Category.BudgetKind.TARGET}
 # Kinds without a fill rule: a pot without a rule, and Income, which has no pot.
 NO_RULE_KINDS = {Category.BudgetKind.MANUAL, Category.BudgetKind.INCOME}

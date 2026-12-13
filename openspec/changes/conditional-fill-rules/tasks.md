@@ -2,17 +2,17 @@
 
 ## 1. Model and API
 
-- [ ] 1.1 Add `condition_reserve` (FK to Category, SET_NULL) and
+- [x] 1.1 Add `condition_reserve` (FK to Category, SET_NULL) and
   `condition_percent` (0–99) to `Category`, in one migration.
-- [ ] 1.2 Accept and validate `condition` on the rule PUT:
+- [x] 1.2 Accept and validate `condition` on the rule PUT:
   - only Top up to, Add each month or Save up to;
   - a reserve, and not the pot itself;
   - a percentage from 0 to 99.
 
   Clear the condition when the kind changes.
-- [ ] 1.3 Clear conditions when their reserve is unmarked. Return a
+- [x] 1.3 Clear conditions when their reserve is unmarked. Return a
   reserve's dependent pots from `GET /api/categories/<id>/reserve/`.
-- [ ] 1.4 Tests from "A condition on a reserve" and "A condition without
+- [x] 1.4 Tests from "A condition on a reserve" and "A condition without
   its reserve".
 
 ## 2. Proposals
