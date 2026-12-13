@@ -253,9 +253,10 @@ class ConditionInTheEnvelopesTests(ConditionProposalTestCase):
         pot = self.envelopes()["Spending money"]
         self.assertEqual(
             pot["rule"]["condition"],
-            {"reserve_id": self.buffer.id, "reserve_name": "Buffer", "percent": 50, "holds": True},
+            {"reserve_id": self.buffer.id, "reserve_name": "Buffer", "percent": 50, "holds": True, "amount_cents": 20000},
         )
-        self.assertEqual(pot["rule"]["amount_cents"], 20000)
+        # The rule keeps its own amount, so editing it never saves the reduced one.
+        self.assertEqual(pot["rule"]["amount_cents"], 40000)
         self.assertEqual(pot["proposal_cents"], 20000)
 
     def test_autofill_fills_the_reduced_proposal(self):

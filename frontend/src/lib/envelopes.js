@@ -82,12 +82,14 @@ export function conditionCaption(pot) {
 }
 
 // The rule as a short caption under the pot's name. While a condition holds,
-// the amount is the reduced one, followed by its percentage.
+// the amount is the reduced one, followed by its percentage; the rule's own
+// amount stays the full one.
 export function ruleCaption(pot) {
   const rule = pot.rule ?? {};
-  const amount = rule.amount_cents;
+  const holds = MONTHLY_KINDS.has(pot.kind) && rule.condition?.holds;
+  const amount = holds ? rule.condition.amount_cents : rule.amount_cents;
   const own = rule.own_month ? "this month only" : null;
-  const pct = rule.condition?.holds ? ` (${rule.condition.percent}%)` : "";
+  const pct = holds ? ` (${rule.condition.percent}%)` : "";
   switch (pot.kind) {
     case "manual":
       return "No rule";

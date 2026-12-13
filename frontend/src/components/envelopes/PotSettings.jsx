@@ -16,7 +16,7 @@ const LINKABLE_TIERS = new Set(["investments", "property"]);
 const CONDITION_KINDS = new Set(["top_up", "add_monthly", "save_up"]);
 
 const selectClass =
-  "h-8 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 text-sm text-ink-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
+  "h-8 min-w-28 flex-1 rounded-md border border-border bg-surface px-2 text-sm text-ink-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent";
 
 // "Spending money and Hobbies", "A, B and C".
 function names(list) {
@@ -181,7 +181,9 @@ export function PotSettings({ category, categories = [], isPot, onSaved }) {
 
   const reserves = categories.filter((c) => c.is_reserve && c.id !== category.id);
   const condition = category.condition;
-  const canCondition = isPot && CONDITION_KINDS.has(category.budget_kind);
+  // A reserve with no other reserve to look at has nothing to offer here.
+  const canCondition =
+    isPot && CONDITION_KINDS.has(category.budget_kind) && !(category.is_reserve && reserves.length === 0 && !category.condition);
 
   async function run(request, message, after) {
     setBusy(true);
@@ -342,7 +344,7 @@ export function PotSettings({ category, categories = [], isPot, onSaved }) {
           <DialogHeader>
             <DialogTitle>Unmark {category.name}?</DialogTitle>
             <DialogDescription>
-              {names(unmarking ?? [])} will fill their full amount again.
+              {names(unmarking ?? [])} will fill {(unmarking ?? []).length === 1 ? "its" : "their"} full amount again.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

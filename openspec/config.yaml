@@ -28,7 +28,10 @@ context: |
   below zero; the shortfall says how much money is missing. Fills are
   bookkeeping only: no money moves between accounts. A pot can be a
   reserve, like the household buffer: it has a goal, and off-budget
-  accounts (a bond in Investments) count toward its total. Free money is
+  accounts (a bond in Investments) count toward its total. A Top up to,
+  Add each month or Save up to rule can fill a percentage of its amount
+  while a reserve was below its goal at the end of the month before, like
+  halving spending money until the buffer is filled back up. Free money is
   the budget money minus what non-reserve pots hold above zero and what
   waits for a category, so reserves count as free; Reports' Liquidity view
   tracks it per month end next to net worth and the year plan's fit with

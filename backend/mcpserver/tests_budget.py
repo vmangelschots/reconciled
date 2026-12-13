@@ -109,7 +109,7 @@ class BudgetToolTests(ToolTestCase):
         groceries = next(r for r in self.tool("get_budget")["pots"] if r["category_name"] == "Groceries")
         self.assertEqual(
             groceries["rule"]["condition"],
-            {"reserve_id": buffer.id, "reserve_name": "Buffer", "percent": 50, "holds": True},
+            {"reserve_id": buffer.id, "reserve_name": "Buffer", "percent": 50, "holds": True, "amount": "200.00 EUR"},
         )
         # Half of 400.00, minus nothing carried in from October.
         self.assertEqual(groceries["proposal"], "200.00 EUR")

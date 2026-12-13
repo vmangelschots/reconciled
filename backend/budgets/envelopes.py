@@ -357,6 +357,7 @@ def rules_for(pots, month, start, loan_lines=None, below=None):
                 own_month=pot.id in own,
                 reduced_percent=pot.condition_percent if holds else None,
                 reserve_id=pot.condition_reserve_id if holds else None,
+                full_cents=amount if holds else None,
             )
     return rules
 
@@ -540,7 +541,9 @@ def envelope_month(month, today, settings=None):
             "covers_subcategories": category.covers_subcategories,
             "groups": category.id in grouping,
             "rule": {
-                "amount_cents": pot.rule.amount_cents,
+                # The rule's own amount: the editor shows and saves it, so a
+                # condition that holds never becomes the rule's amount.
+                "amount_cents": pot.rule.full_cents if pot.rule.reduced_percent is not None else pot.rule.amount_cents,
                 "cap_cents": pot.rule.cap_cents,
                 "due_month": pot.rule.due_month,
                 "due_day": pot.rule.due_day,
@@ -553,6 +556,8 @@ def envelope_month(month, today, settings=None):
                         "reserve_name": by_id[category.condition_reserve_id].name,
                         "percent": category.condition_percent,
                         "holds": pot.rule.reduced_percent is not None,
+                        # The reduced amount this month, while it holds.
+                        "amount_cents": pot.rule.amount_cents if pot.rule.reduced_percent is not None else None,
                     }
                     if has_condition(category) and category.condition_reserve_id in by_id
                     else None

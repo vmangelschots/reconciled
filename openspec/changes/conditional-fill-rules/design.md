@@ -82,8 +82,12 @@ the raw amounts and add the condition to the caption text.
 ### API shape
 
 The envelope pot's `rule` gains `condition: {reserve_id, reserve_name,
-percent, holds}` or null. The rule PUT accepts `condition` as
-`{reserve_id, percent}` or null. MCP passes the same object through.
+percent, holds, amount_cents}` or null. `rule.amount_cents` stays the
+rule's own, full amount, because the budget sheet's editor shows and saves
+it; the condition's `amount_cents` is the reduced amount while it holds
+(null otherwise), and the caption shows that one. The rule PUT accepts `condition` as
+`{reserve_id, percent}` or null. A PUT with the pot's own kind, a
+condition and no amount changes only the condition. MCP passes the same object through.
 
 ## Risks / Trade-offs
 

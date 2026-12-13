@@ -27,8 +27,8 @@ class Rule:
     full_year_cents: a pro-rated Yearly amount's whole year, else None.
     own_month: the month has its own amount, not the default.
     reduced_percent, reserve_id: set while a condition holds - amount_cents
-        is then that percentage of the month's amount, and Save up to's
-        cap_cents is not reduced. See "What a condition proposes".
+        is then that percentage of the month's amount, kept in full_cents, and
+        Save up to's cap_cents is not reduced. See "What a condition proposes".
     """
 
     kind: str
@@ -41,6 +41,7 @@ class Rule:
     own_month: bool = False
     reduced_percent: int | None = None
     reserve_id: int | None = None
+    full_cents: int | None = None
 
 
 def reduced(amount_cents, percent):

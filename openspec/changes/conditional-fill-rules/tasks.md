@@ -61,7 +61,7 @@
   older backups without conditions. Tests from the data-backup scenarios.
 - [x] 5.2 Demo seed: "Spending money" at 50% while Buffer is below its
   goal.
-- [ ] 5.3 Run backend and frontend tests, lint and build. On the real-data
+- [x] 5.3 Run backend and frontend tests, lint and build. On the real-data
   copy, set the condition on the household's spending money and check
   that a buffer below its goal halves next month's proposal.
-- [ ] 5.4 Add conditions to `openspec/config.yaml`'s budgeting context.
+- [x] 5.4 Add conditions to `openspec/config.yaml`'s budgeting context.

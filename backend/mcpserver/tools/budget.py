@@ -33,8 +33,8 @@ def _kind(row):
     `reserve` with its goal, the off-budget accounts linked to it, its total (balance plus those accounts' values) and
     below_cents, how far that total is under the goal; other pots have reserve null. A pot's rule may have a
     `condition`: while that reserve is below its goal, it fills `percent` of its amount; `holds` says whether the
-    reserve was below its goal at the end of the month before, and then the rule's amount and the proposal are the
-    reduced ones. `counts_as_saving` marks a
+    reserve was below its goal at the end of the month before, and then the condition's amount_cents (the
+    rule's amount stays the full one) and the proposal are the reduced ones. `counts_as_saving` marks a
     category whose money out is saving, like pension.
     `income` lists the Income categories with what each brought into To assign this month. `attention` lists a lasting shortfall, pots below zero, By
     date pots still short of a date within 30 days, and missed bills. Before the start month the answer says
