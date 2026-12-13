@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { addBillFromPayment, combineCategory, getSplitPreview, setCategoryBills, splitCategory } from "../api/categories";
 import { useSpendingCell } from "../hooks/useSpendingCell";
 import { BILL_TONE, billLabel, reviewItems } from "../lib/budgetOverview";
-import { money, ruleCaption } from "../lib/envelopes";
+import { MONTHLY_KINDS, conditionWord, money, ruleCaption } from "../lib/envelopes";
 import { formatDayMonth } from "../lib/yearlyBudgets";
 import { formatMoney } from "../lib/money";
 import { currentMonth, monthLabel, monthName } from "../lib/months";
@@ -301,6 +301,7 @@ function PotFigures({ pot, month, onAutofill }) {
       ) : (
         <p className="flex items-center gap-1 text-xs text-ink-muted">
           Proposal for {monthName(month)}: {money(pot.proposal_cents)}
+          {pot.rule?.condition?.holds && MONTHLY_KINDS.has(pot.kind) && ` (${conditionWord(pot.rule.condition.percent)})`}
           <Check className="h-3.5 w-3.5 text-positive" aria-hidden="true" />
         </p>
       )}
@@ -322,6 +323,10 @@ function throughFor(month) {
 function SheetBody({ entry, category, month, startMonth, categories, onAutofill, onSaved, onClose, onChanged, onOpen }) {
   const spending = useSpendingCell({ category: entry.id, month }, onChanged);
   const pot = entry.pot;
+  // Turning on Buffer for a pot without a maximum switches the rule editor
+  // to Save up to; saving it marks the pot.
+  const [asBuffer, setAsBuffer] = useState(false);
+  const buffers = categories.filter((c) => c.is_reserve && c.id !== entry.id);
 
   if (pot?.kind === "bills") {
     const row = {
@@ -343,7 +348,7 @@ function SheetBody({ entry, category, month, startMonth, categories, onAutofill,
           onSaved={onSaved}
           onChanged={onChanged}
         />
-        <PotSettings category={category} categories={categories} isPot onSaved={onSaved} />
+        <PotSettings category={category} isPot onSaved={onSaved} />
         <CategoriesLink />
       </div>
     );
@@ -363,20 +368,33 @@ function SheetBody({ entry, category, month, startMonth, categories, onAutofill,
           </p>
         ) : (
           <BudgetEditor
-            key={entry.id}
+            key={`${entry.id}${asBuffer ? "/buffer" : ""}`}
             category={category}
             month={month}
             amountCents={pot?.rule?.amount_cents ?? null}
             capCents={pot?.rule?.cap_cents ?? null}
             ownMonth={pot?.rule?.own_month}
             startMonth={startMonth}
-            onSaved={onSaved}
-            onCancel={onClose}
+            buffers={buffers}
+            markBuffer={asBuffer}
+            onSaved={(...args) => {
+              setAsBuffer(false);
+              onSaved(...args);
+            }}
+            onCancel={asBuffer ? () => setAsBuffer(false) : onClose}
           />
         )}
         {category && <CoverActions category={category} categories={categories} onSaved={onSaved} />}
       </div>
-      {!entry.income && <PotSettings category={category} categories={categories} isPot={pot != null} onSaved={onSaved} />}
+      {!entry.income && (
+        <PotSettings
+          category={category}
+          isPot={pot != null}
+          onSaved={onSaved}
+          bufferPending={asBuffer}
+          onBufferPending={setAsBuffer}
+        />
+      )}
       <h3 className="px-5 pt-4 text-xs font-medium tracking-wide text-ink-muted uppercase">
         Transactions in {monthLabel(month)}
       </h3>

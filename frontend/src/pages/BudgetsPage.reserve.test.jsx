@@ -9,7 +9,7 @@ import * as categoriesApi from "../api/categories";
 import * as reportsApi from "../api/reports";
 import { envelopes, pot } from "../test/envelopes";
 
-// Reserves and saving marks in the budget sheet, and a reserve's row - see
+// Buffers and saving marks in the budget sheet, and a buffer's row - see
 // specs/budget-overview.
 
 vi.mock("../api/reports", () => ({ getSpendingCell: vi.fn() }));
@@ -32,27 +32,19 @@ vi.mock("../api/categories", async () => {
     ...actual,
     listCategories: vi.fn(),
     updateCategory: vi.fn(),
+    setCategoryBudget: vi.fn(),
     getReserveDependents: vi.fn().mockResolvedValue({ dependents: [] }),
   };
 });
-const ACCOUNTS = [
-  { id: 7, name: "Crelan", tier: "everyday", current_balance_cents: 320000 },
-  { id: 8, name: "Spaarrekening", tier: "savings", current_balance_cents: 1200000 },
-  { id: 9, name: "Bond 2027", tier: "investments", current_balance_cents: 1000000 },
-];
-vi.mock("../accounts/AccountsContext", async () => {
-  const actual = await vi.importActual("../accounts/AccountsContext");
-  return { ...actual, useAccounts: () => ({ accounts: ACCOUNTS, loaded: true }) };
-});
-
 const CATEGORIES = [
-  { id: 1, name: "Buffer", parent: null, budget_kind: "save_up", is_reserve: false, reserve_accounts: [], loans: [] },
+  { id: 1, name: "Emergency budget", parent: null, budget_kind: "save_up", is_reserve: false, loans: [] },
   { id: 2, name: "Pension", parent: null, budget_kind: "add_monthly", counts_as_saving: false, loans: [] },
   { id: 3, name: "Mortgage", parent: null, budget_kind: "bills", loans: [{ account_id: 11, name: "Mortgage" }] },
+  { id: 4, name: "Gifts", parent: null, budget_kind: "manual", loans: [] },
 ];
 
 function buffer(reserve = null, fields = {}) {
-  return pot(1, "Buffer", "save_up", {
+  return pot(1, "Emergency budget", "save_up", {
     rule: { amount_cents: 50000, cap_cents: 1000000 },
     available_cents: 1000000,
     reserve,
@@ -62,6 +54,8 @@ function buffer(reserve = null, fields = {}) {
 
 const PENSION = pot(2, "Pension", "add_monthly", { rule: { amount_cents: 15000 } });
 const MORTGAGE = pot(3, "Mortgage", "bills", { loan: true, bills: [] });
+const GIFTS = pot(4, "Gifts", "manual", {});
+const TOGGLE = { name: /^Buffer/ };
 
 function show(pots) {
   budgetsApi.getEnvelopes.mockImplementation(async (m) => ({ ...envelopes(pots), month: m }));
@@ -92,75 +86,80 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2027, 0, 14));
   categoriesApi.listCategories.mockResolvedValue(CATEGORIES);
   categoriesApi.updateCategory.mockResolvedValue({});
+  categoriesApi.setCategoryBudget.mockResolvedValue({});
   reportsApi.getSpendingCell.mockResolvedValue({ rows: [] });
-  show([buffer(), PENSION, MORTGAGE]);
+  show([buffer(), PENSION, MORTGAGE, GIFTS]);
 });
 afterEach(() => vi.useRealTimers());
 
-describe("Marking a reserve in the budget sheet", () => {
-  it("Making the buffer a reserve", async () => {
-    const sheet = await open("Buffer");
-    await userEvent.click(within(sheet).getByLabelText(/^Reserve/));
-    await userEvent.type(within(sheet).getByLabelText("Goal"), "20000");
-    await userEvent.click(within(sheet).getByLabelText(/Bond 2027/));
-    await userEvent.click(within(sheet).getByRole("button", { name: "Save reserve" }));
-    expect(categoriesApi.updateCategory).toHaveBeenCalledWith(1, {
-      is_reserve: true,
-      reserve_goal_cents: 2000000,
-      reserve_account_ids: [9],
-    });
-    expect(await screen.findByText("Buffer is a reserve now.")).toBeInTheDocument();
+describe("Marking a buffer in the budget sheet", () => {
+  it("Marking the emergency budget", async () => {
+    const sheet = await open("Emergency budget");
+    await userEvent.click(within(sheet).getByRole("checkbox", TOGGLE));
+    expect(categoriesApi.updateCategory).toHaveBeenCalledWith(1, { is_reserve: true });
+    expect(await screen.findByText("Emergency budget is a buffer now.")).toBeInTheDocument();
   });
 
-  it("Says a reserve's money counts as free money", async () => {
-    const sheet = await open("Buffer");
-    expect(within(sheet).getByText(/counts as free money/)).toBeInTheDocument();
+  it("Says what a buffer is", async () => {
+    const sheet = await open("Emergency budget");
+    expect(within(sheet).getByText(/Money kept aside, not to spend/)).toBeInTheDocument();
+    expect(within(sheet).queryByLabelText("Goal")).toBeNull();
   });
 
-  it("Only off-budget accounts to pick", async () => {
-    const sheet = await open("Buffer");
-    await userEvent.click(within(sheet).getByLabelText(/^Reserve/));
-    const form = within(sheet).getByRole("form", { name: "Reserve" });
-    expect(within(form).getByText("Bond 2027")).toBeInTheDocument();
-    expect(within(form).queryByText("Crelan")).toBeNull();
-    expect(within(form).queryByText("Spaarrekening")).toBeNull();
+  it("A pot without a maximum", async () => {
+    const sheet = await open("Gifts");
+    await userEvent.click(within(sheet).getByRole("checkbox", TOGGLE));
+    expect(categoriesApi.updateCategory).not.toHaveBeenCalled();
+    expect(within(sheet).getByLabelText("Rule")).toHaveValue("save_up");
+    await userEvent.type(within(sheet).getByLabelText("Amount"), "0");
+    await userEvent.type(within(sheet).getByLabelText("Maximum"), "2000");
+    await userEvent.click(within(sheet).getByRole("button", { name: "Save" }));
+    expect(categoriesApi.setCategoryBudget).toHaveBeenCalledWith(4, { kind: "save_up", amount_cents: 0, cap_cents: 200000 });
+    expect(categoriesApi.updateCategory).toHaveBeenCalledWith(4, { is_reserve: true });
+    expect(await screen.findByText("Gifts is a buffer now.")).toBeInTheDocument();
   });
 
-  it("No save without a goal", async () => {
-    const sheet = await open("Buffer");
-    await userEvent.click(within(sheet).getByLabelText(/^Reserve/));
-    expect(within(sheet).getByRole("button", { name: "Save reserve" })).toBeDisabled();
+  it("Turning it off again before saving", async () => {
+    const sheet = await open("Gifts");
+    const toggle = within(sheet).getByRole("checkbox", TOGGLE);
+    await userEvent.click(toggle);
+    await userEvent.click(toggle);
+    expect(within(sheet).getByLabelText("Rule")).toHaveValue("manual");
   });
 
-  it("Unmarking a reserve", async () => {
-    categoriesApi.listCategories.mockResolvedValue([
-      { ...CATEGORIES[0], is_reserve: true, reserve_goal_cents: 2000000, reserve_accounts: [{ id: 9, name: "Bond 2027" }] },
-      ...CATEGORIES.slice(1),
-    ]);
-    const sheet = await open("Buffer");
-    expect(within(sheet).getByText(/with Bond 2027/)).toBeInTheDocument();
-    await userEvent.click(within(sheet).getByLabelText(/^Reserve/));
+  it("Unmarking a buffer", async () => {
+    categoriesApi.listCategories.mockResolvedValue([{ ...CATEGORIES[0], is_reserve: true }, ...CATEGORIES.slice(1)]);
+    const sheet = await open("Emergency budget");
+    await userEvent.click(within(sheet).getByRole("checkbox", TOGGLE));
     expect(categoriesApi.updateCategory).toHaveBeenCalledWith(1, { is_reserve: false });
+  });
+
+  it("A buffer keeps a rule with a maximum", async () => {
+    categoriesApi.listCategories.mockResolvedValue([{ ...CATEGORIES[0], is_reserve: true }, ...CATEGORIES.slice(1)]);
+    const sheet = await open("Emergency budget");
+    expect(within(sheet).queryByRole("button", { name: /Remove rule/ })).toBeNull();
+    await userEvent.selectOptions(within(sheet).getByLabelText("Rule"), "add_monthly");
+    expect(within(sheet).getByText(/Unmark it as a buffer first/)).toBeInTheDocument();
+    expect(within(sheet).getByRole("button", { name: "Save" })).toBeDisabled();
   });
 });
 
-describe("A reserve's row", () => {
+describe("A buffer's row", () => {
   it("At its goal", async () => {
-    show([buffer({ goal_cents: 2000000, total_cents: 2000000, below_cents: 0, accounts: [] })]);
+    show([buffer({ goal_cents: 1000000, total_cents: 1000000, below_cents: 0 })]);
     renderPage();
-    await screen.findByRole("link", { name: /^Buffer/ });
-    expect(row(1)).toHaveTextContent("€500 a month up to €10,000 · Reserve · €20,000 of €20,000");
+    await screen.findByRole("link", { name: /^Emergency budget/ });
+    expect(within(row(1)).getByText("Buffer")).toBeInTheDocument();
+    expect(row(1)).toHaveTextContent("€500 a month up to €10,000");
     expect(within(row(1)).getByTestId("available")).toHaveTextContent("€10,000.00");
     expect(row(1)).not.toHaveTextContent("below goal");
   });
 
   it("Below its goal", async () => {
-    show([buffer({ goal_cents: 2000000, total_cents: 1680000, below_cents: 320000, accounts: [] }, { available_cents: 680000 })]);
+    show([buffer({ goal_cents: 1000000, total_cents: 680000, below_cents: 320000 }, { available_cents: 680000 })]);
     renderPage();
-    await screen.findByRole("link", { name: /^Buffer/ });
-    const below = within(row(1)).getByText(/€3,200 below goal/);
-    expect(below).toHaveClass("text-ink-secondary");
-    expect(row(1)).toHaveTextContent("Reserve · €16,800 of €20,000");
+    await screen.findByRole("link", { name: /^Emergency budget/ });
+    expect(within(row(1)).getByText("€3,200 below goal")).toHaveClass("text-ink-secondary");
   });
 });
 

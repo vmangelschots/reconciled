@@ -42,6 +42,10 @@ export const KIND_HINT = {
 // Top up to, Add each month and Save up to: a month's amount, with month
 // exceptions.
 export const MONTHLY_KINDS = new Set(["top_up", "add_monthly", "save_up"]);
+
+// The rules a buffer can have: its goal is their maximum - see
+// specs/envelopes, "Buffer pots".
+export const BUFFER_KINDS = new Set(["save_up", "top_up"]);
 export const YEARLY_KINDS = new Set(["yearly", "target"]);
 
 function joined(...parts) {
@@ -59,37 +63,46 @@ function pressingBill(bills) {
   return next ? `${next.name} due ${formatDayMonth(next.due_date)}` : null;
 }
 
-// A reserve's total against its goal for the pot's caption, and how far it is
-// below its goal, or null when it isn't a reserve - see specs/budget-overview,
-// "A reserve's row".
-export function reserveCaption(pot) {
-  const reserve = pot.reserve;
-  if (!reserve) return null;
-  return {
-    text: `Reserve · ${whole(reserve.total_cents)} of ${whole(reserve.goal_cents)}`,
-    below: reserve.below_cents > 0 ? `${whole(reserve.below_cents)} below goal` : null,
-  };
+// What a condition does to a pot: "halved", "paused" or "N%" - see
+// specs/budget-overview, "A conditioned pot's caption and label".
+export function conditionWord(percent) {
+  if (percent === 50) return "halved";
+  if (percent === 0) return "paused";
+  return `${percent}%`;
 }
 
-// A rule's condition for the pot's caption, or null - see specs/budget-overview,
-// "A reduced pot's caption". `holds`: it fills less this month.
-export function conditionCaption(pot) {
+// "Halved" for a label.
+function capitalised(word) {
+  return word.charAt(0).toUpperCase() + word.slice(1);
+}
+
+// The labels beside a pot's name: "Buffer" and how far it is below its goal,
+// and "Halved" while a condition holds - see specs/budget-overview, "A
+// buffer's row" and "A conditioned pot's caption and label". `tone`
+// "secondary" is the quieter colour.
+export function potLabels(pot) {
+  const labels = [];
+  if (pot.reserve) {
+    labels.push({ text: "Buffer", tone: "neutral" });
+    if (pot.reserve.below_cents > 0) labels.push({ text: `${whole(pot.reserve.below_cents)} below goal`, tone: "secondary" });
+  }
   const condition = pot.rule?.condition;
-  if (!condition || !MONTHLY_KINDS.has(pot.kind)) return null;
-  return condition.holds
-    ? { text: `${condition.reserve_name} below goal`, holds: true }
-    : { text: `${condition.percent}% while ${condition.reserve_name} is below goal`, holds: false };
+  if (condition?.holds && MONTHLY_KINDS.has(pot.kind)) {
+    labels.push({ text: capitalised(conditionWord(condition.percent)), tone: "secondary" });
+  }
+  return labels;
 }
 
-// The rule as a short caption under the pot's name. While a condition holds,
-// the amount is the reduced one, followed by its percentage; the rule's own
-// amount stays the full one.
+// The rule as a short caption under the pot's name, with its full amount;
+// a condition adds "halved while <buffer> is below goal".
 export function ruleCaption(pot) {
   const rule = pot.rule ?? {};
-  const holds = MONTHLY_KINDS.has(pot.kind) && rule.condition?.holds;
-  const amount = holds ? rule.condition.amount_cents : rule.amount_cents;
+  const amount = rule.amount_cents;
   const own = rule.own_month ? "this month only" : null;
-  const pct = holds ? ` (${rule.condition.percent}%)` : "";
+  const condition =
+    MONTHLY_KINDS.has(pot.kind) && rule.condition
+      ? `${conditionWord(rule.condition.percent)} while ${rule.condition.reserve_name} is below goal`
+      : null;
   switch (pot.kind) {
     case "manual":
       return "No rule";
@@ -104,13 +117,13 @@ export function ruleCaption(pot) {
       );
     }
     case "top_up":
-      return amount == null ? "No amount yet" : joined(`Top up to ${money(amount)}${pct}`, own);
+      return amount == null ? "No amount yet" : joined(`Top up to ${money(amount)}`, own, condition);
     case "add_monthly":
-      return amount == null ? "No amount yet" : joined(`Adds ${money(amount)} a month${pct}`, own);
+      return amount == null ? "No amount yet" : joined(`Adds ${money(amount)} a month`, own, condition);
     case "save_up":
       return amount == null
         ? "No amount yet"
-        : joined(`${money(amount)} a month${pct} up to ${money(rule.cap_cents ?? 0)}`, own);
+        : joined(`${money(amount)} a month up to ${money(rule.cap_cents ?? 0)}`, own, condition);
     case "yearly":
       if (amount == null) return "No amount this year";
       return rule.full_year_cents != null

@@ -34,22 +34,29 @@ export function setCategoryLimit(id, { month, limit_cents, in_effect }) {
 // date) | "bills" | "manual". amount_cents is the monthly default or the
 // yearly amount; cap_cents is Save up to's maximum; due is "MM-DD" for By
 // date; bills and manual take neither. Switching kind removes the old kind's
-// amounts - see specs/yearly-budgets and specs/bill-budgets.
-export function setCategoryBudget(id, { kind, amount_cents, due, cap_cents }) {
+// amounts - see specs/yearly-budgets and specs/bill-budgets. `condition`, for
+// the monthly rules: { reserve_id, percent } to fill less while that buffer
+// is below its goal, null to remove it, or left out to keep it.
+export function setCategoryBudget(id, { kind, amount_cents, due, cap_cents, condition }) {
   return apiFetch(`/api/categories/${id}/budget/`, {
     method: "PUT",
-    body: { kind, amount_cents, due, ...(cap_cents != null && { cap_cents }) },
+    body: {
+      kind,
+      amount_cents,
+      due,
+      ...(cap_cents != null && { cap_cents }),
+      ...(condition !== undefined && { condition }),
+    },
   });
 }
 
-// Fill less while a reserve is below its goal: `condition` is
-// { reserve_id, percent }, or null to remove it. The rule and its amounts stay -
-// see specs/fill-rules, "A condition on a reserve".
+// Only the condition of a monthly rule, as above; the rule and its amounts
+// stay - see specs/fill-rules, "A condition on a buffer".
 export function setCategoryCondition(id, kind, condition) {
   return apiFetch(`/api/categories/${id}/budget/`, { method: "PUT", body: { kind, condition } });
 }
 
-// The pots that fill less while this reserve is below its goal:
+// The pots that fill less while this buffer is below its goal:
 // { dependents: [{ category_id, category_name }] }.
 export function getReserveDependents(id) {
   return apiFetch(`/api/categories/${id}/reserve/`);

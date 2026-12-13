@@ -85,21 +85,21 @@
 
 ## 7. Budgets page: editor, captions and labels
 
-- [ ] 7.1 Move the condition into BudgetEditor: "While [buffer] is below its
+- [x] 7.1 Move the condition into BudgetEditor: "While [buffer] is below its
   goal, fill [Half | A quarter | Nothing | Custom]", sent with the rule's
   PUT. Offer it only when another buffer exists. Remove the condition
   form from PotSettings.
-- [ ] 7.2 The Buffer toggle: on Save up to or Top up to it saves at once; on
+- [x] 7.2 The Buffer toggle: on Save up to or Top up to it saves at once; on
   other pots it switches the rule editor to Save up to and marks the pot
   when the rule is saved. Remove the goal and account form and its copy.
-- [ ] 7.3 Captions keep the rule's full amount, adding "halved / paused / N%
+- [x] 7.3 Captions keep the rule's full amount, adding "halved / paused / N%
   while <buffer> is below goal". Labels beside the name: "Buffer", "€N
   below goal", and "Halved / Paused / N%" while a condition holds. The
   sheet's proposal line adds the same word. Year plan rows use the same
   caption text.
-- [ ] 7.4 The unmark dialog says "<pots> will no longer fill less; its/their
+- [x] 7.4 The unmark dialog says "<pots> will no longer fill less; its/their
   condition is removed".
-- [ ] 7.5 Frontend tests for 7.1–7.4; update the reserve and condition
+- [x] 7.5 Frontend tests for 7.1–7.4; update the reserve and condition
   tests.
 
 ## 8. Names and Needs attention

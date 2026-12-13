@@ -13,7 +13,7 @@ describe("year plan wording", () => {
     // Plans count the full amount and mention the condition.
     expect(
       planCaption({ kind: "top_up", default_cents: 40000, condition: { reserve_name: "Buffer", percent: 50 } }),
-    ).toBe("Top up to €400 · 50% while Buffer is below goal");
+    ).toBe("Top up to €400 · halved while Buffer is below goal");
     expect(planCaption({ kind: "bills", bills: [{}, {}] })).toBe("2 bills");
   });
 
