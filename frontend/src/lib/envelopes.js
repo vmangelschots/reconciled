@@ -253,9 +253,24 @@ export function headlineHint({ pots, month, current, startMonth, toAssignCents, 
   return null;
 }
 
+// A buffer whose condition holds for pots this month: "Emergency budget
+// €3,000 below goal", "Hobbies paused, Spending money halved" - see
+// specs/overview, "A buffer making pots fill less needs attention".
+export function bufferWarnings(attention) {
+  return (attention.buffers_holding ?? []).map((b) => ({
+    key: `buffer-${b.category_id}`,
+    kind: "buffer",
+    id: b.category_id,
+    primary: `${b.category_name} ${whole(b.below_cents)} below goal`,
+    secondary: b.pots.map((p) => `${p.category_name} ${conditionWord(p.percent)}`).join(", "),
+  }));
+}
+
 // Needs a look / Needs attention's envelope items, in the spec's order:
-// a lasting shortfall, pots below zero, By date pots still short.
-export function envelopeWarnings(attention) {
+// a lasting shortfall, buffers making pots fill less, pots below zero, By
+// date pots still short. The Overview puts buffer money falling before the
+// buffers.
+export function envelopeWarnings(attention, { buffers = true } = {}) {
   const items = [];
   if (attention.shortfall) {
     items.push({
@@ -266,6 +281,7 @@ export function envelopeWarnings(attention) {
       critical: true,
     });
   }
+  if (buffers) items.push(...bufferWarnings(attention));
   for (const p of attention.below_zero) {
     items.push({
       key: `below-${p.category_id}`,

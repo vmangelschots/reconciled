@@ -19,7 +19,7 @@ export function getSpendingReport(start, end) {
   return apiFetch(`/api/reports/spending/?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
 }
 
-// The Liquidity view: net worth per month end, free money and the plan -
+// The Liquidity view: net worth per month end, buffer money and the plan -
 // see specs/liquidity-report. start, end: "YYYY-MM", both included.
 export function getLiquidity(start, end) {
   return apiFetch(`/api/reports/liquidity/?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);

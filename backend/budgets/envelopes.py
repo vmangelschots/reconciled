@@ -196,7 +196,7 @@ def to_assign_at(start, month, mapping=None):
 def money_split(start, mapping, reserve_ids, month=None):
     """The budget money split into earmarked, free and waiting, at the end of
     `month`, or today, where later fills already count as in To assign -
-    see "Free money". Earmarked is what the non-reserve pots hold above
+    see "Buffer money". Planned money is what the non-buffer pots hold above
     zero; free is the rest of the budget money minus what waits, so a pot
     below zero lowers it and a reserve's money counts as free. Also returns
     every pot's balance at that moment."""
@@ -301,20 +301,20 @@ def has_condition(pot):
 
 
 def reserves_below(categories, pots, balances, month):
-    """{buffer id: whether it is below its goal} for the buffers the
-    conditions of `pots` look at, with `balances` the pot balances at the end
-    of `month` (or today) and the goal `month` has - see "A condition is
-    checked at the month before"."""
+    """{buffer id: how far it is below its goal, 0 at or above it} for the
+    buffers the conditions of `pots` look at, with `balances` the pot
+    balances at the end of `month` (or today) and the goal `month` has - see
+    "A condition is checked at the month before"."""
     ids = {p.condition_reserve_id for p in pots if has_condition(p)}
     reserves = [c for c in categories if c.id in ids and c.is_reserve]
     figures = reserve_figures(reserves, balances, month) if reserves else {}
-    return {rid: f["below_cents"] > 0 for rid, f in figures.items()}
+    return {rid: f["below_cents"] for rid, f in figures.items()}
 
 
 def rules_for(pots, month, start, loan_lines=None, below=None):
     """{pot id: Rule} for `month`. A yearly amount in the start month's
     year is the share from the start month through December. `below` is
-    {reserve id: below its goal}: a pot whose condition's reserve is below
+    {buffer id: how far below its goal}: a pot whose condition's buffer is below
     fills its percentage of the month's amount."""
     below = below or {}
     amounts, own = monthly_limits(month, loan_lines)
@@ -349,7 +349,7 @@ def rules_for(pots, month, start, loan_lines=None, below=None):
             rules[pot.id] = Rule(kind)
         else:
             amount = amounts.get(pot.id)
-            holds = has_condition(pot) and below.get(pot.condition_reserve_id, False) and amount is not None
+            holds = has_condition(pot) and bool(below.get(pot.condition_reserve_id)) and amount is not None
             rules[pot.id] = Rule(
                 kind,
                 amount_cents=reduced(amount, pot.condition_percent) if holds else amount,
@@ -358,6 +358,7 @@ def rules_for(pots, month, start, loan_lines=None, below=None):
                 reduced_percent=pot.condition_percent if holds else None,
                 reserve_id=pot.condition_reserve_id if holds else None,
                 full_cents=amount if holds else None,
+                reserve_below_cents=int(below[pot.condition_reserve_id]) if holds else None,
             )
     return rules
 
@@ -422,6 +423,29 @@ def pot_months(month, start, loan_lines=None, below=None):
 
 
 
+def buffers_holding(pot_list):
+    """Needs attention's buffers that make pots fill less this month: each
+    with how far it was below its goal at the end of last month and its pots
+    with their percentage, by name - see openspec/specs/overview, "A buffer
+    making pots fill less needs attention"."""
+    by_buffer = {}
+    for p in pot_list:
+        if p.rule.reduced_percent is None:
+            continue
+        item = by_buffer.setdefault(
+            p.rule.reserve_id,
+            {"category_id": p.rule.reserve_id, "below_cents": p.rule.reserve_below_cents, "pots": []},
+        )
+        item["pots"].append({"category_id": p.category.id, "category_name": p.category.name, "percent": p.rule.reduced_percent})
+    names = {p.category.id: p.category.name for p in pot_list}
+    items = []
+    for item in by_buffer.values():
+        item["category_name"] = names.get(item["category_id"], "")
+        item["pots"].sort(key=lambda p: p["category_name"].lower())
+        items.append(item)
+    return sorted(items, key=lambda i: i["category_name"].lower())
+
+
 # --- The shortfall ------------------------------------------------------------
 
 # A By date pot this many days or fewer before its due date is listed when
@@ -455,12 +479,12 @@ def lasting_shortfall(start, today, today_cents, mapping):
 
 
 # Free money falling at this many month ends in a row needs attention - see
-# openspec/specs/overview, "Free money falling needs attention".
+# openspec/specs/overview, "Buffer money falling needs attention".
 FALLING_MONTHS = 3
 
 
 def free_money_falling(start, today, mapping, reserve_ids):
-    """Needs attention's free money item, or None: free money lower at the
+    """Needs attention's buffer money item, or None: buffer money lower at the
     end of each of the last FALLING_MONTHS finished months than at the month
     end before, with the fall over those months. It needs one more month end
     from the start month on to compare the first with."""
@@ -662,6 +686,7 @@ def envelope_month(month, today, settings=None):
             "free_falling": free_money_falling(start, today, mapping, {r.id for r in reserves}),
             "below_zero": below_zero,
             "by_date": by_date,
+            "buffers_holding": buffers_holding(pot_list),
             "bills": attention_bills(bill_attention_rows),
         },
     }

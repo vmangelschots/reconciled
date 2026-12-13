@@ -10,8 +10,36 @@ from ..registry import Arg, current_month, tool
 from .reference import KIND_NAMES
 
 
-def _kind(row):
-    return {**row, "kind": KIND_NAMES.get(row["kind"], row["kind"])}
+def _condition(condition):
+    if condition is None:
+        return None
+    condition = dict(condition)
+    condition["buffer_id"] = condition.pop("reserve_id")
+    condition["buffer_name"] = condition.pop("reserve_name")
+    return condition
+
+
+def _pot(row):
+    """A pot with the names the app shows: `buffer` for a buffer's figures and
+    the condition's buffer."""
+    row = {**row, "kind": KIND_NAMES.get(row["kind"], row["kind"])}
+    row["buffer"] = row.pop("reserve", None)
+    if row.get("rule"):
+        row["rule"] = {**row["rule"], "condition": _condition(row["rule"].get("condition"))}
+    return row
+
+
+def _headline(headline):
+    headline = dict(headline)
+    headline["buffer_money_cents"] = headline.pop("free_cents")
+    headline["planned_money_cents"] = headline.pop("earmarked_cents")
+    return headline
+
+
+def _attention(attention):
+    attention = dict(attention)
+    attention["buffer_money_falling"] = attention.pop("free_falling", None)
+    return attention
 
 
 @tool(
@@ -27,17 +55,19 @@ def _kind(row):
     (filled_this_year_cents). Bills pots list each bill with its state. `headline` has To assign (money in the
     Everyday and Savings accounts plus open tabs that no pot holds; it may be below zero), the tabs' net
     (tabs_cents: owed to the household minus what it owes), the shortfall (To assign and every pot
-    below zero together), money waiting for a category, free money (free_cents: the budget money minus what non-reserve
-    pots hold above zero and what waits, so reserves count as free) and earmarked money (earmarked_cents: what the
-    non-reserve pots hold above zero), the month's filled and spent across pots, and a verdict. A reserve pot has
-    `reserve` with its goal, the off-budget accounts linked to it, its total (balance plus those accounts' values) and
-    below_cents, how far that total is under the goal; other pots have reserve null. A pot's rule may have a
-    `condition`: while that reserve is below its goal, it fills `percent` of its amount; `holds` says whether the
-    reserve was below its goal at the end of the month before, and then the condition's amount_cents (the
-    rule's amount stays the full one) and the proposal are the reduced ones. `counts_as_saving` marks a
+    below zero together), money waiting for a category, buffer money (buffer_money_cents: the budget money minus
+    what non-buffer pots hold above zero and what waits, so buffers count in it) and planned money
+    (planned_money_cents: what the non-buffer pots hold above zero), the month's filled and spent across pots, and a
+    verdict. A buffer is a pot kept aside, not to spend, whose goal is its rule's maximum (Save up to's maximum or
+    Top up to's amount); it has `buffer` with its goal, total (its balance) and below, how far the total is under the
+    goal; other pots have buffer null. A pot's rule may have a `condition`: while that buffer is below its goal, it
+    fills `percent` of its amount (50 halves it, 0 pauses it); `holds` says whether the buffer was below its goal at
+    the end of the month before, and then the condition's amount_cents (the rule's amount stays the full one) and
+    the proposal are the reduced ones. `counts_as_saving` marks a
     category whose money out is saving, like pension.
-    `income` lists the Income categories with what each brought into To assign this month. `attention` lists a lasting shortfall, pots below zero, By
-    date pots still short of a date within 30 days, and missed bills. Before the start month the answer says
+    `income` lists the Income categories with what each brought into To assign this month. `attention` lists a lasting shortfall, buffer money
+    falling, buffers making pots fill less this month (buffers_holding), pots below zero, By date pots still short
+    of a date within 30 days, and missed bills. Before the start month the answer says
     envelopes haven't started and gives the month's spending per category instead.
     """,
     [Arg("month", "month", "The month, YYYY-MM. Defaults to the current month.")],
@@ -67,5 +97,7 @@ def get_budget(month=None):
                 }
             ),
         }
-    budget["pots"] = [_kind(r) for r in budget["pots"]]
+    budget["pots"] = [_pot(r) for r in budget["pots"]]
+    budget["headline"] = _headline(budget["headline"])
+    budget["attention"] = _attention(budget["attention"])
     return fmt.present({**budget, "month": fmt.month(month), "start_month": fmt.month(budget["start_month"])})

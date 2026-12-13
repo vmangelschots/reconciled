@@ -7,9 +7,10 @@ import {
   HandCoins,
   Inbox,
   Landmark,
+  PiggyBank,
+  RotateCcw,
   Tag,
   TrendingDown,
-  RotateCcw,
   Upload,
 } from "lucide-react";
 import { useState } from "react";
@@ -40,7 +41,7 @@ import { cn } from "../lib/cn";
 import { formatShortDate } from "../lib/dates";
 import { freshness, plural, staleImports } from "../lib/importFreshness";
 import { billWarning } from "../lib/budgetOverview";
-import { envelopeWarnings } from "../lib/envelopes";
+import { bufferWarnings, envelopeWarnings } from "../lib/envelopes";
 import { formatMoney, formatMoneyWhole } from "../lib/money";
 import { currentMonth, monthLabel, monthName } from "../lib/months";
 import { formatDayMonth } from "../lib/yearlyBudgets";
@@ -203,19 +204,31 @@ function staleImportItem(accounts) {
   };
 }
 
-// Free money lower at each of the last three month ends, after a lasting
+// Buffer money lower at each of the last three month ends, after a lasting
 // shortfall, opening Reports on the Liquidity view - see specs/overview,
-// "Free money falling needs attention".
-function pushFreeFalling(items, attention) {
+// "Buffer money falling needs attention". Then the buffers making pots fill
+// less this month, opening the buffer's sheet - "A buffer making pots fill
+// less needs attention".
+function pushBufferItems(items, attention, month) {
   const falling = attention.free_falling;
-  if (!falling) return;
-  items.push({
-    key: "free-falling",
-    to: "/reports?view=liquidity",
-    icon: <TrendingDown className="h-4 w-4 text-ink-secondary" />,
-    primary: `Free money down ${whole(falling.amount_cents)} in ${falling.months} months`,
-    secondary: "See where it went in Liquidity",
-  });
+  if (falling) {
+    items.push({
+      key: "free-falling",
+      to: "/reports?view=liquidity",
+      icon: <TrendingDown className="h-4 w-4 text-ink-secondary" />,
+      primary: `Buffer money down ${whole(falling.amount_cents)} in ${falling.months} months`,
+      secondary: "See where it went in Liquidity",
+    });
+  }
+  for (const b of bufferWarnings(attention)) {
+    items.push({
+      key: b.key,
+      to: `/budgets?month=${month}&category=${b.id}`,
+      icon: <PiggyBank className="h-4 w-4 text-ink-secondary" />,
+      primary: b.primary,
+      secondary: b.secondary,
+    });
+  }
 }
 
 function attentionItems(data, month, isCurrent) {
@@ -240,7 +253,7 @@ function attentionItems(data, month, isCurrent) {
         (envelopes.uncategorized_cents > 0 ? ` (${whole(envelopes.uncategorized_cents)} ${when})` : ""),
     });
   }
-  for (const w of envelopeWarnings(attention)) {
+  for (const w of envelopeWarnings(attention, { buffers: false })) {
     items.push({
       key: w.key,
       to: `/budgets?month=${w.kind === "shortfall" ? currentMonth() : month}`,
@@ -253,9 +266,9 @@ function attentionItems(data, month, isCurrent) {
       secondary: w.secondary,
       tone: w.critical ? "text-critical" : undefined,
     });
-    if (w.kind === "shortfall") pushFreeFalling(items, attention);
+    if (w.kind === "shortfall") pushBufferItems(items, attention, month);
   }
-  if (!attention.shortfall) pushFreeFalling(items, attention);
+  if (!attention.shortfall) pushBufferItems(items, attention, month);
   for (const b of attention.bills ?? []) items.push(billItem(b, month));
   for (const loan of attention.missed_loans ?? []) items.push(missedLoanItem(loan));
   if (attention.bank_sync_stopped) items.push(syncStoppedItem());

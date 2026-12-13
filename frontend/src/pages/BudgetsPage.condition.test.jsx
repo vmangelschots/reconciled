@@ -208,6 +208,32 @@ describe("A conditioned pot's caption and label", () => {
   });
 });
 
+describe("A buffer making pots fill less in Needs a look", () => {
+  it("Opens the buffer's sheet", async () => {
+    budgetsApi.getEnvelopes.mockImplementation(async (m) => ({
+      ...envelopes([pot(1, "Buffer", "save_up", { rule: { amount_cents: 50000, cap_cents: 1000000 } }), spending()], {
+        attention: {
+          buffers_holding: [
+            {
+              category_id: 1,
+              category_name: "Buffer",
+              below_cents: 300000,
+              pots: [{ category_id: 2, category_name: "Spending money", percent: 50 }],
+            },
+          ],
+        },
+      }),
+      month: m,
+    }));
+    renderPage();
+    const look = await screen.findByRole("heading", { name: "Needs a look" });
+    const item = within(look.parentElement).getByRole("button", { name: /Buffer €3,000 below goal/ });
+    expect(item).toHaveTextContent("Spending money halved");
+    await userEvent.click(item);
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Buffer");
+  });
+});
+
 describe("The rule editor while halved", () => {
   it("Shows and keeps the rule's full amount", async () => {
     show([spending({ condition: { ...HALVED, holds: true, amount_cents: 20000 } })]);

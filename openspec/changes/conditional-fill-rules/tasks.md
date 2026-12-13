@@ -104,21 +104,21 @@
 
 ## 8. Names and Needs attention
 
-- [ ] 8.1 Buffer money and planned money in the Liquidity view, the Overview
+- [x] 8.1 Buffer money and planned money in the Liquidity view, the Overview
   ("Buffer money down €N in 3 months"), the budgeting context and the MCP
   tool (keys `buffer`, `buffer_money`, `planned_money`, and its
   description).
-- [ ] 8.2 Needs attention and Needs a look: "<buffer> €N below goal · <pot>
+- [x] 8.2 Needs attention and Needs a look: "<buffer> €N below goal · <pot>
   halved, …" while a buffer's condition holds for pots this month, after
   buffer money falling, opening the buffer's sheet.
-- [ ] 8.3 Tests from the overview, liquidity-report and mcp-server
+- [x] 8.3 Tests from the overview, liquidity-report and mcp-server
   scenarios.
 
 ## 9. Demo and checks
 
-- [ ] 9.1 Demo seed: the buffer without a bond link or separate goal.
+- [x] 9.1 Demo seed: the buffer without a bond link or separate goal.
 - [ ] 9.2 Run backend and frontend tests, lint and build. Check the Budgets
   page, a sheet, the Liquidity view and the Overview at desktop and phone
   width in the demo, and the halving on the real-data copy.
-- [ ] 9.3 Update `openspec/config.yaml`'s budgeting context with buffers,
+- [x] 9.3 Update `openspec/config.yaml`'s budgeting context with buffers,
   buffer money and conditions.

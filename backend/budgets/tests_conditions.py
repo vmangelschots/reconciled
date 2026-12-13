@@ -260,6 +260,55 @@ class ConditionInTheEnvelopesTests(ConditionProposalTestCase):
         self.assertIsNone(self.envelopes()["Buffer"]["rule"]["condition"])
 
 
+class BufferMakingPotsFillLessTests(ConditionProposalTestCase):
+    """"A buffer making pots fill less needs attention", in February 2027:
+    the buffer ended January 3,000.00 below its 10,000.00 goal."""
+
+    def setUp(self):
+        super().setUp()
+        self.fill(self.buffer, JAN, 700000)
+
+    def holding(self, today=date(2027, 2, 10)):
+        from .envelopes import envelope_month
+
+        with patch("budgets.utils.today", lambda: today):
+            return envelope_month(date(2027, 2, 1), today)["attention"]["buffers_holding"]
+
+    def test_spending_money_halved(self):
+        self.assertEqual(
+            self.holding(),
+            [
+                {
+                    "category_id": self.buffer.id,
+                    "category_name": "Buffer",
+                    "below_cents": 300000,
+                    "pots": [{"category_id": self.spending.id, "category_name": "Spending money", "percent": 50}],
+                }
+            ],
+        )
+
+    def test_two_pots(self):
+        hobbies = Category.objects.create(
+            name="Hobbies", budget_kind=Kind.ADD_MONTHLY, condition_reserve=self.buffer, condition_percent=0
+        )
+        make_limit(category=hobbies, limit_cents=10000)
+        pots = self.holding()[0]["pots"]
+        self.assertEqual([(p["category_name"], p["percent"]) for p in pots], [("Hobbies", 0), ("Spending money", 50)])
+
+    def test_nobody_depends_on_it(self):
+        Category.objects.filter(pk=self.spending.pk).update(condition_reserve=None, condition_percent=None)
+        self.assertEqual(self.holding(), [])
+
+    def test_back_at_its_goal(self):
+        PotFill.objects.filter(category=self.buffer).update(amount_cents=1000000)
+        self.assertEqual(self.holding(), [])
+
+    def test_on_the_overview(self):
+        with patch("reports.views._today", lambda: date(2027, 2, 10)), patch("budgets.utils.today", lambda: date(2027, 2, 10)):
+            body = self.client.get(reverse("report-overview"), {"month": "2027-02"}).json()
+        self.assertEqual(body["attention"]["buffers_holding"][0]["category_name"], "Buffer")
+
+
 class ConditionOnlyTests(ConditionTestCase):
     def test_a_save_up_pot_takes_a_condition_without_its_amounts(self):
         holiday = Category.objects.create(name="Holiday", budget_kind=Kind.SAVE_UP)

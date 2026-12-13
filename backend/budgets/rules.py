@@ -29,6 +29,7 @@ class Rule:
     reduced_percent, reserve_id: set while a condition holds - amount_cents
         is then that percentage of the month's amount, kept in full_cents, and
         Save up to's cap_cents is not reduced. See "What a condition proposes".
+        reserve_below_cents: how far the buffer was below its goal then.
     """
 
     kind: str
@@ -42,6 +43,7 @@ class Rule:
     reduced_percent: int | None = None
     reserve_id: int | None = None
     full_cents: int | None = None
+    reserve_below_cents: int | None = None
 
 
 def reduced(amount_cents, percent):
