@@ -36,11 +36,11 @@
 
 ## 3. Forecast and plans
 
-- [ ] 3.1 Forecast: later months spread the reduced amount while the
+- [x] 3.1 Forecast: later months spread the reduced amount while the
   reserve is below its goal today.
 - [ ] 3.2 Year plans: count the full amount, and add the condition to the
   row's caption.
-- [ ] 3.3 Tests from the forecasting and year-plans scenarios.
+- [x] 3.3 Tests from the forecasting and year-plans scenarios.
 
 ## 4. Budgets page
 

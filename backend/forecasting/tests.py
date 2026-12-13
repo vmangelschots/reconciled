@@ -279,6 +279,30 @@ class BudgetTests(ForecastCase):
         self.pay(date(2026, 11, 3), -65000, groceries)
         self.assertFalse([i for i in self.budget_items(self.forecast()) if i[0].month == 11])
 
+    def halved_spending_money(self):
+        """Spending money tops up to 400.00 at 50% while Buffer is below its
+        goal - see "A reduced pot in the forecast"."""
+        BudgetSettings.objects.update_or_create(defaults={"start_month": date(2026, 11, 1)})
+        buffer = Category.objects.create(
+            name="Buffer", budget_kind=Category.BudgetKind.MANUAL, is_reserve=True, reserve_goal_cents=1000000
+        )
+        spending = self.limit("Spending money", 40000)
+        spending.condition_reserve, spending.condition_percent = buffer, 50
+        spending.save()
+        return buffer
+
+    def december(self):
+        return [i for i in self.budget_items(self.forecast()) if i[1] == "Spending money" and i[0].month == 12]
+
+    def test_buffer_is_below_its_goal(self):
+        self.halved_spending_money()
+        self.assertEqual(self.december(), [(date(2026, 12, 1), "Spending money", -20000)])
+
+    def test_buffer_is_full(self):
+        buffer = self.halved_spending_money()
+        PotFill.objects.create(category=buffer, month=date(2026, 11, 1), amount_cents=1000000)
+        self.assertEqual(self.december(), [(date(2026, 12, 1), "Spending money", -40000)])
+
     def test_holidays(self):
         holidays = Category.objects.create(name="Holidays", budget_kind="yearly")
         YearlyBudget.objects.create(category=holidays, from_year=2026, amount_cents=300000)

@@ -18,7 +18,7 @@ from transactions.models import Transaction
 from .defaults import defaults_of
 from .loan_bills import loan_lines
 from .loan_categories import loan_categories
-from .models import AMOUNT_KINDS, Bill, BudgetSettings, Category, IncomeLine, PlanBudget, PotFill, YearPlan
+from .models import AMOUNT_KINDS, CONDITION_KINDS, Bill, BudgetSettings, Category, IncomeLine, PlanBudget, PotFill, YearPlan
 from .summary import YEARLY_KINDS, budgeted_categories, default_in_effect, spent_by_category
 from .yearly import prorated_cents, target_counts, values_for_year
 
@@ -382,6 +382,15 @@ def year_view(year, today, plan=None):
             "change_cents": None,
             "changed": False,
             "changed_since_copy": None,
+            # Plans count the full amount; the row only mentions the
+            # condition - see openspec/specs/year-plans.
+            "condition": (
+                {"reserve_name": by_id[category.condition_reserve_id].name, "percent": category.condition_percent}
+                if budget.kind in CONDITION_KINDS
+                and category.condition_percent is not None
+                and category.condition_reserve_id in by_id
+                else None
+            ),
         }
         if plan is not None:
             now = current[category.id]

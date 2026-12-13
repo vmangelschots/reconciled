@@ -16,10 +16,11 @@ from datetime import date, timedelta
 
 from accounts.models import Loan
 from budgets.bills import bill_rows, due_date
-from budgets.envelopes import outflow_by_pot, pot_months, pot_of
+from budgets.envelopes import has_condition, outflow_by_pot, pot_months, pot_of, reserves_below
 from budgets.loan_bills import loan_lines as month_loan_lines
 from budgets.loan_categories import loan_categories
 from budgets.models import BudgetSettings, Category
+from budgets.rules import reduced
 from budgets.summary import budgeted_categories, monthly_limits, subcategories_by_parent
 from budgets.utils import month_range
 from budgets.yearly import budgeted_period, prorated_cents, target_counts, values_for_year
@@ -85,6 +86,18 @@ class _Budgets:
         )
         started = self.start is not None and self.this_month >= self.start
         self.pots = pot_months(self.this_month, self.start, loans) if started else None
+        # Whether each conditioned pot's reserve is below its goal today: the
+        # best guess for later months - see "A reduced pot in the forecast".
+        self.below_today = (
+            reserves_below(
+                self.categories,
+                [p.category for p in self.pots.values()],
+                {pid: p.available_cents for pid, p in self.pots.items()},
+                None,
+            )
+            if started
+            else {}
+        )
         self.spent_this_month = outflow_by_pot(self.mapping, self.this_month, month_range(self.this_month))
 
     def bills_category(self, category):
@@ -92,6 +105,13 @@ class _Budgets:
 
     def bills_counting(self, category, month):
         return [b for b in category.bills.all() if b.counts_in(month)]
+
+    def later_month_amount(self, category, amount_cents):
+        """A later month's amount, reduced while the pot's condition holds
+        today."""
+        if has_condition(category) and self.below_today.get(category.condition_reserve_id):
+            return reduced(amount_cents, category.condition_percent)
+        return amount_cents
 
     def left_this_month(self, category, amount_cents):
         """What a pot still takes this month: its Available today, or before
@@ -199,7 +219,7 @@ def _monthly_budget_items(budgets, today, end):
                     continue
                 total, first = budgets.left_this_month(category, amounts.get(category.id)), tomorrow
             elif category.id in amounts:
-                total, first = max(amounts[category.id], 0), month
+                total, first = max(budgets.later_month_amount(category, amounts[category.id]), 0), month
             else:
                 continue
             item = _budget_item(category.name, category.id, month, _spread(total, first, last), end, total, last,

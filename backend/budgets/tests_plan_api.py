@@ -558,3 +558,26 @@ class EnvelopeRulesInDraftsTests(PlanApiCase):
         self.assertEqual(
             self.client.get(reverse("plan-apply", args=[self.plan.id])).status_code, 200
         )
+
+
+class ConditionInPlansTests(PlanApiCase):
+    """See "Plans count the full amount"."""
+
+    def setUp(self):
+        super().setUp()
+        BudgetSettings.objects.filter(pk=1).update(start_month=date(2026, 11, 1))
+        buffer = Category.objects.create(name="Buffer", is_reserve=True, reserve_goal_cents=1000000)
+        self.spending = Category.objects.create(name="Spending money")
+        make_limit(category=self.spending, limit_cents=40000)
+        self.spending.refresh_from_db()
+        self.spending.condition_reserve, self.spending.condition_percent = buffer, 50
+        self.spending.save()
+
+    def test_spending_money_in_the_2027_plan(self):
+        rows = {r["category_name"]: r for r in self.client.get(reverse("plan-current", args=[2027])).json()["rows"]}
+        spending = rows["Spending money"]
+        # Buffer holds nothing, so it is below its goal; the plan still
+        # counts the full amount.
+        self.assertEqual(spending["plan_cents"], 480000)
+        self.assertEqual(spending["condition"], {"reserve_name": "Buffer", "percent": 50})
+        self.assertIsNone(rows["Groceries"]["condition"])
