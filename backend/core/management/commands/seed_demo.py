@@ -15,7 +15,7 @@ from django.db import transaction
 from accounts.models import Account, Loan
 from backup.format import clear_household
 from budgets.fills import fill_all
-from budgets.models import Bill, BudgetSettings, Category, CategoryLimit, ReserveAccount, YearlyBudget
+from budgets.models import Bill, BudgetSettings, Category, CategoryLimit, YearlyBudget
 from households.context import household_context
 from households.models import Household, Membership
 from transactions.models import Transaction
@@ -146,16 +146,14 @@ def _seed_rows():
     electricity = Category.objects.create(name="Electricity", budget_kind="save_up")
     CategoryLimit.objects.create(category=electricity, limit_cents=30000, cap_cents=160000)
 
-    # The household buffer: a reserve saving toward its goal, with a bond
-    # outside the budget counting toward it - see openspec/specs/envelopes,
-    # "Reserve pots". Pension counts as saving in Reports.
-    bond = Account.objects.create(name="Bond 2027", account_type="investment", starting_balance_cents=1000000)
-    buffer = Category.objects.create(
-        name="Buffer", budget_kind="save_up", is_reserve=True, reserve_goal_cents=2000000
-    )
+    # The household's emergency money: a buffer saving up to its goal, the
+    # rule's maximum - see openspec/specs/envelopes, "Buffer pots". A bond
+    # sits outside the budget as an investment. Pension counts as saving in
+    # Reports.
+    Account.objects.create(name="Bond 2027", account_type="investment", starting_balance_cents=1000000)
+    buffer = Category.objects.create(name="Emergency budget", budget_kind="save_up", is_reserve=True)
     CategoryLimit.objects.create(category=buffer, limit_cents=50000, cap_cents=1000000)
-    ReserveAccount.objects.create(category=buffer, account=bond)
-    # Spending money halves while the buffer is below its goal - see
+    # Spending money halves while the emergency budget is below its goal - see
     # openspec/specs/fill-rules, "A condition on a reserve".
     spending = Category.objects.create(
         name="Spending money", budget_kind="top_up", condition_reserve=buffer, condition_percent=50

@@ -53,17 +53,15 @@ class Category(HouseholdOwned):
     # or a group of their own pots - see "A parent covers its subcategories or
     # groups them". A parent with a rule always covers.
     covers_subcategories = models.BooleanField(default=False, db_default=False)
-    # A reserve pot, like the household buffer: its money counts as free
-    # money, and its total (balance plus linked off-budget accounts, see
-    # ReserveAccount) is held against its goal - see openspec/specs/envelopes,
-    # "Reserve pots". The goal is set exactly when it is a reserve.
+    # A buffer pot (shown as "Buffer"), like the household's emergency money:
+    # kept aside, not spent. Its rule is Save up to or Top up to, whose
+    # maximum is its goal - see openspec/specs/envelopes, "Buffer pots".
     is_reserve = models.BooleanField(default=False, db_default=False)
-    reserve_goal_cents = models.BigIntegerField(null=True, blank=True)
     # Money out here builds wealth rather than being spent, like pension -
     # see openspec/specs/dashboard, "The saving share of money out".
     counts_as_saving = models.BooleanField(default=False, db_default=False)
     # A Top up to, Add each month or Save up to rule can fill a percentage of
-    # its amount while a reserve is below its goal - see
+    # its amount while a buffer is below its goal - see
     # openspec/specs/fill-rules, "A condition on a reserve". Both are set or
     # both are null; a change of kind clears them (see save()).
     condition_reserve = models.ForeignKey(
@@ -112,6 +110,17 @@ class Category(HouseholdOwned):
             update_fields = kwargs.get("update_fields")
             if update_fields is not None:
                 kwargs["update_fields"] = {*update_fields, "condition_reserve", "condition_percent"}
+        if self.is_reserve and self.budget_kind not in BUFFER_KINDS:
+            # A buffer's goal is its rule's maximum: without one it is an
+            # ordinary pot again (the API refuses this; a plan applied may not).
+            from .conditions import drop_conditions_on
+
+            self.is_reserve = False
+            if self.pk is not None:
+                drop_conditions_on(self)
+            update_fields = kwargs.get("update_fields")
+            if update_fields is not None:
+                kwargs["update_fields"] = {*update_fields, "is_reserve"}
         super().save(*args, **kwargs)
         self._loaded_kind = self.budget_kind
 
@@ -131,22 +140,6 @@ class Category(HouseholdOwned):
                 raise ValidationError(
                     {"parent": "A subcategory cannot itself be used as a parent (two levels max)."}
                 )
-
-
-class ReserveAccount(HouseholdScoped):
-    """An off-budget account whose value counts toward a reserve's total. An
-    account counts toward one reserve at most; archiving it drops the link."""
-
-    household_path = "category__household"
-
-    category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="reserve_links")
-    account = models.OneToOneField("accounts.Account", on_delete=models.CASCADE, related_name="reserve_link")
-
-    class Meta:
-        ordering = ["account__name", "id"]
-
-    def __str__(self):
-        return f"{self.category.name}: {self.account.name}"
 
 
 class CategoryLimit(HouseholdScoped):
@@ -267,8 +260,10 @@ class Bill(HouseholdScoped):
 # Rules whose amount lives in CategoryLimit, with its default history and
 # month overrides.
 AMOUNT_KINDS = {Category.BudgetKind.TOP_UP, Category.BudgetKind.ADD_MONTHLY, Category.BudgetKind.SAVE_UP}
-# Rules that can fill less while a reserve is below its goal.
+# Rules that can fill less while a buffer is below its goal.
 CONDITION_KINDS = AMOUNT_KINDS
+# Rules a buffer can have: the ones with a maximum, which is its goal.
+BUFFER_KINDS = {Category.BudgetKind.SAVE_UP, Category.BudgetKind.TOP_UP}
 YEARLY_KINDS = {Category.BudgetKind.YEARLY, Category.BudgetKind.TARGET}
 # Kinds without a fill rule: a pot without a rule, and Income, which has no pot.
 NO_RULE_KINDS = {Category.BudgetKind.MANUAL, Category.BudgetKind.INCOME}

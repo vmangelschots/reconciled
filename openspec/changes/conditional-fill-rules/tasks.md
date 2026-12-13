@@ -68,19 +68,19 @@
 
 ## 6. Buffers: one goal, no linked accounts
 
-- [ ] 6.1 A buffer's goal from its rule: Save up to's maximum or Top up to's
+- [x] 6.1 A buffer's goal from its rule: Save up to's maximum or Top up to's
   amount in the month. Use it for "below its goal", the envelopes response
   (`reserve` without `accounts`), the Liquidity view and the condition
   check at the month before.
-- [ ] 6.2 Reject marking a pot without Save up to or Top up to as a buffer,
+- [x] 6.2 Reject marking a pot without Save up to or Top up to as a buffer,
   and reject switching a buffer's rule to another kind or removing it
   ("Unmark it as a buffer first").
-- [ ] 6.3 Migration: unmark reserves without a maximum and clear the
+- [x] 6.3 Migration: unmark reserves without a maximum and clear the
   conditions on them, drop `reserve_goal_cents`, delete `ReserveAccount`.
   Remove the linked-account API, serializer fields and code.
-- [ ] 6.4 Backup format 6 with a converter: drop reserve links and goals,
+- [x] 6.4 Backup format 6 with a converter: drop reserve links and goals,
   unmark reserves without a maximum. Tests from the data-backup scenarios.
-- [ ] 6.5 Backend tests from "Buffer pots", "A buffer below its goal" and
+- [x] 6.5 Backend tests from "Buffer pots", "A buffer below its goal" and
   "Buffer money"; update the reserve and liquidity tests.
 
 ## 7. Budgets page: editor, captions and labels

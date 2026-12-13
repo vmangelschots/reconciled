@@ -20,7 +20,7 @@ from budgets.envelopes import (
 )
 from budgets.models import BudgetSettings, Category
 from budgets.plans import MONTHS, YEARLY_KINDS, current_budgets, current_plan_row, income_plan_cents
-from budgets.reserves import reserve_figures, reserve_links
+from budgets.reserves import reserve_figures
 from budgets.summary import budgeted_categories
 from budgets.utils import month_range
 
@@ -81,8 +81,8 @@ def _previous(month):
     return date(month.year - 1, 12, 1) if month.month == 1 else date(month.year, month.month - 1, 1)
 
 
-def _reserve_list(reserves, balances, at):
-    figures = reserve_figures(reserves, balances, at=at, links=reserve_links())
+def _reserve_list(reserves, balances, month):
+    figures = reserve_figures(reserves, balances, month)
     return [
         {"category_id": r.id, "name": r.name, **figures[r.id]}
         for r in sorted(reserves, key=lambda r: r.name.lower())
@@ -105,8 +105,7 @@ def free_months(start_month, start, end, today, categories, mapping):
     last = months[-1] if months else None
     reserve_rows = []
     if last is not None:
-        at = None if last == current else month_end(last)
-        reserve_rows = _reserve_list(reserves, finished[last]["balances"], at)
+        reserve_rows = _reserve_list(reserves, finished[last]["balances"], last)
     return {"start_month": _month_text(start_month), "months": rows, "reserves": reserve_rows}
 
 

@@ -20,7 +20,7 @@ from decimal import Decimal
 from accounts.models import Account, Loan, LoanCorrection
 from banksync.models import BankCredentials
 from budgets.summary import monthly_limits
-from budgets.models import PotFill, Bill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, ReserveAccount, YearlyBudget, YearPlan
+from budgets.models import PotFill, Bill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, YearlyBudget, YearPlan
 from forecasting.models import ExpectedItem
 from households.context import household_context
 from households.models import Household
@@ -147,7 +147,7 @@ class BuildBackupTests(BackupTestCase):
     def test_the_envelope(self):
         backup = build_backup()
         self.assertEqual(backup["app"], "reconciled")
-        self.assertEqual(backup["format_version"], 5)
+        self.assertEqual(backup["format_version"], 6)
         self.assertEqual(backup["migrations"]["imports"], "0004_backfill_imported_accounts")
         self.assertEqual(set(backup["migrations"]), set(DATA_APPS))
         # A transfer (2 sides), the split (its parts are inside it), the AI
@@ -202,7 +202,7 @@ class ReadBackupTests(BackupTestCase):
         self.assertRefused(content[: len(content) // 2], UNREADABLE)
 
     def test_a_newer_format_version_is_refused(self):
-        self.assertRefused(self.envelope(format_version=6), NEWER)
+        self.assertRefused(self.envelope(format_version=7), NEWER)
 
     def test_a_backup_from_a_newer_app_is_refused(self):
         migrations = {**json.loads(self.file_content())["migrations"], "accounts": "0099_from_the_future"}
@@ -441,34 +441,51 @@ class RestoreBackupTests(BackupTestCase):
         self.assertFalse(Category.objects.get(name="Home").covers_subcategories)
 
     def test_the_buffer_survives(self):
-        bond = Account.objects.create(name="Bond 2027", account_type="investment", starting_balance_cents=1000000)
-        buffer = Category.objects.create(name="Buffer", is_reserve=True, reserve_goal_cents=2000000)
-        ReserveAccount.objects.create(category=buffer, account=bond)
+        buffer = Category.objects.create(name="Emergency budget", budget_kind="save_up", is_reserve=True)
         Category.objects.create(name="Pension", counts_as_saving=True)
         content = self.file_content()
         self.mess_up()
         restore_backup(read_backup(content))
-        buffer = Category.objects.get(name="Buffer")
-        self.assertEqual((buffer.is_reserve, buffer.reserve_goal_cents), (True, 2000000))
-        self.assertEqual([link.account.name for link in buffer.reserve_links.all()], ["Bond 2027"])
-        self.assertEqual(buffer.reserve_links.get().account, Account.objects.get(name="Bond 2027"))
+        self.assertTrue(Category.objects.get(name="Emergency budget").is_reserve)
         self.assertTrue(Category.objects.get(name="Pension").counts_as_saving)
 
     def test_a_backup_from_before_reserves(self):
         envelope = json.loads(self.file_content())
         for row in envelope["data"]:
             if row["model"] == "budgets.category":
-                for field in ("is_reserve", "reserve_goal_cents", "counts_as_saving", "condition_reserve", "condition_percent"):
+                for field in ("is_reserve", "counts_as_saving", "condition_reserve", "condition_percent"):
                     del row["fields"][field]
-        envelope["data"] = [row for row in envelope["data"] if row["model"] != "budgets.reserveaccount"]
         envelope["migrations"]["budgets"] = "0016_every_category_a_pot"
+        envelope["format_version"] = 5
         restore_backup(read_backup(json.dumps(envelope)))
         self.assertFalse(Category.objects.filter(is_reserve=True).exists())
         self.assertFalse(Category.objects.filter(counts_as_saving=True).exists())
-        self.assertFalse(ReserveAccount.objects.exists())
+
+    def test_a_backup_with_reserves_and_a_linked_bond(self):
+        bond = Account.objects.create(name="Bond 2027", account_type="investment", starting_balance_cents=1000000)
+        buffer = Category.objects.create(name="Buffer", budget_kind="save_up", is_reserve=True)
+        gifts = Category.objects.create(name="Gifts", budget_kind="manual")
+        spending = Category.objects.create(name="Spending money", budget_kind="top_up")
+        envelope = json.loads(self.file_content())
+        envelope["format_version"] = 5
+        envelope["migrations"]["budgets"] = "0018_fill_rule_conditions"
+        for row in envelope["data"]:
+            if row["model"] == "budgets.category":
+                row["fields"]["reserve_goal_cents"] = 2000000 if row["pk"] == buffer.pk else None
+                if row["pk"] == gifts.pk:
+                    row["fields"]["is_reserve"] = True
+                if row["pk"] == spending.pk:
+                    row["fields"]["condition_reserve"], row["fields"]["condition_percent"] = gifts.pk, 50
+        envelope["data"].append({"model": "budgets.reserveaccount", "pk": 1, "fields": {"category": buffer.pk, "account": bond.pk}})
+        self.mess_up()
+        restore_backup(read_backup(json.dumps(envelope)))
+        self.assertTrue(Category.objects.get(name="Buffer").is_reserve)
+        self.assertFalse(Category.objects.get(name="Gifts").is_reserve)
+        self.assertIsNone(Category.objects.get(name="Spending money").condition_reserve)
+        self.assertTrue(Account.objects.filter(name="Bond 2027").exists())
 
     def test_the_halving_rule_survives(self):
-        buffer = Category.objects.create(name="Buffer", is_reserve=True, reserve_goal_cents=1000000)
+        buffer = Category.objects.create(name="Buffer", budget_kind="save_up", is_reserve=True)
         spending = Category.objects.create(name="Spending money", budget_kind="top_up")
         spending.condition_reserve, spending.condition_percent = buffer, 50
         spending.save()
@@ -617,7 +634,7 @@ class BackupApiTests(BackupTestCase):
 
     def test_restore_from_a_newer_version(self):
         envelope = json.loads(self.client.get(reverse("backup")).content)
-        envelope["format_version"] = 6
+        envelope["format_version"] = 7
         response = self.upload(json.dumps(envelope).encode())
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["detail"], NEWER)

@@ -300,14 +300,14 @@ def has_condition(pot):
     return pot.condition_reserve_id is not None and pot.condition_percent is not None
 
 
-def reserves_below(categories, pots, balances, at):
-    """{reserve id: whether it is below its goal} for the reserves the
+def reserves_below(categories, pots, balances, month):
+    """{buffer id: whether it is below its goal} for the buffers the
     conditions of `pots` look at, with `balances` the pot balances at the end
-    of `at` - see "A condition is checked at the month before". `at` None
-    means today."""
+    of `month` (or today) and the goal `month` has - see "A condition is
+    checked at the month before"."""
     ids = {p.condition_reserve_id for p in pots if has_condition(p)}
     reserves = [c for c in categories if c.id in ids and c.is_reserve]
-    figures = reserve_figures(reserves, balances, at=at) if reserves else {}
+    figures = reserve_figures(reserves, balances, month) if reserves else {}
     return {rid: f["below_cents"] > 0 for rid, f in figures.items()}
 
 
@@ -395,7 +395,7 @@ def pot_months(month, start, loan_lines=None, below=None):
     carry = balances_at(mapping, start, before)
     if below is None:
         # In the start month that is the day before it, when pots hold nothing.
-        below = reserves_below(categories, pots, carry, month_end(before))
+        below = reserves_below(categories, pots, carry, before)
     rules = rules_for(pots, month, start, loan_lines, below)
     filled = fills_by_pot(start, only=month)
     spent = outflow_by_pot(mapping, month, month_range(month))
@@ -519,14 +519,10 @@ def envelope_month(month, today, settings=None):
         [c for c in categories if c.budget_kind == Kind.BILLS], subcategories_by_parent(categories), month, today, loans
     )
     outflow = outflow_by_category(month, month_range(month))
-    # A reserve's total at the end of the viewed month, or today from the
-    # current month on - see "A reserve below its goal".
+    # A buffer's balance at the end of the viewed month against that month's
+    # goal - see "A buffer below its goal".
     reserves = reserves_of(categories, mapping)
-    reserve_rows = reserve_figures(
-        reserves,
-        {pot_id: p.available_cents for pot_id, p in pots.items()},
-        at=None if current_or_later else month_end(month),
-    )
+    reserve_rows = reserve_figures(reserves, {pot_id: p.available_cents for pot_id, p in pots.items()}, month)
 
     # A top-level pot with subcategory pots under it groups them.
     grouping = {c.parent_id for c in categories if c.parent_id is not None and mapping[c.id] == c.id}

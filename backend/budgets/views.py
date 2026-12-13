@@ -15,7 +15,7 @@ from .conditions import ConditionError, dependents, drop_conditions_on, parse_co
 from .covering import CoverError, combine, split, split_preview
 from .defaults import set_default
 from .loan_categories import active_loans, loan_categories
-from .models import AMOUNT_KINDS, NO_RULE_KINDS, YEARLY_KINDS, Bill, BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
+from .models import AMOUNT_KINDS, BUFFER_KINDS, NO_RULE_KINDS, YEARLY_KINDS, Bill, BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
 from .envelopes import budget_money, outflow_by_category, pot_of
 from .plans import add_months
 from .summary import budgeted_categories, monthly_limits
@@ -92,6 +92,9 @@ def cover_subcategories(category):
 # A loan's payment category takes its budget from the loans - see
 # openspec/specs/bill-budgets.
 LOAN_SET = "Its loans set this budget. Change it on the loan."
+# A buffer's goal is its rule's maximum - see openspec/specs/envelopes,
+# "Buffer pots".
+BUFFER_KEEPS_ITS_RULE = "{name} is a buffer, which saves up to a goal. Unmark it as a buffer first."
 
 
 def loans_by_category():
@@ -108,7 +111,7 @@ class CategoryViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         return (
             Category.objects.select_related("parent", "condition_reserve")
-            .prefetch_related("yearly_budgets", "limits", "bills", "reserve_links__account")
+            .prefetch_related("yearly_budgets", "limits", "bills")
             .annotate(transaction_count=Count("transactions"))
         )
 
@@ -246,6 +249,8 @@ class CategoryViewSet(viewsets.ModelViewSet):
             # Only the condition changes; the rule and its amounts stay.
             set_condition(category, condition)
             return self._category_response(category)
+        if category.is_reserve and kind not in BUFFER_KINDS:
+            return Response({"detail": BUFFER_KEEPS_ITS_RULE.format(name=category.name)}, status=400)
         if kind == Kind.MANUAL:
             with transaction.atomic():
                 remove_rule(category)
@@ -333,6 +338,8 @@ class CategoryViewSet(viewsets.ModelViewSet):
             return Response({"detail": LOAN_SET}, status=400)
         if category.budget_kind == Kind.INCOME:
             return Response({"detail": f"{category.name} is Income, so it has no rule to remove."}, status=400)
+        if category.is_reserve:
+            return Response({"detail": BUFFER_KEEPS_ITS_RULE.format(name=category.name)}, status=400)
         with transaction.atomic():
             remove_rule(category)
         return self._category_response(category)

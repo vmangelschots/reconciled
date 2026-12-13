@@ -173,9 +173,8 @@ class SeedDemoTests(TestCase):
     def test_a_buffer_reserve_and_pension(self):
         self.seed()
         with household_context(Household.objects.get()):
-            buffer = Category.objects.get(name="Buffer")
-            self.assertEqual((buffer.is_reserve, buffer.reserve_goal_cents), (True, 2000000))
-            self.assertEqual([link.account.name for link in buffer.reserve_links.all()], ["Bond 2027"])
+            buffer = Category.objects.get(name="Emergency budget")
+            self.assertEqual((buffer.is_reserve, buffer.budget_kind), (True, "save_up"))
             self.assertTrue(Category.objects.get(name="Pension").counts_as_saving)
             # Spending money halves while the buffer is below its goal.
             spending = Category.objects.get(name="Spending money")
@@ -183,4 +182,4 @@ class SeedDemoTests(TestCase):
             today = date.today()
             pots = {p["category_name"]: p for p in envelope_month(today.replace(day=1), today)["pots"]}
             condition = pots["Spending money"]["rule"]["condition"]
-            self.assertEqual((condition["reserve_name"], condition["percent"]), ("Buffer", 50))
+            self.assertEqual((condition["reserve_name"], condition["percent"]), ("Emergency budget", 50))

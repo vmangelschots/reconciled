@@ -284,8 +284,9 @@ class BudgetTests(ForecastCase):
         goal - see "A reduced pot in the forecast"."""
         BudgetSettings.objects.update_or_create(defaults={"start_month": date(2026, 11, 1)})
         buffer = Category.objects.create(
-            name="Buffer", budget_kind=Category.BudgetKind.MANUAL, is_reserve=True, reserve_goal_cents=1000000
+            name="Buffer", budget_kind=Category.BudgetKind.SAVE_UP, is_reserve=True
         )
+        make_limit(category=buffer, limit_cents=50000, cap_cents=1000000)
         spending = self.limit("Spending money", 40000)
         spending.condition_reserve, spending.condition_percent = buffer, 50
         spending.save()

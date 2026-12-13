@@ -127,3 +127,46 @@ class EveryCategoryAPotTests(SwitchToEnvelopesTests):
         Category = apps.get_model("budgets", "Category")
         self.assertEqual(Category.objects.get(pk=self.ids["Gifts"]).budget_kind, "manual")
         self.assertTrue(Category.objects.get(pk=self.ids["Food"]).covers_subcategories)
+
+
+class BuffersWithoutGoalsOrLinksTests(TransactionTestCase):
+    """Reserves become buffers, whose goal is their rule's maximum - see
+    openspec/specs/envelopes, "Buffer pots", and the removed "A reserve's
+    linked accounts"."""
+
+    before = [("budgets", "0018_fill_rule_conditions")]
+    after = [("budgets", "0019_buffers_without_goals_or_links")]
+
+    def setUp(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        apps = executor.loader.project_state(self.before).apps
+        Household = apps.get_model("households", "Household")
+        Category = apps.get_model("budgets", "Category")
+        Account = apps.get_model("accounts", "Account")
+        ReserveAccount = apps.get_model("budgets", "ReserveAccount")
+        household = Household.objects.create(name="Home")
+
+        def category(name, kind, **fields):
+            return Category.objects.create(household=household, name=name, budget_kind=kind, **fields)
+
+        buffer = category("Buffer", "save_up", is_reserve=True, reserve_goal_cents=2000000)
+        gifts = category("Gifts", "manual", is_reserve=True, reserve_goal_cents=50000)
+        category("Spending money", "top_up", condition_reserve=gifts, condition_percent=50)
+        category("Hobbies", "add_monthly", condition_reserve=buffer, condition_percent=0)
+        bond = Account.objects.create(household=household, name="Bond 2027", account_type="investment", starting_balance_cents=0)
+        ReserveAccount.objects.create(category=buffer, account=bond)
+
+    def tearDown(self):
+        MigrationExecutor(connection).migrate(MigrationExecutor(connection).loader.graph.leaf_nodes())
+
+    def test_reserves_without_a_maximum_become_ordinary_pots(self):
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.after)
+        Category = executor.loader.project_state(self.after).apps.get_model("budgets", "Category")
+        by_name = {c.name: c for c in Category.objects.all()}
+        self.assertTrue(by_name["Buffer"].is_reserve)
+        self.assertFalse(by_name["Gifts"].is_reserve)
+        self.assertIsNone(by_name["Spending money"].condition_reserve_id)
+        self.assertIsNone(by_name["Spending money"].condition_percent)
+        self.assertEqual(by_name["Hobbies"].condition_reserve_id, by_name["Buffer"].id)

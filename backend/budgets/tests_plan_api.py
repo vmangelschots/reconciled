@@ -566,7 +566,7 @@ class ConditionInPlansTests(PlanApiCase):
     def setUp(self):
         super().setUp()
         BudgetSettings.objects.filter(pk=1).update(start_month=date(2026, 11, 1))
-        buffer = Category.objects.create(name="Buffer", is_reserve=True, reserve_goal_cents=1000000)
+        buffer = Category.objects.create(name="Buffer", budget_kind="save_up", is_reserve=True)
         self.spending = Category.objects.create(name="Spending money")
         make_limit(category=self.spending, limit_cents=40000)
         self.spending.refresh_from_db()

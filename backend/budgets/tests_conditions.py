@@ -15,7 +15,7 @@ from transactions.models import Transaction
 
 from budgets.fixtures import make_limit
 
-from .models import BudgetSettings, Category, CategoryLimit, PotFill, ReserveAccount
+from .models import BudgetSettings, Category, CategoryLimit, PotFill
 
 JAN = date(2027, 1, 1)
 TODAY = date(2027, 1, 10)
@@ -31,9 +31,7 @@ class ConditionTestCase(TestCase):
         settings.start_month = JAN
         settings.save()
         self.savings = Account.objects.create(name="Spaarrekening", account_type="savings", starting_balance_cents=0)
-        self.buffer = Category.objects.create(
-            name="Buffer", budget_kind=Kind.SAVE_UP, is_reserve=True, reserve_goal_cents=1000000
-        )
+        self.buffer = Category.objects.create(name="Buffer", budget_kind=Kind.SAVE_UP, is_reserve=True)
         make_limit(category=self.buffer, limit_cents=50000, cap_cents=1000000)
         self.spending = Category.objects.create(name="Spending money", budget_kind=Kind.TOP_UP)
         make_limit(category=self.spending, limit_cents=40000)
@@ -212,12 +210,6 @@ class WhatAConditionProposesTests(ConditionProposalTestCase):
         pot = self.pot(self.spending, self.FEB)
         self.assertEqual(pot.proposal_cents, 40000)
         self.assertIsNone(pot.rule.reduced_percent)
-
-    def test_linked_accounts_count(self):
-        bond = Account.objects.create(name="Bond 2027", account_type="investment", starting_balance_cents=500000)
-        ReserveAccount.objects.create(category=self.buffer, account=bond)
-        self.fill(self.buffer, JAN, 500000)
-        self.assertEqual(self.proposal(self.spending, self.FEB), 40000)
 
     def test_the_start_month_uses_the_day_before(self):
         # Pots hold nothing before the start month, so Buffer is below its goal.

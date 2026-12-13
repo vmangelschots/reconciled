@@ -93,7 +93,7 @@ class _Budgets:
                 self.categories,
                 [p.category for p in self.pots.values()],
                 {pid: p.available_cents for pid, p in self.pots.items()},
-                None,
+                self.this_month,
             )
             if started
             else {}
