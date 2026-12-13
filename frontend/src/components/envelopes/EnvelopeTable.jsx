@@ -2,7 +2,14 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
-import { groupSums, money, potTransactionsLink, reserveCaption, transactionsLink } from "../../lib/envelopes";
+import {
+  conditionCaption,
+  groupSums,
+  money,
+  potTransactionsLink,
+  reserveCaption,
+  transactionsLink,
+} from "../../lib/envelopes";
 import { formatMoney } from "../../lib/money";
 import { monthName } from "../../lib/months";
 import { Panel } from "../ui/Panel";
@@ -42,6 +49,7 @@ function PotRow({ row, month, pending, highlight, actions }) {
   const pot = row.pot;
   const below = pot.available_cents < 0;
   const reserve = reserveCaption(pot);
+  const condition = conditionCaption(pot);
   const toFillCents = pot.proposal_cents != null ? Math.max(0, pot.proposal_cents - pot.filled_cents) : 0;
   return (
     <li
@@ -60,6 +68,12 @@ function PotRow({ row, month, pending, highlight, actions }) {
           )}
         >
           {pot.caption}
+          {condition &&
+            (condition.holds ? (
+              <span className="text-ink-secondary"> · {condition.text}</span>
+            ) : (
+              ` · ${condition.text}`
+            ))}
           {reserve && ` · ${reserve.text}`}
           {reserve?.below && <span className="text-ink-secondary"> · {reserve.below}</span>}
         </span>

@@ -42,6 +42,19 @@ export function setCategoryBudget(id, { kind, amount_cents, due, cap_cents }) {
   });
 }
 
+// Fill less while a reserve is below its goal: `condition` is
+// { reserve_id, percent }, or null to remove it. The rule and its amounts stay -
+// see specs/fill-rules, "A condition on a reserve".
+export function setCategoryCondition(id, kind, condition) {
+  return apiFetch(`/api/categories/${id}/budget/`, { method: "PUT", body: { kind, condition } });
+}
+
+// The pots that fill less while this reserve is below its goal:
+// { dependents: [{ category_id, category_name }] }.
+export function getReserveDependents(id) {
+  return apiFetch(`/api/categories/${id}/reserve/`);
+}
+
 // What removing the rule takes away, and for making it Income its fills and
 // balance: { fill_count, override_count, year_count, bill_count,
 // balance_cents }.

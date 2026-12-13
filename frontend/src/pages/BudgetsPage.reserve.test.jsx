@@ -28,7 +28,12 @@ vi.mock("../api/budgets", () => ({
 }));
 vi.mock("../api/categories", async () => {
   const actual = await vi.importActual("../api/categories");
-  return { ...actual, listCategories: vi.fn(), updateCategory: vi.fn() };
+  return {
+    ...actual,
+    listCategories: vi.fn(),
+    updateCategory: vi.fn(),
+    getReserveDependents: vi.fn().mockResolvedValue({ dependents: [] }),
+  };
 });
 const ACCOUNTS = [
   { id: 7, name: "Crelan", tier: "everyday", current_balance_cents: 320000 },

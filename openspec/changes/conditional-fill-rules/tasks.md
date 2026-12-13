@@ -38,22 +38,22 @@
 
 - [x] 3.1 Forecast: later months spread the reduced amount while the
   reserve is below its goal today.
-- [ ] 3.2 Year plans: count the full amount, and add the condition to the
+- [x] 3.2 Year plans: count the full amount, and add the condition to the
   row's caption.
 - [x] 3.3 Tests from the forecasting and year-plans scenarios.
 
 ## 4. Budgets page
 
-- [ ] 4.1 Rule editor:
+- [x] 4.1 Rule editor:
   - "Fill less while a reserve is below its goal", with a reserve picker
     and a percentage, 50% by default;
   - the no-reserve hint;
   - a toast on save.
-- [ ] 4.2 Row caption: the reduced amount with the percentage and "Buffer
+- [x] 4.2 Row caption: the reduced amount with the percentage and "Buffer
   below goal", or the muted "50% while Buffer is below goal".
-- [ ] 4.3 The reserve's sheet: a dialog listing the dependent pots before
+- [x] 4.3 The reserve's sheet: a dialog listing the dependent pots before
   it is unmarked.
-- [ ] 4.4 Frontend tests for 4.1–4.3.
+- [x] 4.4 Frontend tests for 4.1–4.3.
 
 ## 5. Backup, demo and checks
 

@@ -343,7 +343,7 @@ function SheetBody({ entry, category, month, startMonth, categories, onAutofill,
           onSaved={onSaved}
           onChanged={onChanged}
         />
-        <PotSettings category={category} isPot onSaved={onSaved} />
+        <PotSettings category={category} categories={categories} isPot onSaved={onSaved} />
         <CategoriesLink />
       </div>
     );
@@ -376,7 +376,7 @@ function SheetBody({ entry, category, month, startMonth, categories, onAutofill,
         )}
         {category && <CoverActions category={category} categories={categories} onSaved={onSaved} />}
       </div>
-      {!entry.income && <PotSettings category={category} isPot={pot != null} onSaved={onSaved} />}
+      {!entry.income && <PotSettings category={category} categories={categories} isPot={pot != null} onSaved={onSaved} />}
       <h3 className="px-5 pt-4 text-xs font-medium tracking-wide text-ink-muted uppercase">
         Transactions in {monthLabel(month)}
       </h3>

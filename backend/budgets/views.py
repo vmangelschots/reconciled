@@ -242,6 +242,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
             condition = parse_condition(category, kind, request.data.get("condition"))
         except ConditionError as exc:
             return Response({"condition": str(exc)}, status=400)
+        if has_condition and kind == category.budget_kind and "amount_cents" not in request.data:
+            # Only the condition changes; the rule and its amounts stay.
+            set_condition(category, condition)
+            return self._category_response(category)
         if kind == Kind.MANUAL:
             with transaction.atomic():
                 remove_rule(category)

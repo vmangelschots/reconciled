@@ -265,3 +265,13 @@ class ConditionInTheEnvelopesTests(ConditionProposalTestCase):
 
     def test_other_pots_have_none(self):
         self.assertIsNone(self.envelopes()["Buffer"]["rule"]["condition"])
+
+
+class ConditionOnlyTests(ConditionTestCase):
+    def test_a_save_up_pot_takes_a_condition_without_its_amounts(self):
+        holiday = Category.objects.create(name="Holiday", budget_kind=Kind.SAVE_UP)
+        make_limit(category=holiday, limit_cents=30000, cap_cents=200000)
+        response = self.set_budget(holiday, kind="save_up", condition={"reserve_id": self.buffer.id, "percent": 50})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["condition"]["percent"], 50)
+        self.assertEqual(response.json()["monthly_limits"]["cap_cents"], 200000)

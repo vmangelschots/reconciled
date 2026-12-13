@@ -71,11 +71,23 @@ export function reserveCaption(pot) {
   };
 }
 
-// The rule as a short caption under the pot's name.
+// A rule's condition for the pot's caption, or null - see specs/budget-overview,
+// "A reduced pot's caption". `holds`: it fills less this month.
+export function conditionCaption(pot) {
+  const condition = pot.rule?.condition;
+  if (!condition || !MONTHLY_KINDS.has(pot.kind)) return null;
+  return condition.holds
+    ? { text: `${condition.reserve_name} below goal`, holds: true }
+    : { text: `${condition.percent}% while ${condition.reserve_name} is below goal`, holds: false };
+}
+
+// The rule as a short caption under the pot's name. While a condition holds,
+// the amount is the reduced one, followed by its percentage.
 export function ruleCaption(pot) {
   const rule = pot.rule ?? {};
   const amount = rule.amount_cents;
   const own = rule.own_month ? "this month only" : null;
+  const pct = rule.condition?.holds ? ` (${rule.condition.percent}%)` : "";
   switch (pot.kind) {
     case "manual":
       return "No rule";
@@ -90,13 +102,13 @@ export function ruleCaption(pot) {
       );
     }
     case "top_up":
-      return amount == null ? "No amount yet" : joined(`Top up to ${money(amount)}`, own);
+      return amount == null ? "No amount yet" : joined(`Top up to ${money(amount)}${pct}`, own);
     case "add_monthly":
-      return amount == null ? "No amount yet" : joined(`Adds ${money(amount)} a month`, own);
+      return amount == null ? "No amount yet" : joined(`Adds ${money(amount)} a month${pct}`, own);
     case "save_up":
       return amount == null
         ? "No amount yet"
-        : joined(`${money(amount)} a month up to ${money(rule.cap_cents ?? 0)}`, own);
+        : joined(`${money(amount)} a month${pct} up to ${money(rule.cap_cents ?? 0)}`, own);
     case "yearly":
       if (amount == null) return "No amount this year";
       return rule.full_year_cents != null
