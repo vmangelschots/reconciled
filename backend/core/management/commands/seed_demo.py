@@ -155,6 +155,12 @@ def _seed_rows():
     )
     CategoryLimit.objects.create(category=buffer, limit_cents=50000, cap_cents=1000000)
     ReserveAccount.objects.create(category=buffer, account=bond)
+    # Spending money halves while the buffer is below its goal - see
+    # openspec/specs/fill-rules, "A condition on a reserve".
+    spending = Category.objects.create(
+        name="Spending money", budget_kind="top_up", condition_reserve=buffer, condition_percent=50
+    )
+    CategoryLimit.objects.create(category=spending, limit_cents=40000)
     pension = Category.objects.create(name="Pension", budget_kind="add_monthly", counts_as_saving=True)
     CategoryLimit.objects.create(category=pension, limit_cents=15000)
     for months_back in (1, 2):

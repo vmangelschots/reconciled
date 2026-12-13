@@ -458,7 +458,7 @@ class RestoreBackupTests(BackupTestCase):
         envelope = json.loads(self.file_content())
         for row in envelope["data"]:
             if row["model"] == "budgets.category":
-                for field in ("is_reserve", "reserve_goal_cents", "counts_as_saving"):
+                for field in ("is_reserve", "reserve_goal_cents", "counts_as_saving", "condition_reserve", "condition_percent"):
                     del row["fields"][field]
         envelope["data"] = [row for row in envelope["data"] if row["model"] != "budgets.reserveaccount"]
         envelope["migrations"]["budgets"] = "0016_every_category_a_pot"
@@ -466,6 +466,29 @@ class RestoreBackupTests(BackupTestCase):
         self.assertFalse(Category.objects.filter(is_reserve=True).exists())
         self.assertFalse(Category.objects.filter(counts_as_saving=True).exists())
         self.assertFalse(ReserveAccount.objects.exists())
+
+    def test_the_halving_rule_survives(self):
+        buffer = Category.objects.create(name="Buffer", is_reserve=True, reserve_goal_cents=1000000)
+        spending = Category.objects.create(name="Spending money", budget_kind="top_up")
+        spending.condition_reserve, spending.condition_percent = buffer, 50
+        spending.save()
+        content = self.file_content()
+        self.mess_up()
+        restore_backup(read_backup(content))
+        spending = Category.objects.get(name="Spending money")
+        self.assertEqual(spending.condition_reserve, Category.objects.get(name="Buffer"))
+        self.assertEqual(spending.condition_percent, 50)
+
+    def test_a_backup_from_before_conditions(self):
+        envelope = json.loads(self.file_content())
+        for row in envelope["data"]:
+            if row["model"] == "budgets.category":
+                for field in ("condition_reserve", "condition_percent"):
+                    del row["fields"][field]
+        envelope["migrations"]["budgets"] = "0017_reserves_and_saving"
+        restore_backup(read_backup(json.dumps(envelope)))
+        self.assertFalse(Category.objects.exclude(condition_reserve=None).exists())
+        self.assertFalse(Category.objects.exclude(condition_percent=None).exists())
 
     def test_expected_items_survive(self):
         content = self.file_content()

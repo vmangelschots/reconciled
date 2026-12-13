@@ -17,7 +17,7 @@ from households.models import Household, Membership
 from transactions.models import Transaction
 
 DEMO = "demo"
-EXPECTED = {"accounts": 5, "loans": 1, "transactions": 8, "categories": 13, "bills": 3, "limits": 5, "yearly": 2}
+EXPECTED = {"accounts": 5, "loans": 1, "transactions": 8, "categories": 14, "bills": 3, "limits": 6, "yearly": 2}
 PASSWORD = "demo-pass-123"
 
 
@@ -177,3 +177,10 @@ class SeedDemoTests(TestCase):
             self.assertEqual((buffer.is_reserve, buffer.reserve_goal_cents), (True, 2000000))
             self.assertEqual([link.account.name for link in buffer.reserve_links.all()], ["Bond 2027"])
             self.assertTrue(Category.objects.get(name="Pension").counts_as_saving)
+            # Spending money halves while the buffer is below its goal.
+            spending = Category.objects.get(name="Spending money")
+            self.assertEqual((spending.condition_reserve, spending.condition_percent), (buffer, 50))
+            today = date.today()
+            pots = {p["category_name"]: p for p in envelope_month(today.replace(day=1), today)["pots"]}
+            condition = pots["Spending money"]["rule"]["condition"]
+            self.assertEqual((condition["reserve_name"], condition["percent"]), ("Buffer", 50))

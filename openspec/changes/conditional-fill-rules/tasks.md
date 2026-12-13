@@ -57,9 +57,9 @@
 
 ## 5. Backup, demo and checks
 
-- [ ] 5.1 Back up and restore conditions, remapping the reserve. Restore
+- [x] 5.1 Back up and restore conditions, remapping the reserve. Restore
   older backups without conditions. Tests from the data-backup scenarios.
-- [ ] 5.2 Demo seed: "Spending money" at 50% while Buffer is below its
+- [x] 5.2 Demo seed: "Spending money" at 50% while Buffer is below its
   goal.
 - [ ] 5.3 Run backend and frontend tests, lint and build. On the real-data
   copy, set the condition on the household's spending money and check
