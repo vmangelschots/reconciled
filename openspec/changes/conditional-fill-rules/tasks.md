@@ -117,7 +117,7 @@
 ## 9. Demo and checks
 
 - [x] 9.1 Demo seed: the buffer without a bond link or separate goal.
-- [ ] 9.2 Run backend and frontend tests, lint and build. Check the Budgets
+- [x] 9.2 Run backend and frontend tests, lint and build. Check the Budgets
   page, a sheet, the Liquidity view and the Overview at desktop and phone
   width in the demo, and the halving on the real-data copy.
 - [x] 9.3 Update `openspec/config.yaml`'s budgeting context with buffers,

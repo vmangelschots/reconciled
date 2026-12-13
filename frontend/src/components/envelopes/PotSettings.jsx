@@ -99,7 +99,8 @@ export function PotSettings({ category, isPot, onSaved, bufferPending = false, o
           />
           {bufferPending && !category.is_reserve && (
             <p className="pl-7 text-xs text-ink-secondary">
-              A buffer saves up to a goal: save {category.name}&apos;s rule above with its maximum.
+              A buffer saves up to a goal: save {category.name.endsWith("s") ? `${category.name}'` : `${category.name}'s`}{" "}
+              rule above with its maximum.
             </p>
           )}
         </div>

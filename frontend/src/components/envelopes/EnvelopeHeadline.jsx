@@ -134,7 +134,7 @@ export function EnvelopeHeadline({ envelopes, pots, month, nowMonth, filling, on
                       />
                     )}
                     <span className="flex min-w-0 flex-col">
-                      <span className={cn("truncate text-sm", item.critical ? "text-critical" : "text-ink-primary")}>
+                      <span className={cn("text-sm", item.critical ? "text-critical" : "text-ink-primary")}>
                         {item.primary}
                       </span>
                       <span className="truncate text-xs text-ink-muted">{item.secondary}</span>
