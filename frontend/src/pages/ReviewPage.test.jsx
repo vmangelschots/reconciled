@@ -24,8 +24,20 @@ vi.mock("../api/transactions", async () => {
     confirmCategories: vi.fn(),
     categorizeUncategorized: vi.fn(),
     updateTransaction: vi.fn(),
+    linkTransfer: vi.fn(),
+    linkTransfers: vi.fn(),
   };
 });
+
+const ACCOUNTS = [
+  { id: 1, name: "Checking", loan_paid_from: null },
+  { id: 2, name: "Joint", loan_paid_from: null },
+  { id: 3, name: "Savings", loan_paid_from: null },
+  { id: 4, name: "Mortgage", loan_paid_from: 1 },
+];
+const ACCOUNT_IDS = Object.fromEntries(ACCOUNTS.map((a) => [a.name, a.id]));
+
+vi.mock("../accounts/AccountsContext", () => ({ useAccounts: () => ({ accounts: ACCOUNTS }) }));
 
 const CATEGORIES = [
   { id: 1, name: "Groceries", parent: null },
@@ -34,7 +46,7 @@ const CATEGORIES = [
 ];
 
 function row(id, date, payee, amount_cents, account = "Checking", notes = "") {
-  return { id, date, account, payee, amount_cents, notes };
+  return { id, date, account, account_id: ACCOUNT_IDS[account], payee, amount_cents, notes };
 }
 
 function group(key, payee, category, transactions, evidence = { matching: 7, total: 8 }) {
@@ -597,5 +609,92 @@ describe("ReviewPage backfill", () => {
     expect(await screen.findByText("Every transaction has a category.")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "No category yet" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Guess categories from history" })).toBeNull();
+  });
+});
+
+describe("ReviewPage transfers", () => {
+  async function openPicker(name) {
+    await userEvent.click(await screen.findByRole("button", { name }));
+    return screen.getByRole("listbox");
+  }
+
+  it("a group across two accounts offers only targets valid for both; a row offers its own", async () => {
+    transactionsApi.getReviewGroups.mockResolvedValue({ groups: [DELHAIZE], uncategorized_count: 3 });
+    renderPage();
+
+    const list = within(await openPicker("Category for Delhaize"));
+    expect(list.getByText("Transfer to")).toBeInTheDocument();
+    expect(list.getByRole("option", { name: "→ Savings" })).toBeInTheDocument();
+    expect(list.queryByRole("option", { name: "→ Checking" })).not.toBeInTheDocument();
+    expect(list.queryByRole("option", { name: "→ Joint" })).not.toBeInTheDocument();
+    // Mortgage is paid from Checking, one of the group's accounts.
+    expect(list.queryByRole("option", { name: "→ Mortgage" })).not.toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(screen.getByRole("button", { name: "Show 3" }));
+    const rowList = within(await openPicker("Category for DELHAIZE 1234 on 2026-10-02"));
+    expect(rowList.getByRole("option", { name: "→ Joint" })).toBeInTheDocument();
+    expect(rowList.getByRole("option", { name: "→ Savings" })).toBeInTheDocument();
+    expect(rowList.queryByRole("option", { name: "→ Checking" })).not.toBeInTheDocument();
+  });
+
+  it("an inflow group offers Transfer from", async () => {
+    const refund = { ...noCategoryGroup("refund", "Refund", [row(81, "2026-10-07", "REFUND", 2500)]), direction: "in" };
+    transactionsApi.getReviewGroups.mockResolvedValue({ groups: [refund], uncategorized_count: 1 });
+    renderPage();
+
+    const list = within(await openPicker("Category for Refund"));
+    expect(list.getByText("Transfer from")).toBeInTheDocument();
+    expect(list.getByRole("option", { name: "← Savings" })).toBeInTheDocument();
+  });
+
+  it("marks the whole group as transfers, then reloads so a counterpart leaves too", async () => {
+    transactionsApi.getReviewGroups
+      .mockResolvedValueOnce({ groups: [DELHAIZE, SHELL], uncategorized_count: 4 })
+      // Shell was the other side, now linked.
+      .mockResolvedValueOnce({ groups: [], uncategorized_count: 0 });
+    transactionsApi.linkTransfers.mockResolvedValue({ linked_count: 3 });
+    renderPage();
+
+    await openPicker("Category for Delhaize");
+    await userEvent.click(screen.getByRole("option", { name: "→ Savings" }));
+
+    expect(transactionsApi.linkTransfers).toHaveBeenCalledWith([61, 62, 63], 3);
+    await waitFor(() => expect(cards()).toHaveLength(0));
+    expect(transactionsApi.getReviewGroups).toHaveBeenCalledTimes(2);
+  });
+
+  it("a rejected group transfer brings the group back with the message", async () => {
+    transactionsApi.getReviewGroups.mockResolvedValue({ groups: [DELHAIZE], uncategorized_count: 3 });
+    transactionsApi.linkTransfers.mockRejectedValue(new Error("A transfer must go to a different account."));
+    renderPage();
+
+    await openPicker("Category for Delhaize");
+    await userEvent.click(screen.getByRole("option", { name: "→ Savings" }));
+
+    await screen.findByText("A transfer must go to a different account.");
+    expect(within(card("Delhaize")).getByText("3 transactions")).toBeInTheDocument();
+    expect(transactionsApi.getReviewGroups).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks one row as a transfer and keeps the rest of the group", async () => {
+    const rest = { ...CARREFOUR, transactions: CARREFOUR.transactions.filter((t) => t.id !== 12), count: 4 };
+    transactionsApi.getReviewGroups
+      .mockResolvedValueOnce({ groups: [CARREFOUR], uncategorized_count: 0 })
+      .mockResolvedValueOnce({ groups: [rest], uncategorized_count: 0 });
+    transactionsApi.linkTransfer.mockResolvedValue({});
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Show 5" }));
+
+    await openPicker("Category for CARREFOUR MARKET 0987 on 2026-10-09");
+    await userEvent.click(screen.getByRole("option", { name: "→ Savings" }));
+
+    expect(transactionsApi.linkTransfer).toHaveBeenCalledWith(12, 3);
+    await waitFor(() => expect(transactionsApi.getReviewGroups).toHaveBeenCalledTimes(2));
+    const carrefour = within(card("Carrefour Market"));
+    await waitFor(() => expect(carrefour.getByRole("button", { name: "Confirm 4" })).toBeInTheDocument());
+    // The group stays open after the reload.
+    expect(carrefour.getByRole("button", { name: "Hide" })).toBeInTheDocument();
+    expect(screen.queryByText("CARREFOUR MARKET 0987")).not.toBeInTheDocument();
   });
 });

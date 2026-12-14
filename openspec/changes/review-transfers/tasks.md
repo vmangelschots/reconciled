@@ -9,16 +9,16 @@
 
 ## 2. Frontend: shared targets helper and API
 
-- [ ] 2.1 Move the ledger's target rule to a helper (e.g. `frontend/src/lib/transfers.js`): `transferTargets(accounts, accountIds)` returns the active accounts not in `accountIds` and not a loan paid from one of them; `TransactionsPage` uses it for its rows. Unit test: one account, several accounts (intersection), the loan exclusion; the existing `TransactionsPage` tests still pass
-- [ ] 2.2 `frontend/src/api/transactions.js`: `linkTransfers(ids, accountId)` for the new endpoint
+- [x] 2.1 Move the ledger's target rule to a helper (e.g. `frontend/src/lib/transfers.js`): `transferTargets(accounts, accountIds)` returns the active accounts not in `accountIds` and not a loan paid from one of them; `TransactionsPage` uses it for its rows. Unit test: one account, several accounts (intersection), the loan exclusion; the existing `TransactionsPage` tests still pass
+- [x] 2.2 `frontend/src/api/transactions.js`: `linkTransfers(ids, accountId)` for the new endpoint
 
 ## 3. Frontend: transfers on the Review page
 
-- [ ] 3.1 `ReviewPage`: read accounts from `useAccounts()`; pass the group picker `transferAccounts` (helper over the group's row account ids), `direction={group.direction}` and `onSelectTransfer`; pass each row picker its own row's targets and handler. Test: a group across "Checking" and "Joint" offers "Savings" but neither of those; a row offers the other two; an inflow group says "Transfer from"
-- [ ] 3.2 Group transfer: same leave, focus and failure handling as `resolveGroup`, calling `linkTransfers`; on success reload the groups (keeping `expanded` by key and the chosen focus target, else the first group); on failure the group comes back with the error toast. Tests: picking "Savings" on a group of 3 calls the endpoint with its ids and the group leaves; a rejection brings it back with the message
-- [ ] 3.3 Row transfer: same as `resolveRow`, calling `linkTransfer` for the row, then the same reload. Test: one row of 4 marked as a transfer leaves, and the group shows 3
-- [ ] 3.4 Reload removes rows from other groups: test that after a transfer, a group whose row was the counterpart (absent from the reloaded response) is gone
-- [ ] 3.5 Run `npm test`, `npm run lint` and `npm run build` in `frontend/` and confirm they pass
+- [x] 3.1 `ReviewPage`: read accounts from `useAccounts()`; pass the group picker `transferAccounts` (helper over the group's row account ids), `direction={group.direction}` and `onSelectTransfer`; pass each row picker its own row's targets and handler. Test: a group across "Checking" and "Joint" offers "Savings" but neither of those; a row offers the other two; an inflow group says "Transfer from"
+- [x] 3.2 Group transfer: same leave, focus and failure handling as `resolveGroup`, calling `linkTransfers`; on success reload the groups (keeping `expanded` by key and the chosen focus target, else the first group); on failure the group comes back with the error toast. Tests: picking "Savings" on a group of 3 calls the endpoint with its ids and the group leaves; a rejection brings it back with the message
+- [x] 3.3 Row transfer: same as `resolveRow`, calling `linkTransfer` for the row, then the same reload. Test: one row of 4 marked as a transfer leaves, and the group shows 3
+- [x] 3.4 Reload removes rows from other groups: test that after a transfer, a group whose row was the counterpart (absent from the reloaded response) is gone
+- [x] 3.5 Run `npm test`, `npm run lint` and `npm run build` in `frontend/` and confirm they pass
 
 ## 4. Check in the running app
 

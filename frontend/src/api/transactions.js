@@ -26,6 +26,12 @@ export function linkTransfer(id, accountId) {
   return apiFetch(`/api/transactions/${id}/transfer/`, { method: "POST", body: { account: accountId } });
 }
 
+// Marks every one of `ids` as a transfer to/from another account, all or
+// none: the Review page's group transfer. Returns { linked_count }.
+export function linkTransfers(ids, accountId) {
+  return apiFetch("/api/transactions/transfer-many/", { method: "POST", body: { ids, account: accountId } });
+}
+
 export function unlinkTransfer(id) {
   return apiFetch(`/api/transactions/${id}/transfer/`, { method: "DELETE" });
 }
