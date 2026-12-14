@@ -120,8 +120,24 @@ def link_transfer(txn, target_account):
     # keeps a category. An external one keeps its budget side's.
     if not (txn.account.is_budget_account and not target_account.is_budget_account):
         txn.category = None
+    elif txn.category_id is not None and not txn.category_confirmed:
+        # A guess made before the row was known to be a transfer is stale;
+        # only a category the user confirmed stays.
+        txn.category = None
+        txn.category_confirmed = True
+        txn.category_source = Transaction.CategorySource.MANUAL
+        txn.category_reason = ""
     txn.transfer_counterpart = counterpart
-    txn.save(update_fields=["category", "transfer_counterpart", "updated_at"])
+    txn.save(
+        update_fields=[
+            "category",
+            "category_confirmed",
+            "category_source",
+            "category_reason",
+            "transfer_counterpart",
+            "updated_at",
+        ]
+    )
     counterpart.transfer_counterpart = txn
     counterpart.save(update_fields=["category", "transfer_counterpart", "updated_at"])
     return txn, counterpart

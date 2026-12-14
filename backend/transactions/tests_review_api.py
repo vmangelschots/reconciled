@@ -1,3 +1,5 @@
+from datetime import date
+from decimal import Decimal
 from unittest import mock
 
 from django.contrib.auth import get_user_model
@@ -6,7 +8,7 @@ from households.testing import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from accounts.models import Account
+from accounts.models import Account, Loan
 from budgets.models import Category
 
 from .models import Transaction
@@ -76,7 +78,12 @@ class ReviewApiTests(TestCase):
         self.assertEqual(carrefour["evidence"], {"matching": 7, "total": 8})
         self.assertEqual(len(carrefour["transactions"]), 3)
         self.assertEqual(
-            set(carrefour["transactions"][0]), {"id", "date", "account", "payee", "amount_cents", "notes"}
+            set(carrefour["transactions"][0]),
+            {"id", "date", "account", "account_id", "payee", "amount_cents", "notes"},
+        )
+        self.assertEqual(
+            [t["account_id"] for t in carrefour["transactions"]],
+            [self.checking.id, self.joint.id, self.checking.id],
         )
         self.assertEqual(groups[2]["evidence"], {"matching": 1, "total": 8})
 
@@ -138,7 +145,7 @@ class ReviewApiTests(TestCase):
         self.assertEqual(delhaize["accounts"], ["Checking", "Joint"])
         self.assertEqual(len(delhaize["transactions"]), 3)
         self.assertEqual(
-            set(delhaize["transactions"][0]), {"id", "date", "account", "payee", "amount_cents", "notes"}
+            set(delhaize["transactions"][0]), {"id", "date", "account", "account_id", "payee", "amount_cents", "notes"}
         )
         self.assertEqual(groups[4]["direction"], "in")
 
@@ -330,3 +337,72 @@ class ReviewApiTests(TestCase):
 
         row = self.client.get(reverse("transaction-list")).json()[0]
         self.assertEqual((row["category_confirmed"], row["category_source"]), (False, "history"))
+
+    # --- transfer-many ---
+
+    def transfer_many(self, ids, account):
+        return self.client.post(
+            reverse("transaction-transfer-many"), {"ids": ids, "account": account.id}, format="json"
+        )
+
+    def test_transfer_many_links_every_row_oldest_first(self):
+        a = self.txn("KBC SPAARREKENING", amount_cents=-20000, day=3)
+        b = self.txn("KBC SPAARREKENING", amount_cents=-20000, day=4)
+        c = self.txn("KBC SPAARREKENING", amount_cents=-20000, day=20)
+        # One +200.00 in Savings sits between the first two: only the
+        # oldest row may claim it, the next takes the other match.
+        first = self.txn("From checking", amount_cents=20000, day=4, account=self.savings)
+        second = self.txn("From checking", amount_cents=20000, day=6, account=self.savings)
+
+        response = self.transfer_many([c.id, b.id, a.id], self.savings)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"linked_count": 3})
+        for txn in (a, b, c):
+            txn.refresh_from_db()
+        self.assertEqual((a.transfer_counterpart_id, b.transfer_counterpart_id), (first.id, second.id))
+        self.assertTrue(c.transfer_counterpart.created_by_transfer)
+        self.assertEqual(c.transfer_counterpart.account, self.savings)
+
+    def test_transfer_many_is_all_or_nothing(self):
+        mine = self.txn("Move", amount_cents=-5000, day=3)
+        theirs = self.txn("Move", amount_cents=-5000, day=4, account=self.savings)
+
+        response = self.transfer_many([mine.id, theirs.id], self.savings)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("different account", str(response.json()["account"]))
+        self.assertFalse(Transaction.objects.filter(transfer_counterpart__isnull=False).exists())
+        self.assertEqual(Transaction.objects.count(), 2)
+
+    def test_transfer_many_rejects_a_loan_paid_from_a_rows_account(self):
+        house = Account.objects.create(name="Mortgage", account_type="loan", starting_balance_cents=0)
+        Loan.objects.create(
+            account=house, principal_cents=9000000, annual_rate=Decimal("2.0"), term_months=240,
+            first_payment_date=date(2026, 1, 1), paid_from=self.checking, setup_date=date(2026, 1, 1),
+        )
+        row = self.txn("Mortgage", amount_cents=-80000, day=3)
+
+        response = self.transfer_many([row.id], house)
+
+        self.assertEqual(response.status_code, 400)
+        row.refresh_from_db()
+        self.assertIsNone(row.transfer_counterpart_id)
+
+    def test_transfer_many_rejects_bad_input(self):
+        row = self.txn("Move", amount_cents=-5000)
+        url = reverse("transaction-transfer-many")
+        self.assertEqual(self.client.post(url, {"ids": [], "account": self.savings.id}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(url, {"ids": ["x"], "account": self.savings.id}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(url, {"ids": [row.id], "account": 999999}, format="json").status_code, 400)
+        self.assertEqual(self.transfer_many([row.id, 999999], self.savings).status_code, 400)
+
+    def test_a_linked_counterpart_leaves_review(self):
+        mine = self.txn("Move", amount_cents=-20000, day=3)
+        self.txn("Move in", amount_cents=20000, day=4, account=self.savings)
+        self.assertEqual(self.client.get(reverse("transaction-review-count")).json()["count"], 2)
+
+        self.assertEqual(self.transfer_many([mine.id], self.savings).status_code, 200)
+
+        self.assertEqual(self.groups()["groups"], [])
+        self.assertEqual(self.client.get(reverse("transaction-review-count")).json()["count"], 0)

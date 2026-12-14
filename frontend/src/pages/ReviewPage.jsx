@@ -1,11 +1,14 @@
 import { Check, CheckCircle2, ChevronDown, History, Loader2, Sparkles, Tag, Tags } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { useAccounts } from "../accounts/AccountsContext";
 import { listCategories } from "../api/categories";
 import {
   categorizeUncategorized,
   confirmCategories,
   getReviewGroups,
+  linkTransfer,
+  linkTransfers,
   updateTransaction,
 } from "../api/transactions";
 import { CategoryCombobox } from "../components/CategoryCombobox";
@@ -21,6 +24,7 @@ import { aiOutcomeLines, displayReason, sourceSplit } from "../lib/categorizeOut
 import { cn } from "../lib/cn";
 import { formatDateSpan, formatShortDate } from "../lib/dates";
 import { formatMoney } from "../lib/money";
+import { transferTargets } from "../lib/transfers";
 
 // How long a resolved group or row takes to collapse; it's removed from the
 // list once both this and its save are done. Matches duration-200 below.
@@ -65,6 +69,35 @@ function isLeaving(group) {
   return group.leaving || activeRows(group).length === 0;
 }
 
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+// Whether a focus target from focusTarget() or a row is still on the page.
+function hasFocusTarget(groups, target) {
+  if (target?.kind === "row") return groups.some((g) => g.transactions.some((t) => t.id === target.id && !t.leaving));
+  return groups.some((g) => g.key === target?.key && !isLeaving(g));
+}
+
+// The reloaded groups, keeping what the page knows that the server doesn't:
+// which groups are open, and groups and rows still on their way out (a
+// save that hasn't landed yet would otherwise bring them back).
+function mergeGroups(prev, fresh) {
+  const byKey = Object.fromEntries(prev.map((g) => [g.key, g]));
+  return fresh.map((group) => {
+    const old = byKey[group.key];
+    if (!old) return toGroupState(group);
+    if (old.leaving) return old;
+    const next = toGroupState(group);
+    const oldRows = Object.fromEntries(old.transactions.map((t) => [t.id, t]));
+    return {
+      ...next,
+      expanded: old.expanded,
+      transactions: next.transactions.map((t) => (oldRows[t.id]?.leaving ? oldRows[t.id] : t)),
+    };
+  });
+}
+
 function accountsLabel(accounts) {
   if (accounts.length <= 2) return accounts.join(", ");
   return `${accounts.slice(0, 2).join(", ")} +${accounts.length - 2}`;
@@ -104,6 +137,7 @@ function Collapsible({ leaving, children }) {
 
 export function ReviewPage() {
   const toast = useToast();
+  const { accounts } = useAccounts();
   const [groups, setGroups] = useState(null);
   const [categories, setCategories] = useState([]);
   const [aiEnabled, setAiEnabled] = useState(false);
@@ -184,23 +218,52 @@ export function ReviewPage() {
     pendingFocus.current = next ? focusTarget(next) : { kind: "empty" };
   }
 
-  async function resolveGroup(group, categoryId) {
+  // After a transfer: its counterpart may have been waiting in another
+  // group, so reload rather than trust what the page holds. Waits for the
+  // leave animation; focus stays put unless its control went away.
+  async function reloadAfterTransfer(focus) {
+    await wait(LEAVE_MS);
+    let data;
+    try {
+      data = await getReviewGroups();
+    } catch {
+      return;
+    }
+    setGroups((prev) => {
+      const next = mergeGroups(prev ?? [], data.groups);
+      if (!hasFocusTarget(next, focus)) {
+        const first = next.find((g) => !isLeaving(g));
+        pendingFocus.current = first ? focusTarget(first) : { kind: "empty" };
+      }
+      return next;
+    });
+  }
+
+  function resolveGroup(group, categoryId) {
     // A no-category group has nothing to confirm, and its picker's "leave
     // uncategorized" would otherwise remove a group that is still empty.
     if (group.source === "none" && categoryId == null) return;
+    leaveGroup(group, (ids) => {
+      if (categoryId === undefined || categoryId === group.category) return confirmCategories(ids);
+      if (categoryId === null) return Promise.all(ids.map((id) => updateTransaction(id, { category: null })));
+      return confirmCategories(ids, categoryId);
+    });
+  }
+
+  function transferGroup(group, accountId) {
+    leaveGroup(group, (ids) => linkTransfers(ids, accountId), { reload: true });
+  }
+
+  async function leaveGroup(group, save, { reload = false } = {}) {
     const ids = activeRows(group).map((t) => t.id);
     focusAfterGroup(group.key);
+    const focus = pendingFocus.current;
     updateGroup(group.key, (g) => ({ ...g, leaving: true, settled: false, animDone: false, failed: false }));
     setTimeout(() => updateGroup(group.key, (g) => ({ ...g, animDone: true })), LEAVE_MS);
     try {
-      if (categoryId === undefined || categoryId === group.category) {
-        await confirmCategories(ids);
-      } else if (categoryId === null) {
-        await Promise.all(ids.map((id) => updateTransaction(id, { category: null })));
-      } else {
-        await confirmCategories(ids, categoryId);
-      }
+      await save(ids);
       updateGroup(group.key, (g) => ({ ...g, settled: true }));
+      if (reload) await reloadAfterTransfer(focus);
     } catch (e) {
       pendingFocus.current = focusTarget(group);
       updateGroup(group.key, (g) => ({ ...g, leaving: false, failed: true }));
@@ -209,7 +272,15 @@ export function ReviewPage() {
     }
   }
 
-  async function resolveRow(group, row, categoryId) {
+  function resolveRow(group, row, categoryId) {
+    leaveRow(group, row, () => updateTransaction(row.id, { category: categoryId }));
+  }
+
+  function transferRow(group, row, accountId) {
+    leaveRow(group, row, () => linkTransfer(row.id, accountId), { reload: true });
+  }
+
+  async function leaveRow(group, row, save, { reload = false } = {}) {
     const rows = activeRows(group);
     if (rows.length === 1) {
       focusAfterGroup(group.key);
@@ -218,11 +289,13 @@ export function ReviewPage() {
       const next = rows[index + 1];
       pendingFocus.current = next ? { kind: "row", id: next.id } : focusTarget(group);
     }
+    const focus = pendingFocus.current;
     updateRow(group.key, row.id, { leaving: true, settled: false, animDone: false });
     setTimeout(() => updateRow(group.key, row.id, { animDone: true }), LEAVE_MS);
     try {
-      await updateTransaction(row.id, { category: categoryId });
+      await save();
       updateRow(group.key, row.id, { settled: true });
+      if (reload) await reloadAfterTransfer(focus);
     } catch (e) {
       pendingFocus.current = { kind: "row", id: row.id };
       updateRow(group.key, row.id, { leaving: false });
@@ -319,6 +392,7 @@ export function ReviewPage() {
                 group={group}
                 categories={categories}
                 categoriesById={categoriesById}
+                accounts={accounts}
                 confirmRef={(el) => {
                   confirmRefs.current[group.key] = el;
                 }}
@@ -331,6 +405,8 @@ export function ReviewPage() {
                 onConfirm={() => resolveGroup(group)}
                 onPick={(categoryId) => resolveGroup(group, categoryId)}
                 onPickRow={(row, categoryId) => resolveRow(group, row, categoryId)}
+                onTransfer={(accountId) => transferGroup(group, accountId)}
+                onTransferRow={(row, accountId) => transferRow(group, row, accountId)}
                 onToggle={() => toggleExpanded(group.key)}
               />
             ))}
@@ -420,15 +496,22 @@ function ReviewGroup({
   group,
   categories,
   categoriesById,
+  accounts,
   confirmRef,
   pickerRef,
   rowPickerRef,
   onConfirm,
   onPick,
   onPickRow,
+  onTransfer,
+  onTransferRow,
   onToggle,
 }) {
   const rows = activeRows(group);
+  // A group's targets suit every one of its rows - see the
+  // auto-categorization spec, "A Review group offers only targets valid
+  // for every row".
+  const groupTargets = transferTargets(accounts, rows.map((t) => t.account_id));
   const total = rows.reduce((sum, t) => sum + t.amount_cents, 0);
   const category = categoriesById[group.category];
   const categoryName = category ? categoryDisplayLabel(category, categoriesById) : "this category";
@@ -507,6 +590,9 @@ function ReviewGroup({
                 categories={categories}
                 value={group.category}
                 onSelect={onPick}
+                transferAccounts={groupTargets}
+                direction={group.direction}
+                onSelectTransfer={onTransfer}
                 suggestion={isNone ? null : group.source}
                 suggestionReason={group.reason}
                 clearLabel="Leave uncategorized"
@@ -557,6 +643,9 @@ function ReviewGroup({
                           categories={categories}
                           value={group.category}
                           onSelect={(categoryId) => onPickRow(row, categoryId)}
+                          transferAccounts={transferTargets(accounts, [row.account_id])}
+                          direction={group.direction}
+                          onSelectTransfer={(accountId) => onTransferRow(row, accountId)}
                           suggestion={isNone ? null : group.source}
                           clearLabel="Leave uncategorized"
                           restoreFocusOnSelect={false}

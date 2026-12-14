@@ -33,6 +33,7 @@ import { cn } from "../lib/cn";
 import { formatShortDate } from "../lib/dates";
 import { formatMoney, formatMoneyWhole } from "../lib/money";
 import { VALUED_TYPES } from "../lib/tiers";
+import { transferTargets } from "../lib/transfers";
 
 // The plain Transactions address opens the account last opened here, or
 // the first active one. See the transactions spec.
@@ -402,12 +403,9 @@ export function TransactionsPage({ all = false }) {
     }
   }
 
-  // The account list only holds active accounts; a row can't transfer to
-  // its own account, nor to a loan whose schedule it pays - the schedule
-  // already posts the principal (see the account-transfers spec).
   // In All accounts each row goes by its own account.
-  const transferTargetsFor = (id) => accounts.filter((a) => a.id !== id && a.loan_paid_from !== id);
-  const transferTargets = transferTargetsFor(accountId);
+  const transferTargetsFor = (id) => transferTargets(accounts, [id]);
+  const pageTransferTargets = transferTargetsFor(accountId);
   const rowAccount = (t) => (all ? t.account : accountId);
   const columns = all ? 7 : 6;
   const filterChildren = filters.category != null ? childrenOf(categories, filters.category) : [];
@@ -559,7 +557,7 @@ export function TransactionsPage({ all = false }) {
         <Panel title="Add transaction">
           <TransactionForm
             categories={categories}
-            transferAccounts={transferTargets}
+            transferAccounts={pageTransferTargets}
             onSubmit={handleCreate}
             submitLabel="Add transaction"
           />

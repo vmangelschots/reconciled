@@ -13,7 +13,7 @@ from budgets.envelopes import pot_months, to_assign
 from budgets.models import BudgetSettings, Category
 from households.testing import TestCase
 
-from .categorize import assign_category
+from .categorize import assign_category, needs_review
 from .models import Transaction
 from .transfers import TransferError, link_transfer
 
@@ -80,6 +80,37 @@ class ExternalTransferTests(TestCase):
         )
         out, _ = link_transfer(txn, self.funds)
         self.assertEqual(out.category, self.investing)
+
+    def test_a_guess_does_not_survive_becoming_a_transfer(self):
+        txn = Transaction.objects.create(
+            account=self.crelan,
+            date=date(2027, 1, 5),
+            amount_cents=-20000,
+            payee="x",
+            category=self.groceries,
+            category_confirmed=False,
+            category_source=Transaction.CategorySource.HISTORY,
+            category_reason="7 of 8",
+        )
+        out, funds_side = link_transfer(txn, self.funds)
+        out.refresh_from_db()
+        self.assertEqual((out.category, out.transfer_counterpart_id), (None, funds_side.id))
+        self.assertEqual((out.category_confirmed, out.category_source, out.category_reason), (True, "manual", ""))
+        self.assertFalse(needs_review().filter(pk=out.pk).exists())
+
+    def test_a_guess_between_budget_accounts_leaves_review_too(self):
+        txn = Transaction.objects.create(
+            account=self.crelan,
+            date=date(2027, 1, 5),
+            amount_cents=-20000,
+            payee="x",
+            category=self.groceries,
+            category_confirmed=False,
+            category_source=Transaction.CategorySource.HISTORY,
+        )
+        out, _ = link_transfer(txn, self.savings)
+        self.assertIsNone(out.category)
+        self.assertFalse(needs_review().filter(pk=out.pk).exists())
 
     def test_not_in_the_spending_report(self):
         out, _ = self.transfer(self.crelan, -20000, self.funds)

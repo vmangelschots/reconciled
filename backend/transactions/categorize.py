@@ -319,6 +319,7 @@ def _add_to_group(groups, txn, normalized, outflow, category_id, source):
             "id": txn.id,
             "date": txn.date.isoformat(),
             "account": txn.account.name,
+            "account_id": txn.account_id,
             "payee": txn.payee,
             "amount_cents": txn.amount_cents,
             "notes": txn.notes,

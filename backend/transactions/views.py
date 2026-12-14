@@ -158,6 +158,30 @@ class TransactionViewSet(viewsets.ModelViewSet):
             {"transaction": self._serialized(txn.pk), "counterpart": self._serialized(counterpart.pk)}
         )
 
+    @action(detail=False, methods=["post"], url_path="transfer-many")
+    def transfer_many(self, request):
+        """POST {"ids": [...], "account": id} links each of those
+        transactions as a transfer to/from that account, oldest first, all
+        or none: the Review page's group transfer. Linking in order means
+        two rows never claim the same counterpart."""
+        ids = request.data.get("ids")
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+            return Response({"ids": ["A list of transaction ids is required."]}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            target = Account.objects.visible().get(pk=request.data.get("account"))
+        except (Account.DoesNotExist, ValueError, TypeError):
+            return Response({"account": ["Unknown account."]}, status=status.HTTP_400_BAD_REQUEST)
+        rows = list(self.get_queryset().filter(pk__in=ids).order_by("date", "id"))
+        if len(rows) != len(set(ids)):
+            return Response({"ids": ["Unknown transaction."]}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            with db_transaction.atomic():
+                for txn in rows:
+                    link_transfer(txn, target)
+        except TransferError as e:
+            return Response({"account": [str(e)]}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"linked_count": len(rows)})
+
     @action(detail=False, methods=["get"], url_path="review-groups")
     def review_groups(self, request):
         """The Review page: unconfirmed guesses and uncategorized rows
