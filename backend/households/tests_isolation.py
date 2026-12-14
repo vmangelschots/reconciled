@@ -367,6 +367,18 @@ class ForeignBodyTests(Case):
             ("post", None, f"/api/transactions/{my_txn}/transfer/", {"account": theirs["account"].pk}),
             (
                 "post",
+                "api/^transactions/transfer-many/$",
+                "/api/transactions/transfer-many/",
+                {"ids": [my_txn], "account": theirs["account"].pk},
+            ),
+            (
+                "post",
+                "api/^transactions/transfer-many/$",
+                "/api/transactions/transfer-many/",
+                {"ids": [theirs["txn"].pk], "account": mine["account"].pk},
+            ),
+            (
+                "post",
                 "api/^transactions/confirm-categories/$",
                 "/api/transactions/confirm-categories/",
                 {"ids": [theirs["txn"].pk]},
