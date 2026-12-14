@@ -9,6 +9,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from accounts.models import Account
+from budgets.fixtures import make_limit
 from budgets.envelopes import money_split, month_end_splits, pot_of, reserves_of
 from budgets.models import BudgetSettings, Category, CategoryLimit, IncomeLine, PotFill, YearPlan
 from budgets.summary import budgeted_categories
@@ -97,7 +98,8 @@ class FreeMoneyTests(LiquidityTestCase):
         super().setUp()
         Account.objects.filter(pk=self.crelan.pk).update(starting_balance_cents=2200000)
         self.electricity = Category.objects.create(name="Electricity")
-        self.buffer = Category.objects.create(name="Buffer", is_reserve=True, reserve_goal_cents=2000000)
+        self.buffer = Category.objects.create(name="Buffer", budget_kind="save_up", is_reserve=True)
+        make_limit(category=self.buffer, limit_cents=50000, cap_cents=2000000)
         self.fill(self.electricity, JAN, 600000)
         self.fill(self.buffer, JAN, 1400000)
 
@@ -119,12 +121,11 @@ class FreeMoneyTests(LiquidityTestCase):
         self.assertEqual([r["month"] for r in body["free"]["months"]], ["2027-01", "2027-02", "2027-03"])
         self.assertEqual(body["free"]["start_month"], "2027-01")
 
-    def test_the_reserves(self):
-        bond = Account.objects.create(name="Bond 2027", account_type="investment", starting_balance_cents=600000)
-        self.buffer.reserve_links.create(account=bond)
+    def test_the_buffers(self):
         reserve = self.get("2027-01", "2027-03")["free"]["reserves"][0]
         self.assertEqual(
-            (reserve["name"], reserve["total_cents"], reserve["below_cents"]), ("Buffer", 2000000, 0)
+            (reserve["name"], reserve["goal_cents"], reserve["total_cents"], reserve["below_cents"]),
+            ("Buffer", 2000000, 1400000, 600000),
         )
 
     def test_month_ends_match_a_pass_per_month(self):

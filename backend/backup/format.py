@@ -19,7 +19,8 @@ FORMAT_VERSION and add a converter here from the previous version. Version 1 is
 from before households; its rows already are one household's. Version 3
 replaced recurring transactions with expected items (_expected_from_recurring).
 Version 4 switched budgets to envelopes (_envelopes_from_limits). Version 5
-made every category a pot (_every_category_a_pot).
+made every category a pot (_every_category_a_pot). Version 6 made reserves
+buffers, without goals or linked accounts (_buffers_from_reserves).
 """
 
 import json
@@ -37,8 +38,8 @@ from django.utils import timezone
 from banksync.sync import household_lock
 from households.context import current_household
 
-FORMAT_VERSION = 5
-READABLE_VERSIONS = {1, 2, 3, 4, 5}
+FORMAT_VERSION = 6
+READABLE_VERSIONS = {1, 2, 3, 4, 5, 6}
 APP_MARKER = "reconciled"
 
 # Every model in the data apps is either backed up or excluded on purpose;
@@ -48,7 +49,6 @@ BACKED_UP_MODELS = [
     "accounts.Loan",
     "accounts.LoanCorrection",
     "budgets.Category",
-    "budgets.ReserveAccount",
     "budgets.CategoryLimit",
     "budgets.YearlyBudget",
     "budgets.Bill",
@@ -186,6 +186,8 @@ def read_backup(content):
         data = _envelopes_from_limits(data)
     if envelope["format_version"] < 5:
         data = _every_category_a_pot(data)
+    if envelope["format_version"] < 6:
+        data = _buffers_from_reserves(data)
     labels = {model._meta.label_lower for model in backed_up_models()}
     if any(not isinstance(row, dict) or row.get("model") not in labels for row in data):
         raise BackupError(UNREADABLE)
@@ -311,6 +313,28 @@ def _every_category_a_pot(data):
     return data
 
 
+def _buffers_from_reserves(data):
+    """Version 5 -> 6: the same rule as the migration
+    budgets/0019_buffers_without_goals_or_links. Linked accounts go, and a
+    reserve whose rule has no maximum becomes an ordinary pot, with the
+    conditions on it."""
+    if not all(isinstance(row, dict) and isinstance(row.get("fields"), dict) for row in data):
+        raise BackupError(UNREADABLE)
+    data = [row for row in data if row.get("model") != "budgets.reserveaccount"]
+    categories = [row for row in data if row.get("model") == "budgets.category"]
+    gone = {
+        row.get("pk") for row in categories
+        if row["fields"].get("is_reserve") and row["fields"].get("budget_kind") not in ("save_up", "top_up")
+    }
+    for row in categories:
+        fields = row["fields"]
+        if row.get("pk") in gone:
+            fields["is_reserve"] = False
+        if fields.get("condition_reserve") in gone:
+            fields["condition_reserve"] = fields["condition_percent"] = None
+    return data
+
+
 def clear_household(household, *, keep_credentials=True):
     """Delete the bound household's rows, leaving its login and invites. Raw
     deletes, children first: signals would recompute what's being deleted, and
@@ -331,7 +355,6 @@ def clear_household(household, *, keep_credentials=True):
         ImportSession,
         get("imports.AccountImportSettings"),
         get("forecasting.ExpectedItem"),
-        get("budgets.ReserveAccount"),
         get("budgets.CategoryLimit"),
         get("budgets.YearlyBudget"),
         get("budgets.Bill"),

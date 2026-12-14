@@ -8,7 +8,7 @@ import { ChartTooltip } from "./ui/ChartTooltip";
 import { Panel } from "./ui/Panel";
 
 // The Liquidity view on Reports: is net worth growing, will there be enough
-// free money, and does the plan fit the income - see specs/liquidity-report.
+// buffer money, and does the plan fit the income - see specs/liquidity-report.
 
 const HEIGHT = 220;
 const whole = (cents) => formatMoneyWhole(cents);
@@ -23,8 +23,8 @@ const SOURCES = [
 ];
 
 const FREE_SERIES = [
-  { key: "earmarked_cents", name: "Earmarked", color: "var(--chart-series-2)" },
-  { key: "free_cents", name: "Free", color: "var(--positive)" },
+  { key: "earmarked_cents", name: "Planned", color: "var(--chart-series-2)" },
+  { key: "free_cents", name: "Buffer money", color: "var(--positive)" },
 ];
 
 // "Liquid +€300.00", or for a loan that came down "€450.97 principal paid".
@@ -107,7 +107,7 @@ function FreeTooltip({ active, payload }) {
   );
 }
 
-// "Free money +€100 since January": a rise in the positive colour, a fall
+// "Buffer money +€100 since January": a rise in the positive colour, a fall
 // in the secondary one, never critical.
 function FreeTrend({ months }) {
   if (months.length < 2) return null;
@@ -117,7 +117,7 @@ function FreeTrend({ months }) {
   const since = first.month.slice(0, 4) === last.month.slice(0, 4) ? monthName(first.month) : monthLabel(first.month);
   return (
     <p className={cn("text-sm font-medium", change > 0 ? "text-positive" : "text-ink-secondary")}>
-      Free money {signedWhole(change)} since {since}
+      Buffer money {signedWhole(change)} since {since}
     </p>
   );
 }
@@ -126,8 +126,8 @@ function Reserves({ reserves }) {
   if (reserves.length === 0) return null;
   return (
     <div className="flex flex-col gap-1">
-      <h3 className="text-xs font-medium tracking-wide text-ink-muted uppercase">Reserves</h3>
-      <ul className="flex flex-col gap-1" aria-label="Reserves">
+      <h3 className="text-xs font-medium tracking-wide text-ink-muted uppercase">Buffers</h3>
+      <ul className="flex flex-col gap-1" aria-label="Buffers">
         {reserves.map((r) => (
           <li key={r.category_id} className="num text-sm text-ink-primary">
             {r.name} {whole(r.total_cents)} of {whole(r.goal_cents)}
@@ -139,7 +139,7 @@ function Reserves({ reserves }) {
   );
 }
 
-/** Earmarked and free money at each month end, its trend and the reserves. */
+/** Planned and buffer money at each month end, its trend and the buffers. */
 function FreeSection({ free, periodStart, width }) {
   const months = free.months;
   const beforeStart = periodStart < free.start_month;
@@ -181,7 +181,7 @@ function FreeSection({ free, periodStart, width }) {
     </AreaChart>
   );
   return (
-    <Panel title="Free money">
+    <Panel title="Buffer money">
       <div className="flex flex-col gap-4">
         {months.length === 0 ? (
           startNote
@@ -195,19 +195,19 @@ function FreeSection({ free, periodStart, width }) {
                 <Legend series={FREE_SERIES} />
                 <div
                   role="img"
-                  aria-label={`Free and earmarked money at each month end, ${months.length} months`}
+                  aria-label={`Buffer and planned money at each month end, ${months.length} months`}
                   className="max-w-full"
                 >
                   {width ? chart : <ResponsiveContainer width="100%" height={HEIGHT}>{chart}</ResponsiveContainer>}
                 </div>
               </>
             )}
-            <table className="w-full text-sm" aria-label="Free money per month">
+            <table className="w-full text-sm" aria-label="Buffer money per month">
               <thead>
                 <tr className="text-xs text-ink-muted">
                   <th className="py-1 text-left font-medium">Month end</th>
-                  <th className="py-1 text-right font-medium">Earmarked</th>
-                  <th className="py-1 text-right font-medium">Free</th>
+                  <th className="py-1 text-right font-medium">Planned</th>
+                  <th className="py-1 text-right font-medium">Buffer money</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -228,7 +228,7 @@ function FreeSection({ free, periodStart, width }) {
   );
 }
 
-/** The current year's plan against its income, and where free money heads. */
+/** The current year's plan against its income, and where buffer money heads. */
 function PlanSection({ plan }) {
   const year = plan.year;
   const planLink = `/budgets?view=year&year=${year}`;
@@ -245,7 +245,7 @@ function PlanSection({ plan }) {
         {plan.has_income ? (
           plan.heading_cents != null && (
             <p className={cn("text-sm font-medium", plan.heading_cents >= plan.free_cents ? "text-positive" : "text-ink-secondary")}>
-              Free money heading to {whole(plan.heading_cents)} by December
+              Buffer money heading to {whole(plan.heading_cents)} by December
             </p>
           )
         ) : (
@@ -300,7 +300,7 @@ function NeedsEnvelopes() {
     <Panel>
       <p className="text-sm text-ink-secondary">
         <Link to="/budgets" className="text-accent hover:underline">
-          Start envelopes to see your free money and plan
+          Start envelopes to see your buffer money and plan
         </Link>
       </p>
     </Panel>
@@ -308,7 +308,7 @@ function NeedsEnvelopes() {
 }
 
 /**
- * The three sections, stacked: Net worth and Free money follow the report's
+ * The three sections, stacked: Net worth and Buffer money follow the report's
  * period, This year's plan the current year. `actions` sits in the first
  * section's header (the view switch). `width` fixes the chart's width in
  * tests, where jsdom can't measure.

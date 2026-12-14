@@ -10,6 +10,10 @@ describe("year plan wording", () => {
   it("says what a row plans", () => {
     expect(planCaption({ kind: "monthly", default_cents: 60000, exceptions: { 12: 80000 } })).toBe("€600 a month · 1 month differs");
     expect(planCaption({ kind: "target", due: "03-01" })).toBe("on 1 Mar");
+    // Plans count the full amount and mention the condition.
+    expect(
+      planCaption({ kind: "top_up", default_cents: 40000, condition: { reserve_name: "Buffer", percent: 50 } }),
+    ).toBe("Top up to €400 · halved while Buffer is below goal");
     expect(planCaption({ kind: "bills", bills: [{}, {}] })).toBe("2 bills");
   });
 

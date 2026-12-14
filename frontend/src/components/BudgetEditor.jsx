@@ -8,9 +8,10 @@ import {
   setCategoryBills,
   setCategoryBudget,
   setCategoryLimit,
+  updateCategory,
 } from "../api/categories";
 import { cn } from "../lib/cn";
-import { KIND_HINT, KIND_LABEL, MONTHLY_KINDS, YEARLY_KINDS, money } from "../lib/envelopes";
+import { BUFFER_KINDS, KIND_HINT, KIND_LABEL, MONTHLY_KINDS, YEARLY_KINDS, money } from "../lib/envelopes";
 import { formatMoney } from "../lib/money";
 import { currentMonth, monthLabel, monthName } from "../lib/months";
 import { defaultInEffect } from "../lib/monthlyLimits";
@@ -100,7 +101,8 @@ export function RemoveRule({ category, onSaved, className }) {
   const [asking, setAsking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const toast = useToast();
-  if (!hasRule(category)) return null;
+  // A buffer keeps its rule: its goal is the rule's maximum.
+  if (!hasRule(category) || category.is_reserve) return null;
   const parts = ruleParts(category, true);
   const kind = category.budget_kind;
 
@@ -275,19 +277,140 @@ function verbFor(kind, cents, month) {
   return `tops up to ${amount} in ${monthName(month)}`;
 }
 
+// The shares a pot can fill while a buffer is below its goal - see
+// specs/budget-overview, "Editing a condition in the rule editor".
+const SHARES = [
+  { value: "50", label: "Half" },
+  { value: "25", label: "A quarter" },
+  { value: "0", label: "Nothing" },
+  { value: "custom", label: "Custom" },
+];
+
+function shareOf(percent) {
+  return SHARES.some((s) => s.value === String(percent)) ? String(percent) : "custom";
+}
+
+/**
+ * "While [buffer] is below its goal, fill [Half]": a monthly rule's
+ * condition, saved with the rule. `value` is { reserveId, share, custom } or
+ * null for none.
+ */
+function ConditionLine({ buffers, value, onChange }) {
+  if (value == null) {
+    return (
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="-ml-2 h-7 px-2 text-accent"
+        onClick={() => onChange({ reserveId: String(buffers[0].id), share: "50", custom: "" })}
+      >
+        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+        Fill less while a buffer is below its goal
+      </Button>
+    );
+  }
+  return (
+    <span className="flex flex-wrap items-center gap-2" aria-label="Condition">
+      While
+      <select
+        className={cn(selectClass, "min-w-28")}
+        value={value.reserveId}
+        onChange={(e) => onChange({ ...value, reserveId: e.target.value })}
+        aria-label="Buffer"
+      >
+        {buffers.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name}
+          </option>
+        ))}
+      </select>
+      is below its goal, fill
+      <select className={selectClass} value={value.share} onChange={(e) => onChange({ ...value, share: e.target.value })} aria-label="Fill">
+        {SHARES.map((share) => (
+          <option key={share.value} value={share.value}>
+            {share.label}
+          </option>
+        ))}
+      </select>
+      {value.share === "custom" && (
+        <span className="flex items-center gap-1">
+          <Input
+            inputMode="numeric"
+            value={value.custom}
+            onChange={(e) => onChange({ ...value, custom: e.target.value })}
+            aria-label="Percentage"
+            className="w-14 text-right"
+          />
+          %
+        </span>
+      )}
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="h-7 w-7 px-0 text-ink-muted"
+        onClick={() => onChange(null)}
+        aria-label="Remove the condition"
+      >
+        <X className="h-3.5 w-3.5" aria-hidden="true" />
+      </Button>
+    </span>
+  );
+}
+
+// The condition the line holds, as the API takes it, or undefined when its
+// percentage isn't 0-99.
+function conditionValue(line) {
+  if (line == null) return null;
+  const text = line.share === "custom" ? line.custom.trim() : line.share;
+  if (!/^\d{1,2}$/.test(text)) return undefined;
+  return { reserve_id: Number(line.reserveId), percent: Number(text) };
+}
+
 /**
  * A pot's rule: a picker of the rules, No rule and Income, and a sentence with the rule's fields - see
  * specs/fill-rules and specs/budgets. `amountCents` is the viewed month's
  * amount for the monthly rules (`ownMonth` when it is the month's own),
  * `bills` the viewed month's bills.
  */
-function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMonth, bills, onSaved, onCancel }) {
+function RuleEditor({
+  category,
+  month,
+  amountCents,
+  capCents,
+  ownMonth,
+  startMonth,
+  bills,
+  buffers = [],
+  markBuffer = false,
+  onSaved,
+  onCancel,
+}) {
   const initialKind = category.budget_kind ?? "manual";
-  const [kind, setKind] = useState(initialKind);
+  // Marking a pot without a maximum as a buffer starts it on Save up to -
+  // see specs/budget-overview, "Marking a buffer in the budget sheet".
+  const startKind = markBuffer && !BUFFER_KINDS.has(initialKind) ? "save_up" : initialKind;
+  const [kind, setKind] = useState(startKind);
   const yearlyAmount = category.yearly?.amount_cents;
   const [amount, setAmount] = useState(
-    centsText(MONTHLY_KINDS.has(initialKind) ? amountCents : YEARLY_KINDS.has(initialKind) ? yearlyAmount : null),
+    centsText(
+      MONTHLY_KINDS.has(initialKind) && MONTHLY_KINDS.has(startKind)
+        ? amountCents
+        : YEARLY_KINDS.has(startKind)
+          ? yearlyAmount
+          : null,
+    ),
   );
+  const saved = category.condition;
+  const initialCondition = saved
+    ? {
+        reserveId: String(saved.reserve_id),
+        share: shareOf(saved.percent),
+        custom: shareOf(saved.percent) === "custom" ? String(saved.percent) : "",
+      }
+    : null;
+  const [condition, setCondition] = useState(initialCondition);
   const [cap, setCap] = useState(centsText(capCents ?? category.monthly_limits?.cap_cents));
   // A month with its own amount is edited as that month, not the default.
   const [thisMonthOnly, setThisMonthOnly] = useState(Boolean(ownMonth) && MONTHLY_KINDS.has(initialKind));
@@ -310,6 +433,13 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
   const prorated = kind === "yearly" && startYear === thisYear && startIndex > 1 && amount !== "";
   const pastValues = viewedYear < thisYear ? historyValuesFor(category.yearly_history, viewedYear) : null;
   const februaryMax = dueMonth === "02" ? 28 : 31;
+  // A buffer's goal is its rule's maximum, so it keeps Save up to or Top up
+  // to - see specs/envelopes, "Buffer pots".
+  const bufferNeedsMaximum = category.is_reserve && !BUFFER_KINDS.has(kind);
+  const offersCondition = monthly && buffers.length > 0;
+  const conditionSent = offersCondition ? conditionValue(condition) : undefined;
+  const conditionChanged =
+    offersCondition && JSON.stringify(conditionSent) !== JSON.stringify(conditionValue(initialCondition));
 
   // Between the monthly rules the amount carries over; crossing to or from
   // a yearly one starts from that kind's own amount.
@@ -354,18 +484,32 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
           await setCategoryBudget(category.id, {
             kind,
             ...(kind === "save_up" && { amount_cents: amountCents ?? cents, cap_cents: capValue }),
+            condition: conditionSent,
           });
+        } else if (conditionChanged) {
+          await setCategoryBudget(category.id, { kind, condition: conditionSent });
         }
         await setCategoryLimit(category.id, { month, limit_cents: cents });
       } else if (monthly && kind === initialKind && kind !== "save_up") {
         await setCategoryLimit(category.id, { month: null, limit_cents: cents, in_effect: month });
+        if (conditionChanged) await setCategoryBudget(category.id, { kind, condition: conditionSent });
       } else if (monthly) {
-        await setCategoryBudget(category.id, { kind, amount_cents: cents, cap_cents: kind === "save_up" ? capValue : undefined });
+        await setCategoryBudget(category.id, {
+          kind,
+          amount_cents: cents,
+          cap_cents: kind === "save_up" ? capValue : undefined,
+          condition: conditionSent,
+        });
       } else {
         const due = kind === "target" ? `${dueMonth}-${String(dueDay).padStart(2, "0")}` : undefined;
         await setCategoryBudget(category.id, { kind, amount_cents: cents, due });
       }
-      onSaved(category.id, kind !== initialKind);
+      if (markBuffer && BUFFER_KINDS.has(kind)) {
+        await updateCategory(category.id, { is_reserve: true });
+        onSaved(category.id, kind !== initialKind, `${category.name} is a buffer now.`);
+      } else {
+        onSaved(category.id, kind !== initialKind);
+      }
     } catch (e) {
       toast.error(e.data?.detail ?? (e.data ? Object.values(e.data).flat().join(" ") : e.message));
     } finally {
@@ -438,7 +582,11 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
       toast.error("Save up to needs a maximum.");
       return;
     }
-    if (capTooLow) return;
+    if (capTooLow || bufferNeedsMaximum) return;
+    if (offersCondition && conditionSent === undefined) {
+      toast.error("Give a percentage from 0 to 99.");
+      return;
+    }
     if (kind === "target" && (!dueDay || !dueMonth)) {
       toast.error("Pick the day and month it is due.");
       return;
@@ -544,6 +692,12 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
             </Button>
           </p>
         )}
+        {offersCondition && <ConditionLine buffers={buffers} value={condition} onChange={setCondition} />}
+        {bufferNeedsMaximum && (
+          <p className="text-xs text-warning">
+            {category.name} is a buffer, which saves up to a goal. Unmark it as a buffer first.
+          </p>
+        )}
         {monthly && (
           <label className="flex items-center gap-1.5 whitespace-nowrap">
             <input type="checkbox" checked={thisMonthOnly} onChange={(e) => setThisMonthOnly(e.target.checked)} />
@@ -566,7 +720,7 @@ function RuleEditor({ category, month, amountCents, capCents, ownMonth, startMon
           <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
             Cancel
           </Button>
-          <Button type="submit" size="sm" disabled={submitting || capTooLow}>
+          <Button type="submit" size="sm" disabled={submitting || capTooLow || bufferNeedsMaximum}>
             Save
           </Button>
         </span>

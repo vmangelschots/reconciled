@@ -344,7 +344,7 @@ describe("Envelopes tile", () => {
 });
 
 describe("Needs attention", () => {
-  it("Free money falling, after a lasting shortfall", async () => {
+  it("Buffer money falling, after a lasting shortfall", async () => {
     overviewApi.getOverview.mockResolvedValue(
       overview({
         attention: {
@@ -360,13 +360,13 @@ describe("Needs attention", () => {
     );
     renderPage();
     const attention = await screen.findByRole("region", { name: "Needs attention" });
-    const link = await within(attention).findByRole("link", { name: /Free money down €1,500 in 3 months/ });
+    const link = await within(attention).findByRole("link", { name: /Buffer money down €1,500 in 3 months/ });
     expect(link).toHaveAttribute("href", "/reports?view=liquidity");
     const texts = within(attention).getAllByRole("link").map((l) => l.textContent);
-    expect(texts.findIndex((t) => t.startsWith("Free money"))).toBe(texts.findIndex((t) => t.startsWith("Short")) + 1);
+    expect(texts.findIndex((t) => t.startsWith("Buffer money"))).toBe(texts.findIndex((t) => t.startsWith("Short")) + 1);
   });
 
-  it("Free money falling without a shortfall", async () => {
+  it("Buffer money falling without a shortfall", async () => {
     overviewApi.getOverview.mockResolvedValue(
       overview({
         attention: {
@@ -382,7 +382,44 @@ describe("Needs attention", () => {
     );
     renderPage();
     const attention = await screen.findByRole("region", { name: "Needs attention" });
-    expect(await within(attention).findByRole("link", { name: /Free money down €1,500 in 3 months/ })).toBeInTheDocument();
+    expect(await within(attention).findByRole("link", { name: /Buffer money down €1,500 in 3 months/ })).toBeInTheDocument();
+  });
+
+  it("A buffer making pots fill less, after buffer money falling", async () => {
+    overviewApi.getOverview.mockResolvedValue(
+      overview({
+        attention: {
+          review_count: 0,
+          uncategorized_count: 0,
+          shortfall: { amount_cents: 31000, months: 2 },
+          free_falling: { amount_cents: 150000, months: 3 },
+          buffers_holding: [
+            {
+              category_id: 9,
+              category_name: "Emergency budget",
+              below_cents: 300000,
+              pots: [
+                { category_id: 4, category_name: "Hobbies", percent: 0 },
+                { category_id: 2, category_name: "Spending money", percent: 50 },
+              ],
+            },
+          ],
+          below_zero: [],
+          by_date: [],
+          bills: [],
+        },
+      }),
+    );
+    renderPage();
+    const attention = await screen.findByRole("region", { name: "Needs attention" });
+    const link = await within(attention).findByRole("link", { name: /Emergency budget €3,000 below goal/ });
+    expect(link).toHaveTextContent("Emergency budget €3,000 below goal");
+    expect(link).toHaveTextContent("Hobbies paused, Spending money halved");
+    expect(link.getAttribute("href")).toMatch(/^\/budgets\?month=\d{4}-\d{2}&category=9$/);
+    const texts = within(attention).getAllByRole("link").map((l) => l.textContent);
+    expect(texts.findIndex((t) => t.startsWith("Emergency budget"))).toBe(
+      texts.findIndex((t) => t.startsWith("Buffer money")) + 1,
+    );
   });
 
   it("Everything that needs attention", async () => {

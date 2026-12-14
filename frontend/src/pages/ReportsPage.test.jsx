@@ -200,7 +200,7 @@ describe("The Liquidity view", () => {
     await userEvent.click(screen.getByRole("button", { name: "Liquidity" }));
     expect(screen.getByTestId("where")).toHaveTextContent("?view=liquidity");
     const titles = (await screen.findAllByRole("heading", { level: 2 })).map((h) => h.textContent);
-    expect(titles).toEqual(["Net worth", "Free money", "This year's plan"]);
+    expect(titles).toEqual(["Net worth", "Buffer money", "This year's plan"]);
     expect(reportsApi.getLiquidity).toHaveBeenCalledWith("2025-10", "2026-09");
   });
 

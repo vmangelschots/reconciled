@@ -23,7 +23,7 @@ from .bills import bill_rows, due_date
 from .loan_bills import loan_lines as month_loan_lines
 from .reserves import reserve_figures
 from .models import BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
-from .rules import Rule, proposal
+from .rules import Rule, proposal, reduced
 from .summary import budgeted_categories, default_in_effect, monthly_limits, subcategories_by_parent
 from .utils import month_range
 from .yearly import prorated_cents, values_for_year
@@ -196,7 +196,7 @@ def to_assign_at(start, month, mapping=None):
 def money_split(start, mapping, reserve_ids, month=None):
     """The budget money split into earmarked, free and waiting, at the end of
     `month`, or today, where later fills already count as in To assign -
-    see "Free money". Earmarked is what the non-reserve pots hold above
+    see "Buffer money". Planned money is what the non-buffer pots hold above
     zero; free is the rest of the budget money minus what waits, so a pot
     below zero lowers it and a reserve's money counts as free. Also returns
     every pot's balance at that moment."""
@@ -296,9 +296,27 @@ def reserves_of(categories, mapping):
 # --- Rules --------------------------------------------------------------------
 
 
-def rules_for(pots, month, start, loan_lines=None):
+def has_condition(pot):
+    return pot.condition_reserve_id is not None and pot.condition_percent is not None
+
+
+def reserves_below(categories, pots, balances, month):
+    """{buffer id: how far it is below its goal, 0 at or above it} for the
+    buffers the conditions of `pots` look at, with `balances` the pot
+    balances at the end of `month` (or today) and the goal `month` has - see
+    "A condition is checked at the month before"."""
+    ids = {p.condition_reserve_id for p in pots if has_condition(p)}
+    reserves = [c for c in categories if c.id in ids and c.is_reserve]
+    figures = reserve_figures(reserves, balances, month) if reserves else {}
+    return {rid: f["below_cents"] for rid, f in figures.items()}
+
+
+def rules_for(pots, month, start, loan_lines=None, below=None):
     """{pot id: Rule} for `month`. A yearly amount in the start month's
-    year is the share from the start month through December."""
+    year is the share from the start month through December. `below` is
+    {buffer id: how far below its goal}: a pot whose condition's buffer is below
+    fills its percentage of the month's amount."""
+    below = below or {}
     amounts, own = monthly_limits(month, loan_lines)
     caps = {}
     save_up = [p.id for p in pots if p.budget_kind == Kind.SAVE_UP]
@@ -330,8 +348,17 @@ def rules_for(pots, month, start, loan_lines=None):
         elif kind in (Kind.MANUAL, Kind.INCOME):
             rules[pot.id] = Rule(kind)
         else:
+            amount = amounts.get(pot.id)
+            holds = has_condition(pot) and bool(below.get(pot.condition_reserve_id)) and amount is not None
             rules[pot.id] = Rule(
-                kind, amount_cents=amounts.get(pot.id), cap_cents=caps.get(pot.id), own_month=pot.id in own
+                kind,
+                amount_cents=reduced(amount, pot.condition_percent) if holds else amount,
+                cap_cents=caps.get(pot.id),
+                own_month=pot.id in own,
+                reduced_percent=pot.condition_percent if holds else None,
+                reserve_id=pot.condition_reserve_id if holds else None,
+                full_cents=amount if holds else None,
+                reserve_below_cents=int(below[pot.condition_reserve_id]) if holds else None,
             )
     return rules
 
@@ -358,14 +385,19 @@ class PotMonth:
         return self.proposal_cents is not None and self.filled_cents < self.proposal_cents
 
 
-def pot_months(month, start, loan_lines=None):
-    """{pot id: PotMonth} for `month` (on or after the start month)."""
+def pot_months(month, start, loan_lines=None, below=None):
+    """{pot id: PotMonth} for `month` (on or after the start month). A
+    condition holds when its reserve was below its goal at the end of the
+    month before, unless `below` says otherwise (the forecast's guess)."""
     categories = list(budgeted_categories().select_related("parent"))
     mapping = pot_of(categories)
     pots = [c for c in categories if mapping[c.id] == c.id]
-    rules = rules_for(pots, month, start, loan_lines)
     before = previous_month(month)
     carry = balances_at(mapping, start, before)
+    if below is None:
+        # In the start month that is the day before it, when pots hold nothing.
+        below = reserves_below(categories, pots, carry, before)
+    rules = rules_for(pots, month, start, loan_lines, below)
     filled = fills_by_pot(start, only=month)
     spent = outflow_by_pot(mapping, month, month_range(month))
     year_start = max(start, date(month.year, 1, 1))
@@ -389,6 +421,29 @@ def pot_months(month, start, loan_lines=None):
         )
     return result
 
+
+
+def buffers_holding(pot_list):
+    """Needs attention's buffers that make pots fill less this month: each
+    with how far it was below its goal at the end of last month and its pots
+    with their percentage, by name - see openspec/specs/overview, "A buffer
+    making pots fill less needs attention"."""
+    by_buffer = {}
+    for p in pot_list:
+        if p.rule.reduced_percent is None:
+            continue
+        item = by_buffer.setdefault(
+            p.rule.reserve_id,
+            {"category_id": p.rule.reserve_id, "below_cents": p.rule.reserve_below_cents, "pots": []},
+        )
+        item["pots"].append({"category_id": p.category.id, "category_name": p.category.name, "percent": p.rule.reduced_percent})
+    names = {p.category.id: p.category.name for p in pot_list}
+    items = []
+    for item in by_buffer.values():
+        item["category_name"] = names.get(item["category_id"], "")
+        item["pots"].sort(key=lambda p: p["category_name"].lower())
+        items.append(item)
+    return sorted(items, key=lambda i: i["category_name"].lower())
 
 
 # --- The shortfall ------------------------------------------------------------
@@ -424,12 +479,12 @@ def lasting_shortfall(start, today, today_cents, mapping):
 
 
 # Free money falling at this many month ends in a row needs attention - see
-# openspec/specs/overview, "Free money falling needs attention".
+# openspec/specs/overview, "Buffer money falling needs attention".
 FALLING_MONTHS = 3
 
 
 def free_money_falling(start, today, mapping, reserve_ids):
-    """Needs attention's free money item, or None: free money lower at the
+    """Needs attention's buffer money item, or None: buffer money lower at the
     end of each of the last FALLING_MONTHS finished months than at the month
     end before, with the fall over those months. It needs one more month end
     from the start month on to compare the first with."""
@@ -488,14 +543,10 @@ def envelope_month(month, today, settings=None):
         [c for c in categories if c.budget_kind == Kind.BILLS], subcategories_by_parent(categories), month, today, loans
     )
     outflow = outflow_by_category(month, month_range(month))
-    # A reserve's total at the end of the viewed month, or today from the
-    # current month on - see "A reserve below its goal".
+    # A buffer's balance at the end of the viewed month against that month's
+    # goal - see "A buffer below its goal".
     reserves = reserves_of(categories, mapping)
-    reserve_rows = reserve_figures(
-        reserves,
-        {pot_id: p.available_cents for pot_id, p in pots.items()},
-        at=None if current_or_later else month_end(month),
-    )
+    reserve_rows = reserve_figures(reserves, {pot_id: p.available_cents for pot_id, p in pots.items()}, month)
 
     # A top-level pot with subcategory pots under it groups them.
     grouping = {c.parent_id for c in categories if c.parent_id is not None and mapping[c.id] == c.id}
@@ -510,13 +561,27 @@ def envelope_month(month, today, settings=None):
             "covers_subcategories": category.covers_subcategories,
             "groups": category.id in grouping,
             "rule": {
-                "amount_cents": pot.rule.amount_cents,
+                # The rule's own amount: the editor shows and saves it, so a
+                # condition that holds never becomes the rule's amount.
+                "amount_cents": pot.rule.full_cents if pot.rule.reduced_percent is not None else pot.rule.amount_cents,
                 "cap_cents": pot.rule.cap_cents,
                 "due_month": pot.rule.due_month,
                 "due_day": pot.rule.due_day,
                 "payments_cents": pot.rule.payments_cents,
                 "full_year_cents": pot.rule.full_year_cents,
                 "own_month": pot.rule.own_month,
+                "condition": (
+                    {
+                        "reserve_id": category.condition_reserve_id,
+                        "reserve_name": by_id[category.condition_reserve_id].name,
+                        "percent": category.condition_percent,
+                        "holds": pot.rule.reduced_percent is not None,
+                        # The reduced amount this month, while it holds.
+                        "amount_cents": pot.rule.amount_cents if pot.rule.reduced_percent is not None else None,
+                    }
+                    if has_condition(category) and category.condition_reserve_id in by_id
+                    else None
+                ),
             },
             "filled_cents": pot.filled_cents,
             "spent_cents": pot.spent_cents,
@@ -621,6 +686,7 @@ def envelope_month(month, today, settings=None):
             "free_falling": free_money_falling(start, today, mapping, {r.id for r in reserves}),
             "below_zero": below_zero,
             "by_date": by_date,
+            "buffers_holding": buffers_holding(pot_list),
             "bills": attention_bills(bill_attention_rows),
         },
     }

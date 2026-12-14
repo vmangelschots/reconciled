@@ -1,5 +1,6 @@
 // Wording and small sums for the Year view - see specs/year-plans.
 import { formatMoneyWhole as whole } from "./money";
+import { conditionWord } from "./envelopes";
 
 export const KIND_NAME = {
   top_up: "Top up to",
@@ -59,7 +60,12 @@ export function planCaption(row) {
         : row.kind === "save_up" && row.cap_cents != null
           ? `${whole(row.default_cents)} a month up to ${whole(row.cap_cents)}`
           : `${whole(row.default_cents)} a month`;
-    return `${rule}${extra}`;
+    // Plans count the full amount and only mention the condition - see
+    // specs/year-plans, "Plans count the full amount".
+    const condition = row.condition
+      ? ` · ${conditionWord(row.condition.percent)} while ${row.condition.reserve_name} is below goal`
+      : "";
+    return `${rule}${extra}${condition}`;
   }
   if (row.kind === "manual") return "No rule";
   if (row.kind === "yearly") return "a year";

@@ -11,10 +11,11 @@ from transactions.models import Transaction
 
 from . import utils
 from .bill_changes import apply_bills
+from .conditions import ConditionError, dependents, drop_conditions_on, parse_condition, set_condition
 from .covering import CoverError, combine, split, split_preview
 from .defaults import set_default
 from .loan_categories import active_loans, loan_categories
-from .models import AMOUNT_KINDS, NO_RULE_KINDS, YEARLY_KINDS, Bill, BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
+from .models import AMOUNT_KINDS, BUFFER_KINDS, NO_RULE_KINDS, YEARLY_KINDS, Bill, BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
 from .envelopes import budget_money, outflow_by_category, pot_of
 from .plans import add_months
 from .summary import budgeted_categories, monthly_limits
@@ -91,6 +92,9 @@ def cover_subcategories(category):
 # A loan's payment category takes its budget from the loans - see
 # openspec/specs/bill-budgets.
 LOAN_SET = "Its loans set this budget. Change it on the loan."
+# A buffer's goal is its rule's maximum - see openspec/specs/envelopes,
+# "Buffer pots".
+BUFFER_KEEPS_ITS_RULE = "{name} is a buffer, which saves up to a goal. Unmark it as a buffer first."
 
 
 def loans_by_category():
@@ -106,8 +110,8 @@ class CategoryViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return (
-            Category.objects.select_related("parent")
-            .prefetch_related("yearly_budgets", "limits", "bills", "reserve_links__account")
+            Category.objects.select_related("parent", "condition_reserve")
+            .prefetch_related("yearly_budgets", "limits", "bills")
             .annotate(transaction_count=Count("transactions"))
         )
 
@@ -140,7 +144,9 @@ class CategoryViewSet(viewsets.ModelViewSet):
                 },
                 status=400,
             )
-        return super().destroy(request, *args, **kwargs)
+        with transaction.atomic():
+            drop_conditions_on(category)
+            return super().destroy(request, *args, **kwargs)
 
     @action(detail=True, methods=["put"], url_path="limit")
     def set_limit(self, request, pk=None):
@@ -232,6 +238,19 @@ class CategoryViewSet(viewsets.ModelViewSet):
         kind = request.data.get("kind")
         if kind not in ALL_KINDS:
             return Response({"kind": "Must be one of: " + ", ".join(sorted(ALL_KINDS)) + "."}, status=400)
+        # A condition given with the rule replaces the pot's; without one, it
+        # stays while the kind does - see "A condition on a reserve".
+        has_condition = "condition" in request.data
+        try:
+            condition = parse_condition(category, kind, request.data.get("condition"))
+        except ConditionError as exc:
+            return Response({"condition": str(exc)}, status=400)
+        if has_condition and kind == category.budget_kind and "amount_cents" not in request.data:
+            # Only the condition changes; the rule and its amounts stay.
+            set_condition(category, condition)
+            return self._category_response(category)
+        if category.is_reserve and kind not in BUFFER_KINDS:
+            return Response({"detail": BUFFER_KEEPS_ITS_RULE.format(name=category.name)}, status=400)
         if kind == Kind.MANUAL:
             with transaction.atomic():
                 remove_rule(category)
@@ -302,6 +321,8 @@ class CategoryViewSet(viewsets.ModelViewSet):
             category.budget_kind = kind
             category.save(update_fields=["budget_kind", "updated_at"])
             cover_subcategories(category)
+            if has_condition:
+                set_condition(category, condition)
 
         return self._category_response(category)
 
@@ -317,6 +338,8 @@ class CategoryViewSet(viewsets.ModelViewSet):
             return Response({"detail": LOAN_SET}, status=400)
         if category.budget_kind == Kind.INCOME:
             return Response({"detail": f"{category.name} is Income, so it has no rule to remove."}, status=400)
+        if category.is_reserve:
+            return Response({"detail": BUFFER_KEEPS_ITS_RULE.format(name=category.name)}, status=400)
         with transaction.atomic():
             remove_rule(category)
         return self._category_response(category)
@@ -378,6 +401,16 @@ class CategoryViewSet(viewsets.ModelViewSet):
             return Response({"pots": split_preview(category)})
         except CoverError as exc:
             return Response({"detail": str(exc)}, status=400)
+
+    @action(detail=True, methods=["get"], url_path="reserve")
+    def reserve(self, request, pk=None):
+        """{dependents: [{category_id, category_name}]}: the pots that fill
+        less while this reserve is below its goal, for the dialog before
+        unmarking it - see "Unmarking a reserve that others depend on"."""
+        category = self.get_object()
+        return Response(
+            {"dependents": [{"category_id": c.id, "category_name": c.name} for c in dependents(category)]}
+        )
 
     def _category_response(self, category):
         return Response(CategorySerializer(self.get_queryset().get(pk=category.pk), context=self.get_serializer_context()).data)

@@ -152,6 +152,7 @@ def _envelope_attention(envelopes):
     return {
         "shortfall": attention.get("shortfall"),
         "free_falling": attention.get("free_falling"),
+        "buffers_holding": attention.get("buffers_holding", []),
         "below_zero": attention.get("below_zero", []),
         "by_date": attention.get("by_date", []),
         "bills": attention.get("bills", []),

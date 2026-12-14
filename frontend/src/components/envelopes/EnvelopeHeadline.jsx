@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarClock, Check } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, PiggyBank } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
 import { headlineHint, needsALook, toFill, verdictText } from "../../lib/envelopes";
@@ -123,7 +123,9 @@ export function EnvelopeHeadline({ envelopes, pots, month, nowMonth, filling, on
                     }
                     className="flex min-h-11 w-full items-center gap-3 px-5 py-1.5 text-left hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:outline-none"
                   >
-                    {item.upcoming ? (
+                    {item.kind === "buffer" ? (
+                      <PiggyBank className="h-4 w-4 shrink-0 text-ink-secondary" aria-hidden="true" />
+                    ) : item.upcoming ? (
                       <CalendarClock className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
                     ) : (
                       <AlertTriangle
@@ -132,7 +134,7 @@ export function EnvelopeHeadline({ envelopes, pots, month, nowMonth, filling, on
                       />
                     )}
                     <span className="flex min-w-0 flex-col">
-                      <span className={cn("truncate text-sm", item.critical ? "text-critical" : "text-ink-primary")}>
+                      <span className={cn("text-sm", item.critical ? "text-critical" : "text-ink-primary")}>
                         {item.primary}
                       </span>
                       <span className="truncate text-xs text-ink-muted">{item.secondary}</span>

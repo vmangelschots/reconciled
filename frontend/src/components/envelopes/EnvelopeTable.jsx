@@ -2,7 +2,13 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { cn } from "../../lib/cn";
-import { groupSums, money, potTransactionsLink, reserveCaption, transactionsLink } from "../../lib/envelopes";
+import {
+  groupSums,
+  money,
+  potTransactionsLink,
+  potLabels,
+  transactionsLink,
+} from "../../lib/envelopes";
 import { formatMoney } from "../../lib/money";
 import { monthName } from "../../lib/months";
 import { Panel } from "../ui/Panel";
@@ -38,10 +44,25 @@ function phoneRowTap(onOpen) {
 
 const NAME = "flex min-w-0 flex-col text-left hover:underline";
 
+// A small label beside a pot's name: "Buffer", "€3,200 below goal",
+// "Halved" - see specs/budget-overview, "A buffer's row".
+function PotLabel({ text, tone }) {
+  return (
+    <span
+      className={cn(
+        "shrink-0 rounded-full px-1.5 py-px text-[11px] leading-4 font-medium no-underline",
+        tone === "neutral" ? "bg-accent/15 text-accent" : "bg-surface-2 text-ink-secondary",
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
 function PotRow({ row, month, pending, highlight, actions }) {
   const pot = row.pot;
   const below = pot.available_cents < 0;
-  const reserve = reserveCaption(pot);
+  const labels = potLabels(pot);
   const toFillCents = pot.proposal_cents != null ? Math.max(0, pot.proposal_cents - pot.filled_cents) : 0;
   return (
     <li
@@ -50,8 +71,13 @@ function PotRow({ row, month, pending, highlight, actions }) {
       onClick={phoneRowTap(() => actions.open(pot.category_id))}
     >
       <Link to={potTransactionsLink(row, month)} className={cn(NAME, row.indent && "sm:pl-4")}>
-        <span className={cn("truncate text-sm", row.indent ? "text-ink-primary" : "font-medium text-ink-primary")}>
-          {pot.label}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className={cn("truncate text-sm", row.indent ? "text-ink-primary" : "font-medium text-ink-primary")}>
+            {pot.label}
+          </span>
+          {labels.map((label) => (
+            <PotLabel key={label.text} {...label} />
+          ))}
         </span>
         <span
           className={cn(
@@ -60,8 +86,6 @@ function PotRow({ row, month, pending, highlight, actions }) {
           )}
         >
           {pot.caption}
-          {reserve && ` · ${reserve.text}`}
-          {reserve?.below && <span className="text-ink-secondary"> · {reserve.below}</span>}
         </span>
       </Link>
       <span
