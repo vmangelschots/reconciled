@@ -2,10 +2,10 @@
 
 ## 1. Backend: guesses, row accounts and group transfers
 
-- [ ] 1.1 `backend/transactions/transfers.py`: in `link_transfer`, on an external transfer clear an unconfirmed category and reset the guess fields (confirmed, source manual, empty reason) as `link_pair` does; keep a confirmed category. Tests: an unconfirmed guess marked as a transfer to an investment account ends without a category and is not in `needs_review()`; a confirmed "Investing" is kept; the budget-to-budget case is unchanged
-- [ ] 1.2 `backend/transactions/categorize.py`: add `account_id` to each review row next to `account`. Test in `tests_review_api.py`: rows carry their account ids
-- [ ] 1.3 `backend/transactions/views.py`: `POST /api/transactions/transfer-many/` with `{"ids": [...], "account": id}`, linking each id oldest first via `link_transfer` in one database transaction; 400 with the message on any `TransferError`, a missing or unknown account, or a malformed id list. Tests: three rows all link (two of them to existing matches without both claiming the same one, the third with a created counterpart); one row in the target account itself → 400 and none linked; a loan paid from a row's account → 400; a linked counterpart that was uncategorized drops out of the review groups and count
-- [ ] 1.4 Run `python manage.py test transactions` and confirm it passes
+- [x] 1.1 `backend/transactions/transfers.py`: in `link_transfer`, on an external transfer clear an unconfirmed category and reset the guess fields (confirmed, source manual, empty reason) as `link_pair` does; keep a confirmed category. Tests: an unconfirmed guess marked as a transfer to an investment account ends without a category and is not in `needs_review()`; a confirmed "Investing" is kept; the budget-to-budget case is unchanged
+- [x] 1.2 `backend/transactions/categorize.py`: add `account_id` to each review row next to `account`. Test in `tests_review_api.py`: rows carry their account ids
+- [x] 1.3 `backend/transactions/views.py`: `POST /api/transactions/transfer-many/` with `{"ids": [...], "account": id}`, linking each id oldest first via `link_transfer` in one database transaction; 400 with the message on any `TransferError`, a missing or unknown account, or a malformed id list. Tests: three rows all link (two of them to existing matches without both claiming the same one, the third with a created counterpart); one row in the target account itself → 400 and none linked; a loan paid from a row's account → 400; a linked counterpart that was uncategorized drops out of the review groups and count
+- [x] 1.4 Run `python manage.py test transactions` and confirm it passes
 
 ## 2. Frontend: shared targets helper and API
 
