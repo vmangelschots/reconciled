@@ -22,7 +22,7 @@
 
 ## 4. Check in the running app
 
-- [ ] 4.1 With the demo household (run-reconciled skill), mark a "No category yet" group and a single row as transfers from Review, at desktop and phone width; confirm the rows and any counterpart leave, the Review count drops, and the ledger shows "→ <account>"
+- [x] 4.1 With the demo household (run-reconciled skill), mark a "No category yet" group and a single row as transfers from Review, at desktop and phone width; confirm the rows and any counterpart leave, the Review count drops, and the ledger shows "→ <account>"
 
 ## Workflow follow-up
 
