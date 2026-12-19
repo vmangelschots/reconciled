@@ -13,6 +13,9 @@ from accounts.models import Account, Loan
 from budgets.envelopes import envelope_month
 from budgets.models import Bill, BudgetSettings, Category, CategoryLimit, PotFill, YearlyBudget
 from core.management.commands import seed_demo
+from forecasting.expected import month_status
+from forecasting.forecast import everyday_forecast
+from forecasting.models import ExpectedItem
 from households.context import household_context
 from households.models import Household, Membership
 from transactions import loans
@@ -208,6 +211,25 @@ class SeedDemoTests(TestCase):
                 set(uncategorized().values_list("payee", flat=True)),
                 {"SumUp *Marktkraam", "Naar dagelijkse rekening", "Van spaarrekening"},
             )
+
+    def test_income_is_expected_in_the_forecast(self):
+        self.seed()
+        today = date.today()
+        month = today.replace(day=1)
+        with self.household():
+            self.assertTrue(everyday_forecast(today, 30)["has_income"])
+            items = ExpectedItem.objects.all()
+            self.assertEqual(len(items), len(seed_demo.EXPECTED_INCOME))
+            payees = {
+                "Salary Noordkade Logistics": "Noordkade Logistics NV salaris",
+                "Salary Atelier Verhulst": "Atelier Verhulst BV loon",
+                "Child benefit": "Groeipakket",
+            }
+            for item in items:
+                came = Transaction.objects.filter(payee=payees[item.name], date__gte=month).exists()
+                # A salary that came this month is received; one still to
+                # come is not recognised in the other salary's payment.
+                self.assertEqual(month_status(item, today).status == "received", came, item.name)
 
     def test_the_same_day_gives_the_same_data(self):
         self.seed()
