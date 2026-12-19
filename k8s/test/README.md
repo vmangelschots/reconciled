@@ -6,7 +6,7 @@ A permanent, publicly reachable copy of the app at
 | | |
 |---|---|
 | Login | `demo` / `demo-pass-123` |
-| Data | a demo household, replaced every night at 04:00 UTC |
+| Data | a fictional family with about four months of history, replaced every night at 04:00 UTC |
 | Namespace | `reconciled-test` on the home cluster |
 | Images | `ghcr.io/vmangelschots/reconciled-{backend,frontend}:latest` |
 | Bank sync | none, and no Enable Banking or OpenAI keys |
