@@ -25,6 +25,7 @@ from accounts.models import Account
 from backup.format import clear_household
 from budgets.fills import fill_all, set_fill
 from budgets.models import Bill, BudgetSettings, Category, CategoryLimit, YearlyBudget
+from forecasting.models import ExpectedItem
 from households.context import household_context
 from households.models import Household, Membership
 from transactions import loans, splits, transfers
@@ -287,6 +288,15 @@ RECURRING = (
     Recurring(("Bol.com",), "household_goods", "visa", -2900, day=19, spread=0.5),
 )
 
+# Expected income, recognised by its category: (name, category, day, cents),
+# as the history pays it. The salaries stay more than 25% apart, so one is
+# never recognised as the other - see openspec/specs/forecasting.
+EXPECTED_INCOME = (
+    ("Salary Noordkade Logistics", "salary", 25, 248000),
+    ("Salary Atelier Verhulst", "salary", 28, 196000),
+    ("Child benefit", "child_benefit", 9, 37240),
+)
+
 # One-offs: (months back, day, account, payee, category, cents).
 ONE_OFFS = (
     # Booked before envelopes start, so it does not weigh on the Holidays pot.
@@ -400,6 +410,10 @@ def _seed_rows(today):
     _split_receipt(add, cats, month, today)
     _mortgage(accounts, cats, history_start, today)
     _review_items(add, cats, today)
+    for name, category, day, cents in EXPECTED_INCOME:
+        ExpectedItem.objects.create(
+            name=name, direction=ExpectedItem.Direction.IN, amount_cents=cents, day=day, category=cats[category]
+        )
 
     # Envelopes started three months back, each month filled as its rules
     # propose - see openspec/specs/demo-environment.
