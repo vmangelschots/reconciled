@@ -50,7 +50,8 @@ the command runs, for a fictional family: income each month, bills paid around
 their day, everyday spending whose amounts vary, and moves between the
 household's own accounts. It SHALL show linked transfers, a split transaction,
 a tab with money lent and repaid, loan installments matched to the loan's
-schedule, and recent transactions waiting in Review.
+schedule, recent transactions waiting in Review, and expected income for its
+salaries and child benefit.
 
 #### Scenario: Months of history
 - **WHEN** the demo household has been seeded
@@ -67,6 +68,12 @@ schedule, and recent transactions waiting in Review.
 - **THEN** it has at least one transfer between two of its accounts, one split
   transaction, one tab with an open balance, a loan whose due installments are
   matched to payments, and at least one transaction waiting in Review
+
+#### Scenario: Income is expected in the forecast
+- **WHEN** the demo household has been seeded
+- **THEN** its salaries and child benefit are expected items, the forecast
+  counts income as expected, and an item that already came this month is
+  not expected again until next month
 
 ### Requirement: Demo data is fictional and repeatable
 
