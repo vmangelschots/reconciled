@@ -31,12 +31,15 @@ test -d /tmp/reconciled-pw/node_modules/playwright-core || npm i -q --prefix /tm
 ## Demo database
 
 This drops and recreates `reconciled_demo` with the current branch's
-migrations. Then it seeds user `demo` / `demo-pass-123` with:
-- Crelan and Revolut;
-- savings;
-- Bills: one paid, one late, one to come;
-- a monthly and a yearly budget, and a yearly target;
-- a loan paid from Crelan.
+migrations. Then it seeds user `demo` / `demo-pass-123` with a fictional
+family and about four months of history up to today:
+- a joint and a daily current account, savings, a Visa, a pension plan, the
+  house and its mortgage (installments matched to the schedule);
+- salaries, bills paid on their day (Disney+ is late this month) and
+  everyday spending at varying amounts;
+- every pot kind, with Car maintenance the only pot below zero;
+- transfers between own accounts, a split receipt, a Neighbours tab with an
+  open balance and a few rows waiting in Review.
 
 Dates follow today. The same `seed_demo` command seeds the public demo
 environment, so what you see here matches it.

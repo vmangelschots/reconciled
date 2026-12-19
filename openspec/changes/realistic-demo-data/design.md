@@ -66,7 +66,8 @@ Category tree (rule in brackets, amounts per month unless noted):
   (Yearly €2,500, a booking paid before the start month)
 - **Savings**: Emergency budget (Save up to €400 up to €8,000, a buffer),
   Pension savings (Add each month €80, counts as saving), Spending money (Top
-  up to €300, halved while the emergency budget is below its goal)
+  up to €300, halved while the emergency budget is below its goal), Next car
+  (Save up to €300 up to €12,000)
 - **Gifts** (no rule)
 - **Home** (groups pots without a rule): Garden, Furniture
 - **Tabs** (tab group): Neighbours (money lent, partly repaid), Work expenses
@@ -113,6 +114,13 @@ months back and then `sync_loan` for today, after the payments exist. This
 keeps the seed honest: if a rule about transfers, splits or loan matching
 changes, the seed follows it instead of writing fields by hand into a state
 the app could never produce.
+
+### Money that is already set aside
+
+Salaries and starting balances would otherwise leave five figures in To
+assign. The emergency budget gets €6,400 by hand in the start month (still
+below its €8,000 goal, so Spending money stays halved), and Next car takes a
+monthly share, so To assign stays a believable few thousand.
 
 ### Review items
 
