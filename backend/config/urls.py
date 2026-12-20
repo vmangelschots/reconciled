@@ -36,4 +36,5 @@ urlpatterns = [
     path("api/", include("backup.urls")),
     path("api/", include("banksync.urls")),
     path("api/", include("mcpserver.urls")),
+    path("api/", include("sso.urls")),
 ]

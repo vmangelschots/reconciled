@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     "backup",
     "banksync",
     "mcpserver",
+    "sso",
 ]
 
 MIDDLEWARE = [
@@ -252,6 +253,38 @@ def _sync_times(value):
 
 
 BANK_SYNC_TIMES = _sync_times(os.environ.get("BANK_SYNC_TIMES", ""))
+
+
+# Single sign-on - see openspec/specs/single-sign-on. Off unless the issuer,
+# client id and client secret are all set; some but not all is a mistake
+# worth failing on. The provider's endpoints come from its discovery
+# document (sso/discovery.py), so these three are all it takes.
+_SSO_VALUES = ("OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET")
+
+
+def _sso_settings(environ):
+    values = {name: environ.get(name, "").strip() for name in _SSO_VALUES}
+    missing = [name for name, value in values.items() if not value]
+    if missing and len(missing) < len(values):
+        raise ImproperlyConfigured(f"Single sign-on needs {', '.join(missing)} too, or none of {', '.join(_SSO_VALUES)}.")
+    return {
+        **values,
+        "OIDC_ISSUER": values["OIDC_ISSUER"].rstrip("/"),
+        "SSO_ENABLED": not missing,
+        "SSO_PROVIDER_NAME": environ.get("SSO_PROVIDER_NAME", "").strip() or "Authentik",
+    }
+
+
+_sso = _sso_settings(os.environ)
+OIDC_ISSUER = _sso["OIDC_ISSUER"]
+OIDC_CLIENT_ID = _sso["OIDC_CLIENT_ID"]
+OIDC_CLIENT_SECRET = _sso["OIDC_CLIENT_SECRET"]
+SSO_ENABLED = _sso["SSO_ENABLED"]
+SSO_PROVIDER_NAME = _sso["SSO_PROVIDER_NAME"]
+
+# Where the SSO callback sends the browser back to: empty for the same
+# origin (production), http://localhost:5173 in development.
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "").rstrip("/")
 
 
 # Logging - Django's own default config only sends 500 tracebacks to
