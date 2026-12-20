@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
+import { getAuthConfig, ssoStartUrl } from "../api/auth";
 import { acceptInvite, getInvite } from "../api/household";
-import { Button } from "../components/ui/Button";
+import { Button, buttonVariants } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
 import { Label } from "../components/ui/Label";
+import { OrDivider } from "../components/ui/OrDivider";
 import { PillSwitch } from "../components/ui/PillSwitch";
 import { useToast } from "../components/ui/Toast";
+import { cn } from "../lib/cn";
 
 const GONE = "This invite link no longer works. Ask for a new one.";
 const MODES = [
@@ -27,9 +30,12 @@ function Shell({ children }) {
 // Open without signing in. See specs/households, "Accept an invite".
 export function InvitePage() {
   const { token } = useParams();
+  const [searchParams] = useSearchParams();
   const toast = useToast();
   const [invite, setInvite] = useState(null);
-  const [gone, setGone] = useState(false);
+  // Back from the provider after the invite stopped working meanwhile.
+  const [gone, setGone] = useState(searchParams.get("sso_error") === "invite-gone");
+  const [sso, setSso] = useState(null);
   const [mode, setMode] = useState("new");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -39,6 +45,9 @@ export function InvitePage() {
     getInvite(token)
       .then(setInvite)
       .catch(() => setGone(true));
+    getAuthConfig()
+      .then((config) => setSso(config.sso))
+      .catch(() => setSso(null));
   }, [token]);
 
   async function accept(event) {
@@ -83,6 +92,14 @@ export function InvitePage() {
         <p className="text-sm font-medium text-ink-primary">You're invited to join {invite.household}.</p>
         <p className="text-sm text-ink-secondary">Members see all of the household's data.</p>
       </div>
+      {invite.signed_in_as === null && sso && (
+        <>
+          <a href={ssoStartUrl({ invite: token })} className={cn(buttonVariants(), "w-full")}>
+            Join with {sso.name}
+          </a>
+          <OrDivider />
+        </>
+      )}
       <form onSubmit={accept} className="flex flex-col gap-4">
         {invite.signed_in_as === null && (
           <>
@@ -110,7 +127,11 @@ export function InvitePage() {
             </div>
           </>
         )}
-        <Button type="submit" disabled={submitting}>
+        <Button
+          type="submit"
+          variant={invite.signed_in_as === null && sso ? "outline" : "default"}
+          disabled={submitting}
+        >
           {submitting ? "Joining..." : invite.signed_in_as ? `Join as ${invite.signed_in_as}` : "Join"}
         </Button>
       </form>

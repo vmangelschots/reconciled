@@ -40,7 +40,7 @@ def _can_leave(user, household):
 def _invite_row(invite):
     return {
         "id": invite.id,
-        "created_by": invite.created_by.username if invite.created_by else None,
+        "created_by": display_name(invite.created_by) if invite.created_by else None,
         "expires_at": invite.expires_at,
     }
 
@@ -194,7 +194,7 @@ class PublicInviteView(APIView):
         return Response(
             {
                 "household": invite.household.name,
-                "signed_in_as": user.username if user.is_authenticated else None,
+                "signed_in_as": display_name(user) if user.is_authenticated else None,
                 "already_member": _is_member(user, invite.household),
             }
         )

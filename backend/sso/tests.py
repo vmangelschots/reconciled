@@ -459,6 +459,14 @@ class DisplayTests(Base):
         )
         self.assertTrue(household["has_password"])
 
+    def test_the_invite_page_names_a_signed_in_provider_login(self):
+        an = self.member("an")
+        ProviderIdentity.objects.create(user=an, issuer=ISSUER, subject="s", display_name="An Peeters")
+        _, token = Invite.issue(Household.objects.create(name="The Janssens household"))
+        api = APIClient()
+        api.force_login(an)
+        self.assertEqual(api.get(f"/api/invites/{token}/").data["signed_in_as"], "An Peeters")
+
     def test_a_login_without_a_password(self):
         user = User.objects.create_user("sso-0123456789ab")
         Membership.objects.create(user=user, household=self.household)

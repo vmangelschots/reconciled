@@ -22,10 +22,10 @@
 
 ## 4. Frontend
 
-- [ ] 4.1 Add `api/auth.js` with `getAuthConfig()`, show "Sign in with Authentik" on `LoginPage` when SSO is on (a link to `apiUrl("/api/auth/sso/start/?next=...")`), and show the spec's message for each `sso_error`; verify with `LoginPage` tests for SSO off (no button), on (button and href), and each error message
-- [ ] 4.2 Offer "Join with Authentik" on `InvitePage` when not signed in and SSO is on, and show `invite-gone` as the existing "no longer works" state; verify with `InvitePage` tests for SSO on and off and the error
-- [ ] 4.3 Show `name` in `HouseholdSection` members and in the `Layout` sidebar, and hide Change password when `has_password` is false; verify with component tests
-- [ ] 4.4 Run `npm test`, `npm run lint` and `npm run build` in `frontend/`; verify all pass
+- [x] 4.1 Add `api/auth.js` with `getAuthConfig()`, show "Sign in with Authentik" on `LoginPage` when SSO is on (a link to `apiUrl("/api/auth/sso/start/?next=...")`), and show the spec's message for each `sso_error`; verify with `LoginPage` tests for SSO off (no button), on (button and href), and each error message
+- [x] 4.2 Offer "Join with Authentik" on `InvitePage` when not signed in and SSO is on, and show `invite-gone` as the existing "no longer works" state; verify with `InvitePage` tests for SSO on and off and the error
+- [x] 4.3 Show `name` in `HouseholdSection` members and in the `Layout` sidebar, and hide Change password when `has_password` is false; verify with component tests
+- [x] 4.4 Run `npm test`, `npm run lint` and `npm run build` in `frontend/`; verify all pass
 
 ## 5. Deployment and docs
 

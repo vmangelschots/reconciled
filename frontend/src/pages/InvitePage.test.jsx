@@ -2,16 +2,18 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as auth from "../api/auth";
 import * as api from "../api/household";
 import { ToastProvider } from "../components/ui/Toast";
 import { InvitePage } from "./InvitePage";
 
 vi.mock("../api/household");
+vi.mock("../api/auth", async (importOriginal) => ({ ...(await importOriginal()), getAuthConfig: vi.fn() }));
 
-function renderPage() {
+function renderPage(entry = "/invite/tok") {
   return render(
     <ToastProvider>
-      <MemoryRouter initialEntries={["/invite/tok"]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/invite/:token" element={<InvitePage />} />
         </Routes>
@@ -24,6 +26,7 @@ const INVITE = { household: "The Peeters household", signed_in_as: null, already
 
 beforeEach(() => {
   vi.clearAllMocks();
+  auth.getAuthConfig.mockResolvedValue({ sso: null });
   vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
 });
 
@@ -91,5 +94,37 @@ describe("InvitePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Join" }));
     expect(await screen.findByText("That username is already taken.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Join" })).toBeEnabled();
+  });
+
+  it("offers only a username and password without a provider", async () => {
+    api.getInvite.mockResolvedValue(INVITE);
+    renderPage();
+    await screen.findByLabelText("Username");
+    await waitFor(() => expect(auth.getAuthConfig).toHaveBeenCalled());
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("offers joining through the provider", async () => {
+    auth.getAuthConfig.mockResolvedValue({ sso: { name: "Authentik" } });
+    api.getInvite.mockResolvedValue(INVITE);
+    renderPage();
+    const link = await screen.findByRole("link", { name: "Join with Authentik" });
+    expect(link).toHaveAttribute("href", "http://localhost:8000/api/auth/sso/start/?next=%2F&invite=tok");
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
+  });
+
+  it("doesn't offer the provider to a signed-in user", async () => {
+    auth.getAuthConfig.mockResolvedValue({ sso: { name: "Authentik" } });
+    api.getInvite.mockResolvedValue({ ...INVITE, signed_in_as: "An Peeters" });
+    renderPage();
+    await screen.findByRole("button", { name: "Join as An Peeters" });
+    await waitFor(() => expect(auth.getAuthConfig).toHaveBeenCalled());
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it("says the link stopped working after the provider sent them back", async () => {
+    api.getInvite.mockRejectedValue(new Error("gone"));
+    renderPage("/invite/tok?sso_error=invite-gone");
+    expect(await screen.findByText("This invite link no longer works. Ask for a new one.")).toBeInTheDocument();
   });
 });
