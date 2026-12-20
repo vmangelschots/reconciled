@@ -10,6 +10,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from sso.models import display_name
 from transactions.ai import ai_available
 
 from .context import current_household
@@ -26,6 +27,7 @@ def describe_user(request, household=None):
     household = household or current_household()
     return {
         "username": request.user.username,
+        "name": display_name(request.user),
         "household": {"id": household.pk, "name": household.name},
         "households": [{"id": h.pk, "name": h.name} for h in households_of(request.user)],
     }
@@ -38,7 +40,7 @@ def _can_leave(user, household):
 def _invite_row(invite):
     return {
         "id": invite.id,
-        "created_by": invite.created_by.username if invite.created_by else None,
+        "created_by": display_name(invite.created_by) if invite.created_by else None,
         "expires_at": invite.expires_at,
     }
 
@@ -54,12 +56,20 @@ def _pending_invites(household):
 class HouseholdView(APIView):
     def get(self, request):
         household = current_household()
-        members = household.memberships.select_related("user").order_by("user__username")
+        members = (
+            household.memberships.select_related("user")
+            .prefetch_related("user__provider_identities")
+            .order_by("user__username")
+        )
         return Response(
             {
                 "id": household.pk,
                 "name": household.name,
-                "members": [{"username": m.user.username, "you": m.user_id == request.user.pk} for m in members],
+                "members": [
+                    {"username": m.user.username, "name": display_name(m.user), "you": m.user_id == request.user.pk}
+                    for m in members
+                ],
+                "has_password": request.user.has_usable_password(),
                 "invites": [_invite_row(i) for i in _pending_invites(household)],
                 "can_leave": _can_leave(request.user, household),
                 "ai_available": ai_available(),
@@ -129,13 +139,24 @@ class InviteView(APIView):
         return Response(status=204)
 
 
-def _usable_invite(token, *, lock=False):
+def usable_invite(token, *, lock=False):
     """Every kind of bad token looks the same from outside."""
     invites = Invite.objects.select_related("household")
     if lock:
         invites = invites.select_for_update(of=("self",))
     invite = invites.filter(token_hash=invite_token_hash(str(token))).first()
     return invite if invite is not None and invite.usable else None
+
+
+def join_through(invite, user):
+    """Makes `user` a member of the invite's household and uses the invite
+    up. Call inside a transaction, with the invite locked by
+    `usable_invite(..., lock=True)`. Also used by single sign-on."""
+    now = timezone.now()
+    Membership.objects.create(user=user, household=invite.household, last_used_at=now)
+    invite.used_at = now
+    invite.used_by = user
+    invite.save(update_fields=["used_at", "used_by"])
 
 
 def _is_member(user, household):
@@ -166,14 +187,14 @@ class PublicInviteView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, token):
-        invite = _usable_invite(token)
+        invite = usable_invite(token)
         if invite is None:
             return Response({"detail": INVITE_GONE}, status=404)
         user = request.user
         return Response(
             {
                 "household": invite.household.name,
-                "signed_in_as": user.username if user.is_authenticated else None,
+                "signed_in_as": display_name(user) if user.is_authenticated else None,
                 "already_member": _is_member(user, invite.household),
             }
         )
@@ -187,7 +208,7 @@ class AcceptInviteView(APIView):
 
     @transaction.atomic
     def post(self, request, token):
-        invite = _usable_invite(token, lock=True)
+        invite = usable_invite(token, lock=True)
         if invite is None:
             return Response({"detail": INVITE_GONE}, status=404)
         if _is_member(request.user, invite.household):
@@ -208,11 +229,7 @@ class AcceptInviteView(APIView):
                 if problem:
                     return Response({"detail": problem}, status=400)
 
-        now = timezone.now()
-        Membership.objects.create(user=user, household=invite.household, last_used_at=now)
-        invite.used_at = now
-        invite.used_by = user
-        invite.save(update_fields=["used_at", "used_by"])
+        join_through(invite, user)
         if not request.user.is_authenticated:
             login(request, user, backend="django.contrib.auth.backends.ModelBackend")
         request.session[SESSION_KEY] = invite.household_id

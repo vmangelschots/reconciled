@@ -16,11 +16,12 @@ const HOUSEHOLD = {
   id: 1,
   name: "The Peeters household",
   members: [
-    { username: "ann", you: true },
-    { username: "bob", you: false },
+    { username: "ann", name: "ann", you: true },
+    { username: "sso-0123456789ab", name: "Bob Janssens", you: false },
   ],
   invites: [{ id: 9, created_by: "bob", expires_at: "2026-11-08T10:00:00Z" }],
   can_leave: false,
+  has_password: true,
   ai_available: true,
   ai_enabled: false,
 };
@@ -40,6 +41,19 @@ describe("HouseholdSection", () => {
     expect(await screen.findByText("The Peeters household")).toBeInTheDocument();
     expect(screen.getByText("ann")).toBeInTheDocument();
     expect(screen.getByText("You")).toBeInTheDocument();
+  });
+
+  it("shows members by their name, not an internal username", async () => {
+    renderIt(<HouseholdSection />);
+    expect(await screen.findByText("Bob Janssens")).toBeInTheDocument();
+    expect(screen.queryByText("sso-0123456789ab")).not.toBeInTheDocument();
+  });
+
+  it("offers no password change to a login without a password", async () => {
+    api.getHousehold.mockResolvedValue({ ...HOUSEHOLD, has_password: false });
+    renderIt(<HouseholdSection />);
+    await screen.findByText("ann");
+    expect(screen.queryByRole("button", { name: "Change password" })).not.toBeInTheDocument();
   });
 
   it("makes an invite link and shows it", async () => {

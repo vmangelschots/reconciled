@@ -67,7 +67,10 @@ class HouseholdSectionTests(Base):
         member("carl", self.janssens)
         body = self.api.get("/api/household/").json()
         self.assertEqual(body["name"], "The Peeters household")
-        self.assertEqual(body["members"], [{"username": "ann", "you": True}, {"username": "bob", "you": False}])
+        self.assertEqual(
+            body["members"],
+            [{"username": "ann", "name": "ann", "you": True}, {"username": "bob", "name": "bob", "you": False}],
+        )
 
     def test_me_lists_every_household(self):
         Membership.objects.create(user=self.ann, household=self.janssens)

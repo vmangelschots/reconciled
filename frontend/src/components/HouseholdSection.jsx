@@ -136,9 +136,11 @@ export function HouseholdSection() {
       title={household?.name ?? "Household"}
       loading={household === null}
       actions={
-        <Button variant="outline" size="sm" onClick={() => setChangingPassword(true)}>
-          Change password
-        </Button>
+        household?.has_password && (
+          <Button variant="outline" size="sm" onClick={() => setChangingPassword(true)}>
+            Change password
+          </Button>
+        )
       }
     >
       {household && (
@@ -148,7 +150,7 @@ export function HouseholdSection() {
               <ListRow
                 key={member.username}
                 icon={<User className="h-4 w-4" />}
-                primary={member.username}
+                primary={member.name ?? member.username}
                 end={member.you && <StatusBadge>You</StatusBadge>}
               />
             ))}

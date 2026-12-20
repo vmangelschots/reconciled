@@ -220,7 +220,7 @@ function Sidebar() {
         <TotalReadout />
         <HouseholdSwitcher className="px-3" />
         <div className="flex items-center gap-1 pl-3">
-          <span className="flex-1 truncate text-sm text-ink-secondary">{user?.username}</span>
+          <span className="flex-1 truncate text-sm text-ink-secondary">{user?.name ?? user?.username}</span>
           <ThemeToggle />
           <SignOutButton />
         </div>
@@ -280,7 +280,7 @@ function TabBar() {
           </nav>
           <HouseholdSwitcher className="mt-3 border-t border-border px-3 pt-3" />
           <div className="mt-3 flex items-center gap-2 border-t border-border px-3 pt-3">
-            <span className="flex-1 truncate text-sm text-ink-secondary">{user?.username}</span>
+            <span className="flex-1 truncate text-sm text-ink-secondary">{user?.name ?? user?.username}</span>
             <ThemeToggle />
             <SignOutButton withLabel />
           </div>

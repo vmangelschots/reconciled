@@ -43,6 +43,9 @@ MISSING = 999999999
 PUBLIC = {
     "api/auth/csrf/",
     "api/auth/login/",
+    "api/auth/config/",
+    "api/auth/sso/start/",
+    "api/auth/sso/callback/",
     "api/invites/<str:token>/",
     "api/invites/<str:token>/accept/",
 }

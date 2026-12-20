@@ -18,7 +18,7 @@ vi.mock('../api/bankSync', () => ({
 }))
 
 vi.mock('../auth/AuthContext', () => ({
-  useAuth: () => ({ user: { username: 'vincent' }, logout: vi.fn() }),
+  useAuth: () => ({ user: { username: 'sso-0123456789ab', name: 'An Peeters' }, logout: vi.fn() }),
 }))
 
 const ACCOUNTS = [
@@ -65,6 +65,13 @@ afterEach(() => {
 })
 
 describe('Layout navigation', () => {
+  it('names the signed-in user by their name, not an internal username', async () => {
+    mockViewport(true)
+    renderLayout()
+    expect(await screen.findByText('An Peeters')).toBeInTheDocument()
+    expect(screen.queryByText('sso-0123456789ab')).not.toBeInTheDocument()
+  })
+
   it('shows every link in the sidebar at wide viewport width, with the account balance', async () => {
     mockViewport(true)
     renderLayout()
