@@ -29,7 +29,7 @@
 
 ## 5. Deployment and docs
 
-- [ ] 5.1 Add the SSO values commented out to `k8s/examples/secret.example.yaml`, and a single sign-on section to `k8s/README.md` (Authentik provider and application, redirect URI, scopes, checking `email_verified`, setting your login's email in admin first); verify kubeconform passes on `k8s/` and `k8s/test/` has no SSO values
+- [x] 5.1 Add the SSO values commented out to `k8s/examples/secret.example.yaml`, and a single sign-on section to `k8s/README.md` (Authentik provider and application, redirect URI, scopes, checking `email_verified`, setting your login's email in admin first); verify kubeconform passes on `k8s/` and `k8s/test/` has no SSO values
 - [x] 5.2 Document `FRONTEND_URL=http://localhost:5173` for local development where the backend's env is documented; verify the documented value matches the setting's name
 
 ## 6. Integration check
