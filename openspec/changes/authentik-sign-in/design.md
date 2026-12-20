@@ -28,9 +28,20 @@ from its own manifests in `k8s/test/`, which never get provider settings.
 ## Decisions
 
 ### OIDC library: mozilla-django-oidc
-Its authentication backend and request/callback views do the state, nonce,
-code exchange and ID token signature check (RS256 against the provider's JWKS),
-and are meant to be subclassed for user lookup and post-login behaviour.
+Its authentication backend does the code exchange and the ID token signature,
+expiry and nonce checks (RS256 against the provider's JWKS), and is meant to be
+subclassed for user lookup. The subclass adds the issuer and audience checks
+the library leaves out. Its session helpers keep state, nonce and PKCE
+verifier per sign-in.
+
+Its request and callback views are not used. They log in through
+`AUTHENTICATION_BACKENDS`, and putting the provider backend there would have
+every password sign-in build it, and so fetch discovery. They also build the
+callback address from `request.is_secure()`, which says http behind the
+TLS-ending ingress. Reconciled's own start and callback views (open DRF
+views, like the other public routes) call the backend directly, send
+`X-Forwarded-Proto`-aware callback addresses, and sign in through
+`ModelBackend`.
 
 - *django-allauth*: brings its own account, email and sign-up flows, which
   clash with invite-only logins and would mostly be switched off.
@@ -46,7 +57,7 @@ settings raise `ImproperlyConfigured` naming the missing ones, so the init
 container fails and the pod never gets ready. `SSO_ENABLED` is derived.
 
 The library wants explicit endpoint settings. Rather than four more env vars,
-the subclasses override `get_settings` so the `OIDC_OP_*` values come from
+the backend subclass overrides `get_settings` so the `OIDC_OP_*` values come from
 `<issuer>/.well-known/openid-configuration`, fetched on first use and cached in
 the process. Startup never calls Authentik. A failed fetch is a failed sign-in
 ("didn't work, try again"), not a crash. Scopes: `openid email profile`.
@@ -92,8 +103,7 @@ All under `/api/auth/`, so the ingress needs no change:
 Both SSO routes answer 404 when SSO isn't configured. They are checked at
 request time, not by conditional URL patterns, so tests can switch settings.
 
-On success, the callback view (subclassing the library's) does the household
-part instead of the library's plain `auth.login`:
+On success, the callback view does the household part before signing in:
 - With an invite in the session: re-check it's usable, under the same lock as
   `AcceptInviteView`, and join it. That join logic is factored out of
   `AcceptInviteView` and shared. Then sign in with that household active. If the
@@ -138,7 +148,7 @@ The session cookie survives the round trip: the callback is a top-level GET, so
   Authentik. The application binding limits who reaches Reconciled at all.
 - [Provider session outlives sign-out: after Sign out, the button signs straight
   back in without a prompt] → Accepted, since single logout is out of scope.
-- [New dependency (`mozilla-django-oidc`, which pulls in `requests` and `josepy`)]
+- [New dependency (`mozilla-django-oidc`, which pulls in `requests`)]
   → Pinned in `requirements.txt` like the rest, and only used when configured.
 
 ## Migration Plan

@@ -34,8 +34,8 @@
 
 ## 6. Integration check
 
-- [ ] 6.1 Run `python manage.py test` in `backend/` against Postgres; verify all pass
-- [ ] 6.2 With the `run-reconciled` skill and no SSO settings, check that the sign-in page, invite page and Household section look as before and the demo login works; verify by screenshot at desktop and phone width
+- [x] 6.1 Run `python manage.py test` in `backend/` against Postgres; verify all pass
+- [x] 6.2 With the `run-reconciled` skill and no SSO settings, check that the sign-in page, invite page and Household section look as before and the demo login works; verify by screenshot at desktop and phone width
 - [ ] 6.3 With SSO settings pointing at a test provider in Authentik, sign in with an existing login (matched by email), as a new person (no-household message), and through an invite; verify each lands as the spec says
 
 ## Workflow follow-up
