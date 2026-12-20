@@ -140,6 +140,43 @@ another. A household without credentials is skipped. It uses the same image as
 the backend, so keep its tag in step when you pin one. Consent lasts about 180
 days at most banks; the Overview says when to reconnect.
 
+### Optional: single sign-on (Authentik)
+
+With an OpenID Connect provider configured, the sign-in page offers **Sign in
+with Authentik** next to the username and password, and invite pages offer
+**Join with Authentik**. Password logins keep working. Without the values
+below, nothing changes.
+
+1. In Authentik, create an **OAuth2/OpenID Provider**: client type
+   *Confidential*, redirect URI (strict)
+   `https://<your hostname>/api/auth/sso/callback/`, a **signing key** selected
+   (RS256; without one Authentik signs differently and sign-in fails), and the
+   default `openid`, `email` and `profile` scopes. Create an **Application**
+   for it, and bind the users or groups who may use Reconciled: Authentik
+   decides who gets in.
+2. Check that Authentik vouches for the email: the provider's **Preview** tab
+   must show `"email_verified": true`. If it says `false`, make a scope mapping
+   like the default email one that returns `"email_verified": True` and use it
+   instead of the default. Until then every first sign-in is refused, never
+   linked to the wrong login.
+3. Give each existing login that should sign in through Authentik the email it
+   has there, in Django admin under **Users**. Do this before signing in, or
+   Authentik creates a second, empty login for you. (If that happens, delete
+   the new login in Django admin and sign in again.)
+4. Add the issuer (Authentik's *OpenID Configuration Issuer*, e.g.
+   `https://auth.example.org/application/o/reconciled/`), client id and client
+   secret to `15-secret.yaml` as `OIDC_ISSUER`, `OIDC_CLIENT_ID` and
+   `OIDC_CLIENT_SECRET`, then restart the backend. Set all three or none: with
+   only some, the backend refuses to start. `SSO_PROVIDER_NAME` changes the
+   button's label.
+
+A first sign-in links the Authentik account to the login with the same
+verified email. Someone Reconciled doesn't know yet gets a new login without
+a household, so they see nothing until you add them in Django admin or they use
+an invite. Django admin shows each login's link under **Users** and
+**Provider identities**; delete a link there to have the next sign-in matched
+by email again. Signing out of Reconciled doesn't sign you out of Authentik.
+
 `BUDGET_APP_USERNAME` / `BUDGET_APP_PASSWORD` is the account you log in
 with. It's created on the backend's first start and never changed
 afterwards. To change the password later, run
