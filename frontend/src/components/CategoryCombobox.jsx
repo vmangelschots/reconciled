@@ -370,7 +370,7 @@ export function CategoryCombobox({
               aria-autocomplete="list"
               className="w-full rounded-sm border border-border bg-background px-2 py-1 text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none"
             />
-            <CommandList className="max-h-80 overflow-auto">
+            <CommandList className="max-h-80 overflow-auto overscroll-contain">
               {showSplit && splitFirst && splitItem}
               {showClear && trimmedQuery === "" && clearItem}
               {ranked.map((c) => {
