@@ -524,7 +524,7 @@ export function OverviewPage() {
     <section className="flex flex-col gap-6">
       {header}
 
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
         <Panel aria-label="Balance summary" loading={tileLoading} error={overviewError}>
           {data && <BalanceTile data={data} month={month} isCurrent={isCurrent} />}
         </Panel>
@@ -543,7 +543,7 @@ export function OverviewPage() {
 
       {/* DOM order is the phone order; on wide screens the side column
           (attention, tabs) moves to the right of the main one. */}
-      <div className="grid gap-4 lg:grid-cols-3 lg:items-start">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 lg:items-start">
         <div className="flex flex-col gap-4 lg:col-start-3 lg:row-start-1">
           <Panel title="Needs attention" flush loading={tileLoading} error={overviewError}>
             {data && <NeedsAttention data={data} month={month} isCurrent={isCurrent} />}
