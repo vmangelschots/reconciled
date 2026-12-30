@@ -872,6 +872,8 @@ describe("Overview bank sync", () => {
     expect(screen.getByRole("button", { name: /Bank sync/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Import" })).toBeInTheDocument();
     const calls = (api) => api.mock.calls.length;
+    // The overview only loads once the accounts have, so it can come last.
+    await waitFor(() => expect(overviewApi.getOverview).toHaveBeenCalled());
     const before = [overviewApi.getOverview, reportsApi.getCategorySpending, reportsApi.getNetWorth, tabsApi.listTabs].map(calls);
 
     act(() => setBankSync(linkedBankSync(1)));
