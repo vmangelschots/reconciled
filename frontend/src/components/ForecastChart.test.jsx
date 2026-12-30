@@ -21,6 +21,20 @@ describe("ForecastChart", () => {
     expect(screen.getByText(`Low €312 · ${formatDayMonth(line[1].date)}`)).toBeInTheDocument();
   });
 
+  it("puts the low label under its point, clear of the line", () => {
+    const line = points([184000, 90000, 184000]);
+    const { container } = render(<ForecastChart points={line} lowest={line[1]} width={720} />);
+    const dot = container.querySelector(".recharts-reference-dot-dot");
+    expect(Number(screen.getByText(/^Low/).getAttribute("y"))).toBeGreaterThan(Number(dot.getAttribute("cy")));
+  });
+
+  it("puts the low label above its point when the time axis is too close", () => {
+    const line = points([184000, 1000, 184000]);
+    const { container } = render(<ForecastChart points={line} lowest={line[1]} width={720} />);
+    const dot = container.querySelector(".recharts-reference-dot-dot");
+    expect(Number(screen.getByText(/^Low/).getAttribute("y"))).toBeLessThan(Number(dot.getAttribute("cy")));
+  });
+
   it("is critical below zero when income is expected (Running short)", () => {
     const line = points([184000, -15000]);
     render(<ForecastChart points={line} lowest={line[1]} width={720} />);

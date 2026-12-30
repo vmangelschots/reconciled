@@ -1,19 +1,23 @@
 // Pieces shared by the charts that project a balance forward: the Overview's
 // Everyday chart and the Forecast page's chart, so the two look and behave
 // alike. See openspec/specs/balance-history and forecasting.
+import { usePlotArea } from "recharts";
 import { formatMoneyWhole } from "../../lib/money";
 import { formatDayMonth } from "../../lib/yearlyBudgets";
 
 // Points closer than this to the chart's left edge get their label after
 // them, so it isn't cut off on a phone.
 const LEFT_ROOM = 160;
+// What a label under its point needs above the time axis.
+const BELOW_ROOM = 20;
 
 // A label ending at its point, so it never runs off the chart's right
-// edge - or starting at it, near the left edge.
-export function PointLabel({ viewBox, text, className }) {
+// edge - or starting at it, near the left edge. Above its point, or under it
+// when `below`.
+export function PointLabel({ viewBox, text, className, below = false }) {
   const after = viewBox.x < LEFT_ROOM;
   return (
-    <text x={viewBox.x + (after ? 8 : -8)} y={viewBox.y - 10} textAnchor={after ? "start" : "end"} className={className}>
+    <text x={viewBox.x + (after ? 8 : -8)} y={viewBox.y + (below ? 16 : -10)} textAnchor={after ? "start" : "end"} className={className}>
       {text}
     </text>
   );
@@ -50,11 +54,18 @@ export function showsLow(lowest, todayBalance) {
   return Boolean(lowest) && lowest.balance_cents < todayBalance;
 }
 
-/** "Low €312 · 27 Nov", in the critical colour below zero when `critical`. */
+/**
+ * "Low €312 · 27 Nov", in the critical colour below zero when `critical`.
+ * Under its point, where the projection never comes - or above it when the
+ * time axis is too close.
+ */
 export function LowLabel({ viewBox, lowest, critical = true }) {
+  const plot = usePlotArea();
+  const below = !plot || viewBox.y + BELOW_ROOM <= plot.y + plot.height;
   return (
     <PointLabel
       viewBox={viewBox}
+      below={below}
       text={`Low ${formatMoneyWhole(lowest.balance_cents)} · ${formatDayMonth(lowest.date)}`}
       className={critical && lowest.balance_cents < 0 ? "chart-low-label chart-low-label-critical" : "chart-low-label"}
     />

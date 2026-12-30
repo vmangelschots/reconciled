@@ -172,6 +172,11 @@
 .chart-low-label {
   fill: var(--ink-secondary);
   font-size: 11px;
+  /* An outline in the background colour, readable where a line crosses. */
+  stroke: var(--surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  paint-order: stroke;
 }
 
 .chart-low-label-critical {
