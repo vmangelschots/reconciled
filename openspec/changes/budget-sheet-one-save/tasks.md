@@ -21,8 +21,8 @@
 
 ## 4. Integration check
 
-- [ ] 4.1 Run `python manage.py test` in `backend/` against Postgres; verify all pass
-- [ ] 4.2 With the `run-reconciled` skill, at phone and desktop width, edit a Top up to pot, a Bills pot and a buffer; verify by screenshot that the name, close button and bar stay in view while scrolling, also at a phone height reduced by an on-screen keyboard, and that the saved values show after a reload
+- [x] 4.1 Run `python manage.py test` in `backend/` against Postgres; verify all pass
+- [x] 4.2 With the `run-reconciled` skill, at phone and desktop width, edit a Top up to pot, a Bills pot and a buffer; verify by screenshot that the name, close button and bar stay in view while scrolling, also at a phone height reduced by an on-screen keyboard, and that the saved values show after a reload
 
 ## Workflow follow-up
 
