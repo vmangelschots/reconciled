@@ -28,11 +28,12 @@ It exits `0` when healthy (warnings allowed), `1` when it finds problems and
 | Workloads | every Deployment has its desired replicas ready, rollouts are complete, no pod is failed or unready |
 | Public endpoints | `/` is 200, `/api/auth/me/` is 401 (backend reached), `/mcp` is 405 (routed to backend), HTTP redirects to HTTPS |
 | TLS certificate | cert-manager `Certificate` is Ready and the certificate has more than 14 days left |
-| Running versions | the commit the backend and frontend logged at startup, and whether they match |
+| Running versions | the commit the backend and frontend images were built from, and whether they match |
 | Database | `pg_isready` succeeds and the PVC is Bound |
 | Bank-sync CronJob | not suspended and it succeeded in the last 48 hours |
 | Recent warning events | the last five `type=Warning` events in the namespace |
-| Manifest drift | live resources match the YAML in `/root/cluster/argo/reconciled` (secret excluded) |
+| ArgoCD Application | `reconciled` is Synced and Healthy, with the homelab commit it last synced |
+| Manifest drift | live resources match the YAML in `/root/cluster/argo/reconciled/manifests` (secrets excluded) |
 
 Override defaults when something moves:
 
@@ -50,21 +51,24 @@ repo's `k8s/` directory, which is a generic template (see gotchas).
 |---|---|
 | Namespace | `reconciled` |
 | URL | https://reconciled.mangelschots.org |
-| Ingress | `reconciled` (class `traefik`), plus `reconciled-http` for the HTTPS redirect |
+| Ingress | `reconciled` (class `traefik`), `reconciled-http` for the HTTPS redirect, and `reconciled-admin` for `/admin`, which only the local network can open |
 | Deployments | `reconciled-backend`, `reconciled-frontend`, `postgres` (a Deployment, not a StatefulSet) |
 | Services | `reconciled-backend-svc:8000`, `reconciled-frontend-svc:80`, `postgres-svc:5432` |
 | PVC | `postgres-data`, 5Gi, `truenas-iscsi` |
 | CronJob | `bank-sync`, `30 11 * * *` UTC (daily) |
-| Manifests | `/root/cluster/argo/reconciled/*.yaml`, applied by `deploy.sh` |
+| Manifests | `/root/cluster/argo/reconciled/manifests/*.yaml`, a checkout of the `homelab2` repository |
+| ArgoCD | Application `reconciled` in `argocd`: automatic sync, prune and selfHeal |
+| Secrets | `reconciled-secrets`, `reconciled-oauth` and `bank-sync-hc`, each from a SealedSecret |
 | Images | `ghcr.io/vmangelschots/reconciled-{backend,frontend}:latest` |
 
-The `argocd` namespace still runs other apps, but there is no ArgoCD
-`Application` for reconciled anymore. It is deployed with plain
-`kubectl apply`, so drift is real drift, not an ArgoCD sync waiting to happen.
+ArgoCD applies what is pushed to `homelab2` and undoes changes made by hand
+with `kubectl`. Drift therefore usually means that the checkout on the jumpbox
+has edits that aren't pushed, is behind, or that a sync is failing: look at the
+ArgoCD section first.
 
 Expected healthy state: three pods `Running` and `1/1` (`reconciled-backend-*`,
 `reconciled-frontend-*`, `postgres-*`), plus old `bank-sync-*` pods in
-`Completed`. The backend and frontend log the same version at startup.
+`Completed`. The backend and frontend run the same version.
 
 ## The demo environment
 
@@ -83,28 +87,24 @@ at `k8s/test/`; the jumpbox copy is `/root/cluster/argo/reconciled-test/`.
   frontend, and nginx answers `/health` with `index.html` and a 200. The
   backend's real `/health` is only used by the in-cluster probes. Test the
   backend through `/api/auth/me/` (401) instead.
-- **The bank-sync schedule has drifted before.** The live CronJob runs daily
-  at 11:30 UTC and the manifest on the jumpbox says `11:30`, but the live
-  `BANK_SYNC_TIMES` ConfigMap value has said `06:30,18:30`. The app only uses
-  that value to tell members when the next sync is, so trust the CronJob's
-  actual status. If the drift check shows it, report it; don't change it
-  without being asked. The jumpbox copy has also had `BANK_SYNC_TIMES` at the
-  wrong indentation (top level, outside `data`), which makes `kubectl diff`
-  show the key as a removal; fix the indentation before applying that file.
-- **Read the version from the start of the logs.** It is one line printed
-  when the container starts, so `--tail=50` often misses it. The check uses
-  the whole log.
-- **`Completed` bank-sync pods are normal.** `successfulJobsHistoryLimit: 1`
-  keeps one around. A completed pod is not a crash.
+- **`BANK_SYNC_TIMES` is only a hint.** The app uses it to tell members when
+  the next sync is; the CronJob's own schedule decides when it runs. The two
+  have differed before, so trust the CronJob, and report a difference.
+- **Read the version from the container, not the log.** The startup line with
+  the version rotates out of the log of a long-running container. Use
+  `kubectl -n reconciled exec deploy/reconciled-frontend -- printenv APP_VERSION`.
+- **`Completed` pods are normal.** `successfulJobsHistoryLimit: 1` keeps one
+  bank-sync pod around, and replaced app pods can stay listed for weeks. A
+  completed pod is not a crash.
 - **Restart counts are cumulative.** An old restart is not an outage; look at
   the pod's age and `--previous` logs before calling it one.
 - **The repo's `k8s/` is not what runs here.** It uses an nginx ingress,
   `budget.example.com`, and resources named `backend`, `frontend` and `db`.
   Applying it to this cluster would create a second, broken copy. The live
   manifests live on the jumpbox.
-- **Never print or diff the real secret.** `/root/cluster/argo/reconciled/secret.yaml`
-  holds live credentials. The check deliberately excludes it from the drift
-  diff. Do not `cat` it or paste its contents into the chat.
+- **Never print or diff the real secrets.** Don't read the values of the live
+  Secrets or paste them into the chat. The check skips every manifest that
+  holds a Secret or SealedSecret.
 - **Ahead of production is normal.** The deployed commit is whatever
   `origin/main` was when the images were last built. A feature branch can be
   ahead; compare with `git rev-parse --short origin/main` (fetch first when
@@ -139,11 +139,12 @@ kubectl -n reconciled describe certificate reconciled-mangelschots-org-tls
 
 ## Deploying or updating (only when asked)
 
-The files on the jumpbox are the source of truth:
+There are two kinds of change:
 
-```bash
-ssh root@172.21.2.163 'cd /root/cluster/argo/reconciled && ./deploy.sh'
-```
+- **A new version of the app** needs only a restart, because the images use
+  `:latest`. ArgoCD doesn't do this: nothing changes in git.
+- **A changed manifest** is committed and pushed to `homelab2`; ArgoCD applies
+  it. Don't use `kubectl apply` or `edit`: ArgoCD undoes it.
 
 Before pulling a new image, check that CI has actually built one:
 
@@ -154,9 +155,6 @@ gh run list --workflow CI --limit 3
 CI pushes `sha-<commit>` and `latest` for every green push to `main`, so the
 deployed commit should match the newest successful `main` build.
 
-`deploy.sh` applies namespace, secret, configmap, PVC, Postgres, then
-`reconciled.yaml` and `bank-sync.yaml`, waiting for the rollouts in between.
-
 Because the images use `:latest` and an unchanged Deployment does not restart,
 pulling a newly built image needs a rollout restart:
 
@@ -165,8 +163,8 @@ ssh root@172.21.2.163 'kubectl -n reconciled rollout restart deploy/reconciled-b
 ssh root@172.21.2.163 'kubectl -n reconciled rollout status deploy/reconciled-backend --timeout=300s'
 ```
 
-A changed ConfigMap also needs an `apply` followed by a restart. After any
-change, rerun the check.
+Pods read a changed ConfigMap only when they start, so restart them after
+ArgoCD has applied it. After any change, rerun the check.
 
 ## Reporting
 
