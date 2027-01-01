@@ -134,7 +134,7 @@ amount in the normal text colour.
 #### Scenario: Both sections
 - **WHEN** the period has salary and spending
 - **THEN** the table lists Income with Total income, then Expenses with
-  Total expenses, then Net and Savings rate
+  Total expenses, then Net, Saved and Liquidity
 
 ### Requirement: Subcategories in the table
 A parent with spending in subcategories SHALL expand into a row for each,
@@ -167,25 +167,51 @@ full months, Avg SHALL show a dash.
 - **WHEN** the period has one full month
 - **THEN** Avg shows a dash
 
-### Requirement: Net and savings rate
+### Requirement: Net and saved
 Closing the table the page SHALL show per month, and in Total and Avg: Net
-(Total income minus Total expenses) and Savings rate (Net as a share of
-Total income). The rate SHALL show a dash when Total income isn't
-positive, and in the Avg column.
+(Total income minus Total expenses), Into saving (the saving share of money
+out, see dashboard) and Saved (Net plus Into saving). Into saving SHALL be
+left out when the period has none. With Saved the page SHALL show the savings
+rate: Saved as a share of Total income. The rate SHALL be left out when Total
+income isn't positive, and in the Avg column.
 
 #### Scenario: A month's figures
 - **WHEN** a month has 2,900.00 of salary, and 2,000.00 of "Home" with a
-  100.00 refund
+  100.00 refund, and nothing into saving
 - **THEN** Total expenses is 1,900.00, Total income 2,900.00, Net 1,000.00
-  and Savings rate 34%
+  and Saved 1,000.00 with 34%, and there is no Into saving row
+
+#### Scenario: Pension and the mortgage
+- **WHEN** a month has 4,000.00 income and 3,100.00 expenses, including
+  150.00 in "Pension", which counts as saving, and a matched mortgage payment
+  with 450.00 principal
+- **THEN** Net is 900.00, Into saving 600.00 and Saved 1,500.00 with 38%, and
+  Total expenses is still 3,100.00
+
+#### Scenario: Saving more than what was left
+- **WHEN** a month has 3,000.00 income and 3,200.00 expenses, of which 600.00
+  into saving
+- **THEN** Net is -200.00 and Saved 400.00 with 13%
+
+#### Scenario: An unmatched mortgage payment
+- **WHEN** a mortgage payment isn't matched to its installment
+- **THEN** none of it is in Into saving or Saved until it is matched
+
+#### Scenario: No income
+- **WHEN** a month has no income and 500.00 expenses
+- **THEN** Saved shows -500.00 without a rate
 
 ### Requirement: Period summary
 Under its title the page SHALL state the period and what it covers, then
-a line with the period's spending, income and savings rate.
+a line with the period's spending, income, savings rate and liquidity change.
+The savings rate SHALL be left out without one, and so SHALL the liquidity
+change.
 
 #### Scenario: Summary line
-- **WHEN** the period spent 21,400.00 of 26,100.00 income
-- **THEN** the page says "Spent €21,400 · Income €26,100 · Saved 18%"
+- **WHEN** the period spent 21,400.00 of 26,100.00 income, with nothing into
+  saving, and liquid money rose 3,900.00
+- **THEN** the page says "Spent €21,400 · Income €26,100 · Saved 18% ·
+  Liquidity +€3,900"
 
 ### Requirement: Uncategorized warning
 When more than 10% of the period's spending is uncategorized, the page
@@ -223,7 +249,7 @@ the counted part and its full amount.
 
 #### Scenario: Cells that open nothing
 - **WHEN** the user selects a zero cell, a Total or Avg cell, or a cell of
-  a total, Net or Savings rate row
+  a total, Net, Into saving, Saved or Liquidity row
 - **THEN** no sheet opens
 
 #### Scenario: Touch on the chart
@@ -311,3 +337,28 @@ When a load fails, the page SHALL say so and show an error notification.
 #### Scenario: Change period
 - **WHEN** the user switches from 12 months to Last year
 - **THEN** the previous figures stay, dimmed, until the new ones arrive
+
+### Requirement: Liquidity in the table
+The table's last row SHALL be Liquidity: how much the Everyday and Savings
+accounts together went up or down in each month, as Liquid in the Liquidity
+view, signed, up to today for the current month. A month without a month end
+before it SHALL show a dash. Total SHALL add up the months that have a
+figure.
+
+#### Scenario: Money moved to investments
+- **WHEN** a month has Net 900.00 and a 200.00 transfer from "Checking" to an
+  investment account
+- **THEN** Liquidity shows +€700, while Net and Saved don't change
+
+#### Scenario: Money moved to savings
+- **WHEN** 300.00 goes from "Checking" to a savings account
+- **THEN** Liquidity doesn't change
+
+#### Scenario: The same as the Liquidity view
+- **WHEN** the Liquidity view shows "Liquid -€1,200.00" for March
+- **THEN** March's Liquidity shows -€1,200
+
+#### Scenario: The first month
+- **WHEN** the period starts with the month of the first transaction
+- **THEN** that month's Liquidity shows a dash, and Total counts the months
+  after it
