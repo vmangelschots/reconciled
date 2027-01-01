@@ -4,6 +4,8 @@ of money out"."""
 from datetime import date
 from decimal import Decimal
 
+from django.urls import reverse
+
 from accounts.models import Account
 from budgets.models import Category
 from transactions.loans import compute_schedule, set_up_loan, sync_loan
@@ -15,7 +17,7 @@ from .tests import ReportTestCase
 MAR = date(2026, 3, 1)
 
 
-class SavingShareTests(ReportTestCase):
+class SavingCase(ReportTestCase):
     def setUp(self):
         super().setUp()
         self.pension = Category.objects.create(name="Pension", counts_as_saving=True)
@@ -40,6 +42,8 @@ class SavingShareTests(ReportTestCase):
         sync_loan(self.loan, date(2026, 4, 5))
         return payment
 
+
+class SavingShareTests(SavingCase):
     def test_pension_and_the_mortgage(self):
         self.txn(-15000, date(2026, 3, 3), category=self.pension)
         self.txn(-80000, date(2026, 3, 4), category=self.groceries)
@@ -71,3 +75,59 @@ class SavingShareTests(ReportTestCase):
     def test_nothing_marked(self):
         self.txn(-80000, date(2026, 3, 4), category=self.groceries)
         self.assertEqual(self.in_out("2026-03")[0]["saving_cents"], 0)
+
+
+class NetAndSavedTests(SavingCase):
+    """openspec/specs/spending-report, "Net and saved"."""
+
+    def report(self, start="2026-03", end="2026-03"):
+        return self.client.get(reverse("report-spending"), {"start": start, "end": end}).json()
+
+    def salary(self, cents, on):
+        self.txn(cents, on, category=Category.objects.get_or_create(name="Salary")[0])
+
+    def test_pension_and_the_mortgage(self):
+        self.salary(400000, date(2026, 3, 1))
+        self.txn(-15000, date(2026, 3, 3), category=self.pension)
+        self.txn(-80000, date(2026, 3, 4), category=self.groceries)
+        self.pay_installment()
+        report = self.report()
+        spent = 15000 + 80000 + self.first.payment_cents
+        into_saving = 15000 + self.first.principal_cents
+        self.assertEqual(report["spending"]["cents"], [spent])
+        self.assertEqual(report["net"]["cents"], [400000 - spent])
+        self.assertEqual(report["into_saving"]["cents"], [into_saving])
+        self.assertEqual(report["saved"]["cents"], [400000 - spent + into_saving])
+        rate = round((400000 - spent + into_saving) * 100 / 400000)
+        self.assertEqual(report["savings_rate"], {"percents": [rate], "total": rate})
+
+    def test_saving_more_than_what_was_left(self):
+        self.salary(300000, date(2026, 3, 1))
+        self.txn(-60000, date(2026, 3, 3), category=self.pension)
+        self.txn(-260000, date(2026, 3, 4), category=self.groceries)
+        report = self.report()
+        self.assertEqual(report["net"]["cents"], [-20000])
+        self.assertEqual(report["saved"]["cents"], [40000])
+        self.assertEqual(report["savings_rate"]["percents"], [13])
+
+    def test_an_unmatched_payment(self):
+        self.txn(-12345, date(2026, 3, 31), category=self.mortgage_category)
+        sync_loan(self.loan, date(2026, 4, 5))
+        report = self.report()
+        self.assertEqual(report["into_saving"]["cents"], [0])
+        self.assertEqual(report["saved"]["cents"], [-12345])
+
+    def test_no_income(self):
+        self.txn(-50000, date(2026, 3, 4), category=self.groceries)
+        report = self.report()
+        self.assertEqual(report["saved"]["cents"], [-50000])
+        self.assertEqual(report["savings_rate"], {"percents": [None], "total": None})
+
+    def test_total_and_average(self):
+        for month in (2, 3):
+            self.salary(100000, date(2026, month, 1))
+        self.txn(-20000, date(2026, 3, 3), category=self.pension)
+        report = self.report(start="2026-02")
+        self.assertEqual(report["into_saving"], {"cents": [0, 20000], "total_cents": 20000, "avg_cents": 10000})
+        self.assertEqual(report["saved"], {"cents": [100000, 100000], "total_cents": 200000, "avg_cents": 100000})
+        self.assertEqual(report["savings_rate"]["total"], 100)

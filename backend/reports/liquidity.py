@@ -24,17 +24,9 @@ from budgets.reserves import reserve_figures
 from budgets.summary import budgeted_categories
 from budgets.utils import month_range
 
-from .balances import month_end_balances
+from .balances import month_changes, month_end_balances
 from .report import months_in
 from .saving import saving_by_month
-
-# Each month's change is split into these parts, which add up to it.
-SOURCES = {
-    "liquid": ("everyday", "savings"),
-    "investments": ("investments",),
-    "property": ("property",),
-    "loans": ("loans",),
-}
 
 
 def _month_text(month):
@@ -45,40 +37,26 @@ def net_worth_months(start, end, today):
     """[{month, total_cents, change_cents, tiers, saving_cents}] for each
     month of the period, the current month at today. A month without a
     month end before it has no change."""
-    history = {row["month"]: row for row in month_end_balances(today)}
+    balances = month_end_balances(today)
+    history = {row["month"]: row for row in balances}
+    changes = month_changes(balances)
     saving = saving_by_month(start, end)
-
-    def tier_balances(row):
-        return {t["tier"]: t["balance_cents"] for t in row["tiers"]} if row else {}
-
     result = []
     for month in months_in(start, end):
         row = history.get(_month_text(month))
         if row is None:
             continue
-        before = history.get(_month_text(_previous(month)))
-        now, then = tier_balances(row), tier_balances(before)
+        change = changes[row["month"]]
         result.append(
             {
                 "month": row["month"],
                 "total_cents": row["total_cents"],
-                "change_cents": row["total_cents"] - before["total_cents"] if before else None,
-                "tiers": (
-                    {
-                        source: sum(now.get(t, 0) - then.get(t, 0) for t in tiers)
-                        for source, tiers in SOURCES.items()
-                    }
-                    if before
-                    else None
-                ),
+                "change_cents": sum(change.values()) if change else None,
+                "tiers": change,
                 "saving_cents": saving.get(month, 0),
             }
         )
     return result
-
-
-def _previous(month):
-    return date(month.year - 1, 12, 1) if month.month == 1 else date(month.year, month.month - 1, 1)
 
 
 def _reserve_list(reserves, balances, month):

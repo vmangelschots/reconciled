@@ -2,9 +2,9 @@
 
 ## 1. The figures (backend)
 
-- [ ] 1.1 Move the per-source month change to `reports/balances.py` and use it from `net_worth_months`; verify the existing liquidity tests pass unchanged
-- [ ] 1.2 Add `into_saving`, `saved` and `liquidity` to `spending_report` and base `savings_rate` on Saved; verify with tests for every scenario of "Net and saved" and "Liquidity in the table", including a period starting at the first month, the current month, averages, and equality with the Liquidity view's figure
-- [ ] 1.3 Update the MCP spending report tool's description to say what the saving rate and liquidity are; verify the MCP tests pass
+- [x] 1.1 Move the per-source month change to `reports/balances.py` and use it from `net_worth_months`; verify the existing liquidity tests pass unchanged
+- [x] 1.2 Add `into_saving`, `saved` and `liquidity` to `spending_report` and base `savings_rate` on Saved; verify with tests for every scenario of "Net and saved" and "Liquidity in the table", including a period starting at the first month, the current month, averages, and equality with the Liquidity view's figure
+- [x] 1.3 Update the MCP spending report tool's description to say what the saving rate and liquidity are; verify the MCP tests pass
 
 ## 2. The page (frontend)
 

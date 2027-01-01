@@ -293,3 +293,47 @@ class SpendingCellTests(SpendingCase):
         self.assertEqual(self.client.get(url, {"category": "1"}).status_code, 400)
         self.assertEqual(self.client.get(url, {"month": "2026-03", "category": "0"}).status_code, 404)
         self.assertEqual(self.client.get(url, {"month": "2026-03", "category": "x"}).status_code, 404)
+
+
+@patch("reports.views._today", lambda: TODAY)
+class LiquidityRowTests(SpendingCase):
+    """openspec/specs/spending-report, "Liquidity in the table"."""
+
+    def setUp(self):
+        super().setUp()
+        self.funds = Account.objects.create(name="Funds", account_type="investment", starting_balance_cents=0)
+        self.txn(100000, date(2026, 7, 1), self.home)
+        self.txn(90000, date(2026, 8, 3), self.home)
+
+    def test_money_moved_to_investments(self):
+        before = self.body(start="2026-08", end="2026-08")
+        link_transfer(self.txn(-20000, date(2026, 8, 10)), self.funds)
+        report = self.body(start="2026-08", end="2026-08")
+        self.assertEqual(before["liquidity"]["cents"], [90000])
+        self.assertEqual(report["liquidity"]["cents"], [70000])
+        self.assertEqual((report["net"], report["saved"]), (before["net"], before["saved"]))
+
+    def test_money_moved_to_savings(self):
+        link_transfer(self.txn(-30000, date(2026, 8, 10)), self.savings)
+        self.assertEqual(self.body(start="2026-08", end="2026-08")["liquidity"]["cents"], [90000])
+
+    def test_the_first_month_has_none(self):
+        self.txn(-5000, date(2026, 9, 3), self.home)
+        report = self.body(start="2026-07", end="2026-09")
+        self.assertEqual(report["liquidity"], {"cents": [None, 90000, -5000], "total_cents": 85000, "avg_cents": 42500})
+        alone = self.body(start="2026-07", end="2026-07")
+        self.assertEqual(alone["liquidity"], {"cents": [None], "total_cents": None, "avg_cents": None})
+
+    def test_the_current_month_runs_to_today(self):
+        self.txn(-700, date(2026, 10, 2), self.home)
+        self.txn(-900, date(2026, 10, 30), self.home)
+        self.assertEqual(self.body(start="2026-10", end="2026-10")["liquidity"]["cents"], [-700])
+
+    def test_the_same_as_the_liquidity_view(self):
+        self.txn(-120000, date(2026, 9, 3), self.home)
+        link_transfer(self.txn(-20000, date(2026, 9, 10)), self.funds)
+        period = {"start": "2026-07", "end": "2026-10"}
+        view = self.client.get(reverse("report-liquidity"), period).json()["net_worth"]
+        self.assertEqual(
+            self.body(**period)["liquidity"]["cents"], [m["tiers"]["liquid"] if m["tiers"] else None for m in view]
+        )

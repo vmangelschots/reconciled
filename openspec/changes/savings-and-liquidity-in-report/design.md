@@ -36,10 +36,9 @@ balance change is what the accounts show. The cost is that Net and Liquidity
 don't reconcile within the table, which the transfers and tabs explain.
 
 ### D3. Share the liquid change
-A `liquid_changes(months, today)` helper returns {month: change or None}, and
-both `net_worth_months` and `spending_report` use the same per-source
-calculation. It moves to `reports/balances.py`, which both can import without
-a cycle.
+`month_changes(history)` in `reports/balances.py` returns each month's change per
+source, or None for the first month. Both `net_worth_months` and
+`spending_report` use it, and can import it without a cycle.
 
 ### D4. Response
 Added to the report: `into_saving` and `saved`, in the shape of `net`
@@ -57,8 +56,8 @@ the normal text colour: a drop is often a move to investments, not bad news.
 
 ## Risks / Trade-offs
 
-- [Net and Liquidity differ and it looks like a mistake] → The row's name has
-  a tooltip: "Everyday and Savings balances, up or down. Transfers to
+- [Net and Liquidity differ and it looks like a mistake] → The row has
+  the caption "Everyday + Savings", also on a phone, and its name a tooltip: "Everyday and Savings balances, up or down. Transfers to
   investments count here, not in Net."
 - [Old savings rates change] → Intended; the release has no stored rates.
 - [`month_end_balances` walks the whole history] → The Overview and the

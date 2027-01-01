@@ -14,6 +14,14 @@ from transactions.models import Transaction
 EVERYDAY_DAYS = 90
 PROJECTION_DAYS = 30
 
+# Each month's net worth change is split into these parts, which add up to it.
+SOURCES = {
+    "liquid": ("everyday", "savings"),
+    "investments": ("investments",),
+    "property": ("property",),
+    "loans": ("loans",),
+}
+
 
 def _openings():
     """Each tier's starting balances, which have no date of their own."""
@@ -97,6 +105,22 @@ def month_end_balances(today):
         )
         month = next_month
     return months
+
+
+def month_changes(history):
+    """{"YYYY-MM": {source: change}} for the months of `history`, which is
+    month_end_balances, with None for the first: it has no month end before."""
+    result = {}
+    before = None
+    for row in history:
+        now = {t["tier"]: t["balance_cents"] for t in row["tiers"]}
+        result[row["month"]] = (
+            {source: sum(now.get(t, 0) - before.get(t, 0) for t in tiers) for source, tiers in SOURCES.items()}
+            if before is not None
+            else None
+        )
+        before = now
+    return result
 
 
 def net_worth_at(end):
