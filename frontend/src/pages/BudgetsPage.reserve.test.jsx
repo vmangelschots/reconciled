@@ -32,7 +32,7 @@ vi.mock("../api/categories", async () => {
     ...actual,
     listCategories: vi.fn(),
     updateCategory: vi.fn(),
-    setCategoryBudget: vi.fn(),
+    saveCategorySheet: vi.fn(),
     getReserveDependents: vi.fn().mockResolvedValue({ dependents: [] }),
   };
 });
@@ -78,6 +78,7 @@ async function open(name) {
   return screen.getByRole("dialog");
 }
 
+const save = () => userEvent.click(screen.getByRole("button", { name: "Save" }));
 const row = (id) => document.querySelector(`[data-pot="${id}"]`);
 
 beforeEach(() => {
@@ -86,7 +87,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2027, 0, 14));
   categoriesApi.listCategories.mockResolvedValue(CATEGORIES);
   categoriesApi.updateCategory.mockResolvedValue({});
-  categoriesApi.setCategoryBudget.mockResolvedValue({});
+  categoriesApi.saveCategorySheet.mockResolvedValue({});
   reportsApi.getSpendingCell.mockResolvedValue({ rows: [] });
   show([buffer(), PENSION, MORTGAGE, GIFTS]);
 });
@@ -96,7 +97,9 @@ describe("Marking a buffer in the budget sheet", () => {
   it("Marking the emergency budget", async () => {
     const sheet = await open("Emergency budget");
     await userEvent.click(within(sheet).getByRole("checkbox", TOGGLE));
-    expect(categoriesApi.updateCategory).toHaveBeenCalledWith(1, { is_reserve: true });
+    expect(categoriesApi.saveCategorySheet).not.toHaveBeenCalled();
+    await save();
+    expect(categoriesApi.saveCategorySheet).toHaveBeenCalledWith(1, { is_reserve: true });
     expect(await screen.findByText("Emergency budget is a buffer now.")).toBeInTheDocument();
   });
 
@@ -109,13 +112,14 @@ describe("Marking a buffer in the budget sheet", () => {
   it("A pot without a maximum", async () => {
     const sheet = await open("Gifts");
     await userEvent.click(within(sheet).getByRole("checkbox", TOGGLE));
-    expect(categoriesApi.updateCategory).not.toHaveBeenCalled();
     expect(within(sheet).getByLabelText("Rule")).toHaveValue("save_up");
     await userEvent.type(within(sheet).getByLabelText("Amount"), "0");
     await userEvent.type(within(sheet).getByLabelText("Maximum"), "2000");
     await userEvent.click(within(sheet).getByRole("button", { name: "Save" }));
-    expect(categoriesApi.setCategoryBudget).toHaveBeenCalledWith(4, { kind: "save_up", amount_cents: 0, cap_cents: 200000 });
-    expect(categoriesApi.updateCategory).toHaveBeenCalledWith(4, { is_reserve: true });
+    expect(categoriesApi.saveCategorySheet).toHaveBeenCalledWith(4, {
+      rule: { kind: "save_up", amount_cents: 0, cap_cents: 200000 },
+      is_reserve: true,
+    });
     expect(await screen.findByText("Gifts is a buffer now.")).toBeInTheDocument();
   });
 
@@ -125,13 +129,16 @@ describe("Marking a buffer in the budget sheet", () => {
     await userEvent.click(toggle);
     await userEvent.click(toggle);
     expect(within(sheet).getByLabelText("Rule")).toHaveValue("manual");
+    expect(within(sheet).queryByRole("button", { name: "Save" })).toBeNull();
   });
 
   it("Unmarking a buffer", async () => {
     categoriesApi.listCategories.mockResolvedValue([{ ...CATEGORIES[0], is_reserve: true }, ...CATEGORIES.slice(1)]);
     const sheet = await open("Emergency budget");
     await userEvent.click(within(sheet).getByRole("checkbox", TOGGLE));
-    expect(categoriesApi.updateCategory).toHaveBeenCalledWith(1, { is_reserve: false });
+    await save();
+    expect(categoriesApi.saveCategorySheet).toHaveBeenCalledWith(1, { is_reserve: false });
+    expect(await screen.findByText("Emergency budget is no longer a buffer.")).toBeInTheDocument();
   });
 
   it("A buffer keeps a rule with a maximum", async () => {
@@ -141,6 +148,15 @@ describe("Marking a buffer in the budget sheet", () => {
     await userEvent.selectOptions(within(sheet).getByLabelText("Rule"), "add_monthly");
     expect(within(sheet).getByText(/Unmark it as a buffer first/)).toBeInTheDocument();
     expect(within(sheet).getByRole("button", { name: "Save" })).toBeDisabled();
+
+    // Unmark and switch in one go.
+    await userEvent.click(within(sheet).getByRole("checkbox", TOGGLE));
+    await save();
+    expect(categoriesApi.saveCategorySheet).toHaveBeenCalledWith(1, {
+      rule: { kind: "add_monthly", amount_cents: 50000 },
+      is_reserve: false,
+    });
+    expect(await screen.findByText("Emergency budget is updated.")).toBeInTheDocument();
   });
 });
 
@@ -167,7 +183,9 @@ describe("Marking a category as saving", () => {
   it("Pension", async () => {
     const sheet = await open("Pension");
     await userEvent.click(within(sheet).getByLabelText(/^Counts as saving/));
-    expect(categoriesApi.updateCategory).toHaveBeenCalledWith(2, { counts_as_saving: true });
+    expect(categoriesApi.saveCategorySheet).not.toHaveBeenCalled();
+    await save();
+    expect(categoriesApi.saveCategorySheet).toHaveBeenCalledWith(2, { counts_as_saving: true });
     expect(await screen.findByText("Pension counts as saving now.")).toBeInTheDocument();
   });
 

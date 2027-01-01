@@ -33,8 +33,7 @@ vi.mock("../api/categories", async () => {
     ...actual,
     listCategories: vi.fn(),
     updateCategory: vi.fn(),
-    setCategoryBudget: vi.fn(),
-    setCategoryLimit: vi.fn(),
+    saveCategorySheet: vi.fn(),
     getReserveDependents: vi.fn(),
   };
 });
@@ -74,6 +73,7 @@ async function open(name) {
   return screen.getByRole("dialog");
 }
 
+const save = () => userEvent.click(screen.getByRole("button", { name: "Save" }));
 const row = (id) => document.querySelector(`[data-pot="${id}"]`);
 const ADD = { name: /Fill less while a buffer is below its goal/ };
 const BUFFER_TOGGLE = { name: /^Buffer/ };
@@ -84,8 +84,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2027, 0, 14));
   categoriesApi.listCategories.mockResolvedValue([BUFFER, SPENDING, STREAMING]);
   categoriesApi.updateCategory.mockResolvedValue({});
-  categoriesApi.setCategoryBudget.mockResolvedValue({});
-  categoriesApi.setCategoryLimit.mockResolvedValue({});
+  categoriesApi.saveCategorySheet.mockResolvedValue({});
   categoriesApi.getReserveDependents.mockResolvedValue({ dependents: [] });
   reportsApi.getSpendingCell.mockResolvedValue({ rows: [] });
   show([pot(1, "Buffer", "save_up", { rule: { amount_cents: 50000, cap_cents: 1000000 } }), spending(), pot(3, "Streaming", "bills", { bills: [] })]);
@@ -99,10 +98,8 @@ describe("Editing a condition in the rule editor", () => {
     expect(within(sheet).getByRole("combobox", { name: "Buffer" })).toHaveDisplayValue("Buffer");
     expect(within(sheet).getByLabelText("Fill")).toHaveDisplayValue("Half");
     await userEvent.click(within(sheet).getByRole("button", { name: "Save" }));
-    expect(categoriesApi.setCategoryLimit).toHaveBeenCalled();
-    expect(categoriesApi.setCategoryBudget).toHaveBeenCalledWith(2, {
-      kind: "top_up",
-      condition: { reserve_id: 1, percent: 50 },
+    expect(categoriesApi.saveCategorySheet).toHaveBeenCalledWith(2, {
+      rule: { kind: "top_up", condition: { reserve_id: 1, percent: 50 } },
     });
   });
 
@@ -112,9 +109,8 @@ describe("Editing a condition in the rule editor", () => {
     await userEvent.selectOptions(within(sheet).getByLabelText("Fill"), "custom");
     await userEvent.type(within(sheet).getByLabelText("Percentage"), "75");
     await userEvent.click(within(sheet).getByRole("button", { name: "Save" }));
-    expect(categoriesApi.setCategoryBudget).toHaveBeenCalledWith(2, {
-      kind: "top_up",
-      condition: { reserve_id: 1, percent: 75 },
+    expect(categoriesApi.saveCategorySheet).toHaveBeenCalledWith(2, {
+      rule: { kind: "top_up", condition: { reserve_id: 1, percent: 75 } },
     });
   });
 
@@ -125,7 +121,7 @@ describe("Editing a condition in the rule editor", () => {
     await userEvent.type(within(sheet).getByLabelText("Percentage"), "100");
     await userEvent.click(within(sheet).getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Give a percentage from 0 to 99.")).toBeInTheDocument();
-    expect(categoriesApi.setCategoryBudget).not.toHaveBeenCalled();
+    expect(categoriesApi.saveCategorySheet).not.toHaveBeenCalled();
   });
 
   it("Removing it", async () => {
@@ -134,7 +130,7 @@ describe("Editing a condition in the rule editor", () => {
     expect(within(sheet).getByLabelText("Fill")).toHaveDisplayValue("Half");
     await userEvent.click(within(sheet).getByRole("button", { name: "Remove the condition" }));
     await userEvent.click(within(sheet).getByRole("button", { name: "Save" }));
-    expect(categoriesApi.setCategoryBudget).toHaveBeenCalledWith(2, { kind: "top_up", condition: null });
+    expect(categoriesApi.saveCategorySheet).toHaveBeenCalledWith(2, { rule: { kind: "top_up", condition: null } });
   });
 
   it("Kept when only the amount changes", async () => {
@@ -144,8 +140,9 @@ describe("Editing a condition in the rule editor", () => {
     await userEvent.clear(amount);
     await userEvent.type(amount, "500");
     await userEvent.click(within(sheet).getByRole("button", { name: "Save" }));
-    expect(categoriesApi.setCategoryLimit).toHaveBeenCalled();
-    expect(categoriesApi.setCategoryBudget).not.toHaveBeenCalled();
+    expect(categoriesApi.saveCategorySheet).toHaveBeenCalledWith(2, {
+      limit: { month: null, limit_cents: 50000, in_effect: "2027-01" },
+    });
   });
 
   it("No other buffer", async () => {
@@ -254,17 +251,19 @@ describe("Unmarking a buffer that others depend on", () => {
     });
     const sheet = await open("Buffer");
     await userEvent.click(within(sheet).getByRole("checkbox", BUFFER_TOGGLE));
+    await save();
     const dialog = await screen.findByRole("dialog", { name: "Unmark Buffer?" });
     expect(within(dialog).getByText("Hobbies and Spending money will no longer fill less; their condition is removed.")).toBeInTheDocument();
-    expect(categoriesApi.updateCategory).not.toHaveBeenCalled();
+    expect(categoriesApi.saveCategorySheet).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Unmark" }));
-    expect(categoriesApi.updateCategory).toHaveBeenCalledWith(1, { is_reserve: false });
+    expect(categoriesApi.saveCategorySheet).toHaveBeenCalledWith(1, { is_reserve: false });
   });
 
   it("One pot depends on Buffer", async () => {
     categoriesApi.getReserveDependents.mockResolvedValue({ dependents: [{ category_id: 2, category_name: "Spending money" }] });
     const sheet = await open("Buffer");
     await userEvent.click(within(sheet).getByRole("checkbox", BUFFER_TOGGLE));
+    await save();
     const dialog = await screen.findByRole("dialog", { name: "Unmark Buffer?" });
     expect(within(dialog).getByText("Spending money will no longer fill less; its condition is removed.")).toBeInTheDocument();
   });
@@ -273,14 +272,26 @@ describe("Unmarking a buffer that others depend on", () => {
     categoriesApi.getReserveDependents.mockResolvedValue({ dependents: [{ category_id: 2, category_name: "Spending money" }] });
     const sheet = await open("Buffer");
     await userEvent.click(within(sheet).getByRole("checkbox", BUFFER_TOGGLE));
+    await save();
     const dialog = await screen.findByRole("dialog", { name: "Unmark Buffer?" });
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    expect(categoriesApi.updateCategory).not.toHaveBeenCalled();
+    expect(categoriesApi.saveCategorySheet).not.toHaveBeenCalled();
+  });
+
+  it("Stops when it can't tell who depends on it", async () => {
+    categoriesApi.getReserveDependents.mockRejectedValue(new Error("Offline"));
+    const sheet = await open("Buffer");
+    await userEvent.click(within(sheet).getByRole("checkbox", BUFFER_TOGGLE));
+    await save();
+    expect(await screen.findByText("Offline")).toBeInTheDocument();
+    expect(categoriesApi.saveCategorySheet).not.toHaveBeenCalled();
+    expect(within(sheet).getByRole("checkbox", BUFFER_TOGGLE)).not.toBeChecked();
   });
 
   it("Without dependents it unmarks straight away", async () => {
     const sheet = await open("Buffer");
     await userEvent.click(within(sheet).getByRole("checkbox", BUFFER_TOGGLE));
-    expect(categoriesApi.updateCategory).toHaveBeenCalledWith(1, { is_reserve: false });
+    await save();
+    expect(categoriesApi.saveCategorySheet).toHaveBeenCalledWith(1, { is_reserve: false });
   });
 });

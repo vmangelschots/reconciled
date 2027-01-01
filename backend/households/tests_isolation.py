@@ -27,7 +27,7 @@ from rest_framework.test import APIClient
 from accounts.models import Account, Loan, LoanCorrection
 from backup.format import DATA_APPS
 from banksync.models import BankAccountLink, BankConnection, BankCredentials, SeenBankLine
-from budgets.models import PotFill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, YearlyBudget, YearPlan
+from budgets.models import Bill, PotFill, BudgetSettings, Category, CategoryLimit, IncomeLine, PlanBill, PlanBudget, YearlyBudget, YearPlan
 from forecasting.models import ExpectedItem
 from imports.models import AccountImportSettings, ImportSession
 from mcpserver.models import AccessToken
@@ -492,6 +492,25 @@ class ForeignBodyTests(Case):
         response = self.api.post(f"/api/tabs/{tab.pk}/covered/", body, format="json")
         self.assertEqual(response.status_code, 400, response.content)
         self.assertUntouched("recording a covered entry")
+
+    def test_a_budget_sheet_cant_use_their_buffer_or_bill(self):
+        with household_context(self.b):
+            buffer = Category.objects.create(name="Their buffer", budget_kind="save_up", is_reserve=True)
+            bill = Bill.objects.create(
+                category=buffer, name="Theirs", day=1, amount_cents=1, from_month=date(2026, 1, 1)
+            )
+        with household_context(self.a):
+            pot = Category.objects.create(name="Spending money")
+        url = f"/api/categories/{pot.pk}/sheet/"
+        condition = {"reserve_id": buffer.pk, "percent": 50}
+        response = self.api.put(url, {"rule": {"kind": "top_up", "amount_cents": 1, "condition": condition}}, format="json")
+        self.assertEqual(response.status_code, 400, response.content)
+        lines = [{"id": bill.pk, "name": "x", "day": 1, "amount_cents": 1}]
+        response = self.api.put(url, {"month": "2026-01", "rule": {"kind": "bills"}, "bills": lines}, format="json")
+        self.assertEqual(response.status_code, 400, response.content)
+        with household_context(self.b):
+            bill.refresh_from_db()
+        self.assertEqual(bill.name, "Theirs")
 
     def test_an_import_cant_target_their_account(self):
         upload = SimpleUploadedFile("a.csv", b"date,amount\n2026-01-01,1\n")

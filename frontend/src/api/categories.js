@@ -108,3 +108,12 @@ export function setCategoryBills(id, bills, month) {
 export function addBillFromPayment(id, transaction, name) {
   return apiFetch(`/api/categories/${id}/bills/from-payment/`, { method: "POST", body: { transaction, name } });
 }
+
+// Saves a budget sheet's changes, all or none. `changes` holds only what
+// changed: { month, rule: setCategoryBudget's body, limit: setCategoryLimit's,
+// bills: setCategoryBills' lines (from `month` on), is_reserve,
+// counts_as_saving } - see specs/budget-overview, "The budget sheet saves
+// everything or nothing".
+export function saveCategorySheet(id, changes) {
+  return apiFetch(`/api/categories/${id}/sheet/`, { method: "PUT", body: changes });
+}
