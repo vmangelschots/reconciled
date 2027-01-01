@@ -65,7 +65,7 @@ describe("ReportsPage", () => {
   it("says what the period covers, and sums it up", async () => {
     renderPage();
     expect(await screen.findByText(/All accounts · Excludes transfers and tabs/)).toBeInTheDocument();
-    expect(screen.getByText("Spent €1,800 · Income €6,000 · Saved 70%")).toBeInTheDocument();
+    expect(screen.getByText("Spent €1,800 · Income €6,000 · Saved 70% · Liquidity +€1,200")).toBeInTheDocument();
   });
 
   it("keeps the picked period in the address", async () => {

@@ -8,6 +8,7 @@ from django.db.models.functions import TruncMonth
 from budgets.models import Category
 from budgets.utils import month_range
 
+from .balances import month_changes, month_end_balances
 from .saving import saving_by_month
 from .spending import counted_transactions
 
@@ -37,6 +38,17 @@ def _figures(cents, full):
         "cents": cents,
         "total_cents": sum(cents),
         "avg_cents": round(sum(cents[i] for i in full) / len(full)) if len(full) >= MIN_FULL_MONTHS else None,
+    }
+
+
+def _known_figures(cents, full):
+    """_figures for a row whose months can be None, which count nowhere."""
+    known = [c for c in cents if c is not None]
+    averaged = [cents[i] for i in full if cents[i] is not None]
+    return {
+        "cents": cents,
+        "total_cents": sum(known) if known else None,
+        "avg_cents": round(sum(averaged) / len(averaged)) if len(averaged) >= MIN_FULL_MONTHS else None,
     }
 
 
@@ -148,7 +160,12 @@ def spending_report(start, end, today):
     net = [i - s for i, s in zip(income, spending)]
     money_in = [flows.get(m, {}).get("money_in") or 0 for m in months]
     money_out = [-(flows.get(m, {}).get("money_out") or 0) for m in months]
+    # Net plus the saving among the expenses - see "Net and saved".
     saving = saving_by_month(months[0], months[-1])
+    into_saving = [saving.get(m, 0) for m in months]
+    saved = [n + s for n, s in zip(net, into_saving)]
+    changes = month_changes(month_end_balances(today))
+    liquidity = [(changes.get(m) or {}).get("liquid") for m in report["months"]]
 
     return {
         **report,
@@ -160,9 +177,13 @@ def spending_report(start, end, today):
         "spending": _figures(spending, full),
         "income": _figures(income, full),
         "net": _figures(net, full),
+        "into_saving": _figures(into_saving, full),
+        "saved": _figures(saved, full),
+        # Everyday and Savings, up or down; None without a month end before.
+        "liquidity": _known_figures(liquidity, full),
         "savings_rate": {
-            "percents": [_rate(n, i) for n, i in zip(net, income)],
-            "total": _rate(sum(net), sum(income)),
+            "percents": [_rate(n, i) for n, i in zip(saved, income)],
+            "total": _rate(sum(saved), sum(income)),
         },
         "in_out": [
             {
@@ -171,7 +192,7 @@ def spending_report(start, end, today):
                 "out_cents": money_out[i],
                 # Of money out, what went into saving - see "The saving
                 # share of money out".
-                "saving_cents": saving.get(months[i], 0),
+                "saving_cents": into_saving[i],
             }
             for i in range(len(months))
         ],

@@ -88,11 +88,12 @@ function CustomPeriod({ period, onChange }) {
 }
 
 function Summary({ report }) {
-  const { spending, income, savings_rate: rate } = report;
+  const { spending, income, savings_rate: rate, liquidity } = report;
   return (
     <p className="text-sm font-medium text-ink-primary">
       Spent {whole(spending.total_cents)} · Income {whole(income.total_cents)}
       {rate.total != null && ` · Saved ${rate.total}%`}
+      {liquidity.total_cents != null && ` · Liquidity ${formatMoneyWhole(liquidity.total_cents, { signed: true })}`}
     </p>
   );
 }

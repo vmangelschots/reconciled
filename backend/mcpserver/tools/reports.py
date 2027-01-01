@@ -42,8 +42,12 @@ def get_overview(month=None):
     "Spending report",
     f"""
     The spending report for whole months from start to end (at most {MAX_REPORT_MONTHS} months, not past this
-    month), as the Reports page shows it: per category and month what went out, with income, totals, the
-    saving rate and the monthly averages. Tabs, transfers and value adjustments aren't spending.
+    month), as the Reports page shows it: per category and month what went out, with income, totals and
+    the monthly averages. `net` is income minus spending. `into_saving` is the part of spending that builds
+    wealth (categories that count as saving, and the principal of matched loan payments); `saved` is net plus
+    that, and the savings rate is saved as a share of income. `liquidity` is how much the Everyday and Savings
+    accounts together went up or down, transfers to investments included, so it can differ from net. Tabs,
+    transfers and value adjustments aren't spending.
     """,
     [
         Arg("start", "month", "The first month, YYYY-MM.", required=True),

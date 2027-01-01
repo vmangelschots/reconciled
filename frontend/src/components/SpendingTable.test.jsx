@@ -3,13 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { SpendingTable } from "./SpendingTable";
 import { buildSeries } from "../lib/spendingReport";
-import { report } from "../test/spendingReportFixture";
+import { figures, report } from "../test/spendingReportFixture";
 
 function renderTable(props = {}, data = report()) {
   return render(<SpendingTable report={data} series={buildSeries(data)} wide onSelect={() => {}} {...props} />);
 }
 
 const rowOf = (name) => screen.getByText(name).closest("tr");
+const cellsOf = (name) => within(rowOf(name)).getAllByRole("cell").slice(1).map((c) => c.textContent);
 
 describe("SpendingTable", () => {
   it("shows totals and averages, with a Total row", () => {
@@ -75,13 +76,35 @@ describe("SpendingTable", () => {
     expect(screen.getByText("Total expenses")).toBeInTheDocument();
   });
 
-  it("shows Total income, Net and Savings rate, with no average rate", () => {
+  it("closes with Net, Saved with its rate, and Liquidity", () => {
     renderTable();
     expect(within(rowOf("Total income")).getByText("€6,000")).toBeInTheDocument();
     expect(within(rowOf("Net")).getByText("€4,200")).toHaveClass("text-positive");
-    const rate = within(rowOf("Savings rate"));
-    expect(rate.getByText("70%")).toBeInTheDocument();
-    expect(rate.getByText("–")).toBeInTheDocument();
+    // Aug, Sep, Total, Avg: no average rate.
+    expect(cellsOf("Saved")).toEqual(["€2,00067%", "€2,20073%", "€4,20070%", "€2,100"]);
+    expect(cellsOf("Liquidity")).toEqual(["+€1,500", "-€300", "+€1,200", "+€600"]);
+    expect(screen.queryByText("Into saving")).toBeNull();
+  });
+
+  it("shows what went into saving between Net and Saved", () => {
+    renderTable({}, report({ net: figures([90000, -20000]), into_saving: figures([60000, 60000]), saved: figures([150000, 40000]) }));
+    expect(cellsOf("Into saving")).toEqual(["€600", "€600", "€1,200", "€600"]);
+    const names = screen.getAllByRole("cell").map((c) => c.textContent);
+    expect(names.indexOf("Net")).toBeLessThan(names.indexOf("Into saving"));
+    expect(names.indexOf("Into saving")).toBeLessThan(names.indexOf("Saved"));
+  });
+
+  it("leaves out the rate without income, and dashes an unknown Liquidity", () => {
+    renderTable(
+      {},
+      report({
+        saved: figures([-50000, 220000]),
+        savings_rate: { percents: [null, 73], total: 55 },
+        liquidity: { cents: [null, -30000], total_cents: -30000, avg_cents: null },
+      }),
+    );
+    expect(cellsOf("Saved")[0]).toBe("-€500");
+    expect(cellsOf("Liquidity")).toEqual(["–", "-€300", "-€300", "–"]);
   });
 
   it("opens a month cell of a category row", async () => {
