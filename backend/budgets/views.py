@@ -477,6 +477,53 @@ class CategoryViewSet(viewsets.ModelViewSet):
             {"dependents": [{"category_id": c.id, "category_name": c.name} for c in dependents(category)]}
         )
 
+    @action(detail=True, methods=["put"], url_path="sheet")
+    def save_sheet(self, request, pk=None):
+        """Save a budget sheet's changes, all or none: {month, rule, limit,
+        bills, is_reserve, counts_as_saving}, each only when it changed.
+        `rule` is PUT .../budget/'s body, `limit` PUT .../limit/'s, `bills`
+        PUT .../bills/'s lines, from `month` on. See
+        openspec/specs/budget-overview, "The budget sheet saves everything or
+        nothing"."""
+        data = request.data
+        category = self.get_object()
+        if category.is_tab_group or category.is_tab:
+            return Response({"detail": "Tabs aren't budgeted, so they have no budget to save."}, status=400)
+        for part in ("rule", "limit"):
+            if part in data and not isinstance(data[part], dict):
+                return Response({part: "Must be an object."}, status=400)
+        for flag in ("is_reserve", "counts_as_saving"):
+            if flag in data and not isinstance(data[flag], bool):
+                return Response({flag: "Must be true or false."}, status=400)
+
+        def set_flag(**flag):
+            serializer = CategorySerializer(
+                self.get_object(), data=flag, partial=True, context=self.get_serializer_context()
+            )
+            serializer.is_valid(raise_exception=True)
+            serializer.save()
+
+        # A buffer needs a rule with a maximum, so unmarking comes before the
+        # rule and marking after it. Each step reads the category again, as
+        # the one before may have changed its amounts or bills.
+        try:
+            with transaction.atomic():
+                if data.get("is_reserve") is False:
+                    set_flag(is_reserve=False)
+                if "rule" in data:
+                    apply_rule(self.get_object(), data["rule"])
+                if "limit" in data:
+                    apply_limit(self.get_object(), data["limit"])
+                if "bills" in data:
+                    apply_bill_lines(self.get_object(), {"month": data.get("month"), "bills": data["bills"]})
+                if data.get("is_reserve") is True:
+                    set_flag(is_reserve=True)
+                if "counts_as_saving" in data:
+                    set_flag(counts_as_saving=data["counts_as_saving"])
+        except Refused as exc:
+            return Response(exc.data, status=400)
+        return self._category_response(category)
+
     def _category_response(self, category):
         return Response(CategorySerializer(self.get_queryset().get(pk=category.pk), context=self.get_serializer_context()).data)
 
