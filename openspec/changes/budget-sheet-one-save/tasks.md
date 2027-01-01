@@ -2,7 +2,7 @@
 
 ## 1. Save the sheet in one request (backend)
 
-- [ ] 1.1 Move the bodies of `set_budget`, `set_limit` and `set_bills` into functions that raise an error carrying the response data, with the actions calling them; verify the existing `budgets` tests pass unchanged
+- [x] 1.1 Move the bodies of `set_budget`, `set_limit` and `set_bills` into functions that raise an error carrying the response data, with the actions calling them; verify the existing `budgets` tests pass unchanged
 - [ ] 1.2 Add `PUT /api/categories/<id>/sheet/` that applies unmarking, rule, limit, bills, marking and counts as saving in one transaction; verify with tests for each part alone, a rule with both toggles, a month's own amount with a rule switch, and switching to Bills with its bills
 - [ ] 1.3 Cover refusals and order: a refused part leaves every other part unsaved, unmark plus a rule without a maximum works and clears dependents' conditions, mark plus Save up to works, and loan categories, tabs and another household's category are refused; verify with tests
 

@@ -105,6 +105,194 @@ def loans_by_category():
     return result
 
 
+class Refused(Exception):
+    """A change a category can't take; `data` is the 400 answer."""
+
+    def __init__(self, data):
+        super().__init__(str(data))
+        self.data = data
+
+
+def apply_limit(category, data):
+    """PUT .../limit/: (month, limit), month None for the default."""
+    if category.is_tab_group or category.is_tab:
+        raise Refused({"detail": "Tabs aren't budgeted, so they take no limit."})
+    if category.id in loan_categories():
+        raise Refused({"detail": LOAN_SET})
+    if category.budget_kind == Kind.INCOME:
+        raise Refused({"detail": f"{category.name} is Income, so it takes no amount."})
+    if category.budget_kind == Kind.MANUAL:
+        # An amount on a pot without a rule gives it Top up to - see
+        # openspec/specs/budgets, "Set monthly limit per category".
+        conflict = rule_conflict(category)
+        if conflict:
+            raise Refused({"detail": conflict})
+    elif category.budget_kind not in AMOUNT_KINDS:
+        raise Refused(
+            {"detail": "Only a Top up to, Add each month or Save up to pot takes a monthly amount."}
+        )
+    limit_cents = data.get("limit_cents")
+    if limit_cents is None:
+        raise Refused({"limit_cents": "This field is required."})
+    try:
+        month = parse_month(data.get("month"))
+    except ValueError as exc:
+        raise Refused({"month": str(exc)})
+    try:
+        in_effect = parse_month(data.get("in_effect")) or utils.today().replace(day=1)
+    except ValueError as exc:
+        raise Refused({"in_effect": str(exc)})
+
+    if category.budget_kind == Kind.MANUAL:
+        category.budget_kind = Kind.TOP_UP
+        category.save(update_fields=["budget_kind", "updated_at"])
+        cover_subcategories(category)
+    if month is None:
+        limit = set_default(category, limit_cents, in_effect)
+    else:
+        limit, _created = CategoryLimit.objects.update_or_create(
+            category=category, month=month, defaults={"limit_cents": limit_cents}
+        )
+    return month, limit
+
+
+def apply_rule(category, data):
+    """PUT .../budget/: switch the fill rule, set its amounts or condition."""
+    if category.is_tab_group or category.is_tab:
+        raise Refused({"detail": "Tabs aren't budgeted, so they take no budget."})
+    if category.id in loan_categories():
+        raise Refused({"detail": LOAN_SET})
+    kind = data.get("kind")
+    if kind not in ALL_KINDS:
+        raise Refused({"kind": "Must be one of: " + ", ".join(sorted(ALL_KINDS)) + "."})
+    # A condition given with the rule replaces the pot's; without one, it
+    # stays while the kind does - see "A condition on a reserve".
+    has_condition = "condition" in data
+    try:
+        condition = parse_condition(category, kind, data.get("condition"))
+    except ConditionError as exc:
+        raise Refused({"condition": str(exc)})
+    if has_condition and kind == category.budget_kind and "amount_cents" not in data:
+        # Only the condition changes; the rule and its amounts stay.
+        set_condition(category, condition)
+        return
+    if category.is_reserve and kind not in BUFFER_KINDS:
+        raise Refused({"detail": BUFFER_KEEPS_ITS_RULE.format(name=category.name)})
+    if kind == Kind.MANUAL:
+        with transaction.atomic():
+            remove_rule(category)
+        return
+    if kind == Kind.INCOME:
+        conflict = income_conflict(category)
+        if conflict:
+            raise Refused({"detail": conflict})
+        with transaction.atomic():
+            make_income(category)
+        return
+    if category.budget_kind in NO_RULE_KINDS:
+        conflict = rule_conflict(category)
+        if conflict:
+            raise Refused({"detail": conflict})
+    amount_cents = data.get("amount_cents")
+    if amount_cents is not None and (not isinstance(amount_cents, int) or amount_cents < 0):
+        raise Refused({"amount_cents": "Must be a whole number of cents, 0 or more."})
+    cap_cents = data.get("cap_cents")
+    if kind == Category.BudgetKind.SAVE_UP:
+        if amount_cents is None:
+            raise Refused({"amount_cents": "Save up to needs an amount a month."})
+        if not isinstance(cap_cents, int) or isinstance(cap_cents, bool):
+            raise Refused({"cap_cents": "Save up to needs a maximum."})
+        if cap_cents < amount_cents:
+            raise Refused({"cap_cents": "The maximum can't be below the amount a month."})
+    due = (None, None)
+    if kind in YEARLY_KINDS and amount_cents is None:
+        raise Refused({"amount_cents": "A yearly budget needs an amount."})
+    if kind == Category.BudgetKind.TARGET:
+        if not data.get("due"):
+            raise Refused({"due": "A yearly budget on a date needs a due date."})
+        try:
+            due = parse_due(data["due"])
+        except ValueError as exc:
+            raise Refused({"due": str(exc)})
+
+    with transaction.atomic():
+        # Bills belong to the Bills kind only; any other kind's amounts
+        # go when switching to Bills - see openspec/specs/bill-budgets.
+        if kind != Category.BudgetKind.BILLS:
+            category.bills.all().delete()
+        if category.budget_kind == Kind.INCOME:
+            # Out of Income: its subcategories become part of its pot.
+            category.subcategories.update(budget_kind=Kind.MANUAL)
+        if kind == Kind.BILLS:
+            category.limits.all().delete()
+            category.yearly_budgets.all().delete()
+        elif kind in AMOUNT_KINDS:
+            # Between Top up to, Add each month and Save up to the
+            # amounts stay - see openspec/specs/budgets.
+            category.yearly_budgets.all().delete()
+            if kind != Category.BudgetKind.SAVE_UP:
+                category.limits.filter(month__isnull=True).update(cap_cents=None)
+            if amount_cents is not None:
+                set_default(
+                    category, amount_cents, utils.today().replace(day=1),
+                    cap_cents if kind == Category.BudgetKind.SAVE_UP else None,
+                )
+        else:
+            if category.budget_kind not in YEARLY_KINDS:
+                category.limits.all().delete()
+            YearlyBudget.objects.update_or_create(
+                category=category,
+                from_year=utils.today().year,
+                defaults={"amount_cents": amount_cents, "due_month": due[0], "due_day": due[1]},
+            )
+        category.budget_kind = kind
+        category.save(update_fields=["budget_kind", "updated_at"])
+        cover_subcategories(category)
+        if has_condition:
+            set_condition(category, condition)
+
+
+def clean_bills(category, month, lines):
+    existing = {b.id for b in category.bills.all() if b.counts_in(month)}
+    errors, cleaned = [], []
+    for line in lines:
+        line = line if isinstance(line, dict) else {}
+        error = {}
+        name = str(line.get("name") or "").strip()
+        day, amount, bill_id = line.get("day"), line.get("amount_cents"), line.get("id")
+        if not name:
+            error["name"] = "A bill needs a name."
+        if not isinstance(day, int) or isinstance(day, bool) or not 1 <= day <= 31:
+            error["day"] = "Must be a day from 1 to 31."
+        if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
+            error["amount_cents"] = "Must be a whole number of cents above 0."
+        if bill_id is not None and bill_id not in existing:
+            error["id"] = "Not a bill of this category."
+        errors.append(error)
+        cleaned.append({"id": bill_id, "name": name, "day": day, "amount_cents": amount})
+    return ([e for e in errors] if any(errors) else []), cleaned
+
+
+def apply_bill_lines(category, data):
+    """PUT .../bills/: a Bills category's bills from a month on."""
+    if category.id in loan_categories():
+        raise Refused({"detail": LOAN_SET})
+    if category.budget_kind != Category.BudgetKind.BILLS:
+        raise Refused({"detail": "Only a Bills category takes bills."})
+    try:
+        month = parse_month(data.get("month")) or utils.today().replace(day=1)
+    except ValueError as exc:
+        raise Refused({"month": str(exc)})
+    lines = data.get("bills")
+    if not isinstance(lines, list):
+        raise Refused({"bills": "Must be a list of bills."})
+    errors, cleaned = clean_bills(category, month, lines)
+    if errors:
+        raise Refused({"bills": errors})
+    with transaction.atomic():
+        apply_bills(category, month, cleaned)
+
+
 class CategoryViewSet(viewsets.ModelViewSet):
     serializer_class = CategorySerializer
 
@@ -155,44 +343,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
         default: this month), from the month it started in until the next
         change - see openspec/specs/budgets."""
         category = self.get_object()
-        if category.is_tab_group or category.is_tab:
-            return Response({"detail": "Tabs aren't budgeted, so they take no limit."}, status=400)
-        if category.id in loan_categories():
-            return Response({"detail": LOAN_SET}, status=400)
-        if category.budget_kind == Kind.INCOME:
-            return Response({"detail": f"{category.name} is Income, so it takes no amount."}, status=400)
-        if category.budget_kind == Kind.MANUAL:
-            # An amount on a pot without a rule gives it Top up to - see
-            # openspec/specs/budgets, "Set monthly limit per category".
-            conflict = rule_conflict(category)
-            if conflict:
-                return Response({"detail": conflict}, status=400)
-        elif category.budget_kind not in AMOUNT_KINDS:
-            return Response(
-                {"detail": "Only a Top up to, Add each month or Save up to pot takes a monthly amount."}, status=400
-            )
-        limit_cents = request.data.get("limit_cents")
-        if limit_cents is None:
-            return Response({"limit_cents": "This field is required."}, status=400)
         try:
-            month = parse_month(request.data.get("month"))
-        except ValueError as exc:
-            return Response({"month": str(exc)}, status=400)
-        try:
-            in_effect = parse_month(request.data.get("in_effect")) or utils.today().replace(day=1)
-        except ValueError as exc:
-            return Response({"in_effect": str(exc)}, status=400)
-
-        if category.budget_kind == Kind.MANUAL:
-            category.budget_kind = Kind.TOP_UP
-            category.save(update_fields=["budget_kind", "updated_at"])
-            cover_subcategories(category)
-        if month is None:
-            limit = set_default(category, limit_cents, in_effect)
-        else:
-            limit, _created = CategoryLimit.objects.update_or_create(
-                category=category, month=month, defaults={"limit_cents": limit_cents}
-            )
+            month, limit = apply_limit(category, request.data)
+        except Refused as exc:
+            return Response(exc.data, status=400)
         return Response(
             {
                 "month": month.isoformat()[:7] if month else None,
@@ -231,99 +385,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
         current year on. Bills takes no amount: its bills are set with PUT
         .../bills/. See openspec/specs/budgets and fill-rules."""
         category = self.get_object()
-        if category.is_tab_group or category.is_tab:
-            return Response({"detail": "Tabs aren't budgeted, so they take no budget."}, status=400)
-        if category.id in loan_categories():
-            return Response({"detail": LOAN_SET}, status=400)
-        kind = request.data.get("kind")
-        if kind not in ALL_KINDS:
-            return Response({"kind": "Must be one of: " + ", ".join(sorted(ALL_KINDS)) + "."}, status=400)
-        # A condition given with the rule replaces the pot's; without one, it
-        # stays while the kind does - see "A condition on a reserve".
-        has_condition = "condition" in request.data
         try:
-            condition = parse_condition(category, kind, request.data.get("condition"))
-        except ConditionError as exc:
-            return Response({"condition": str(exc)}, status=400)
-        if has_condition and kind == category.budget_kind and "amount_cents" not in request.data:
-            # Only the condition changes; the rule and its amounts stay.
-            set_condition(category, condition)
-            return self._category_response(category)
-        if category.is_reserve and kind not in BUFFER_KINDS:
-            return Response({"detail": BUFFER_KEEPS_ITS_RULE.format(name=category.name)}, status=400)
-        if kind == Kind.MANUAL:
-            with transaction.atomic():
-                remove_rule(category)
-            return self._category_response(category)
-        if kind == Kind.INCOME:
-            conflict = income_conflict(category)
-            if conflict:
-                return Response({"detail": conflict}, status=400)
-            with transaction.atomic():
-                make_income(category)
-            return self._category_response(category)
-        if category.budget_kind in NO_RULE_KINDS:
-            conflict = rule_conflict(category)
-            if conflict:
-                return Response({"detail": conflict}, status=400)
-        amount_cents = request.data.get("amount_cents")
-        if amount_cents is not None and (not isinstance(amount_cents, int) or amount_cents < 0):
-            return Response({"amount_cents": "Must be a whole number of cents, 0 or more."}, status=400)
-        cap_cents = request.data.get("cap_cents")
-        if kind == Category.BudgetKind.SAVE_UP:
-            if amount_cents is None:
-                return Response({"amount_cents": "Save up to needs an amount a month."}, status=400)
-            if not isinstance(cap_cents, int) or isinstance(cap_cents, bool):
-                return Response({"cap_cents": "Save up to needs a maximum."}, status=400)
-            if cap_cents < amount_cents:
-                return Response({"cap_cents": "The maximum can't be below the amount a month."}, status=400)
-        due = (None, None)
-        if kind in YEARLY_KINDS and amount_cents is None:
-            return Response({"amount_cents": "A yearly budget needs an amount."}, status=400)
-        if kind == Category.BudgetKind.TARGET:
-            if not request.data.get("due"):
-                return Response({"due": "A yearly budget on a date needs a due date."}, status=400)
-            try:
-                due = parse_due(request.data["due"])
-            except ValueError as exc:
-                return Response({"due": str(exc)}, status=400)
-
-        with transaction.atomic():
-            # Bills belong to the Bills kind only; any other kind's amounts
-            # go when switching to Bills - see openspec/specs/bill-budgets.
-            if kind != Category.BudgetKind.BILLS:
-                category.bills.all().delete()
-            if category.budget_kind == Kind.INCOME:
-                # Out of Income: its subcategories become part of its pot.
-                category.subcategories.update(budget_kind=Kind.MANUAL)
-            if kind == Kind.BILLS:
-                category.limits.all().delete()
-                category.yearly_budgets.all().delete()
-            elif kind in AMOUNT_KINDS:
-                # Between Top up to, Add each month and Save up to the
-                # amounts stay - see openspec/specs/budgets.
-                category.yearly_budgets.all().delete()
-                if kind != Category.BudgetKind.SAVE_UP:
-                    category.limits.filter(month__isnull=True).update(cap_cents=None)
-                if amount_cents is not None:
-                    set_default(
-                        category, amount_cents, utils.today().replace(day=1),
-                        cap_cents if kind == Category.BudgetKind.SAVE_UP else None,
-                    )
-            else:
-                if category.budget_kind not in YEARLY_KINDS:
-                    category.limits.all().delete()
-                YearlyBudget.objects.update_or_create(
-                    category=category,
-                    from_year=utils.today().year,
-                    defaults={"amount_cents": amount_cents, "due_month": due[0], "due_day": due[1]},
-                )
-            category.budget_kind = kind
-            category.save(update_fields=["budget_kind", "updated_at"])
-            cover_subcategories(category)
-            if has_condition:
-                set_condition(category, condition)
-
+            apply_rule(category, request.data)
+        except Refused as exc:
+            return Response(exc.data, status=400)
         return self._category_response(category)
 
     @set_budget.mapping.delete
@@ -423,22 +488,10 @@ class CategoryViewSet(viewsets.ModelViewSet):
         that month; earlier months keep what they had - see
         openspec/specs/bill-budgets."""
         category = self.get_object()
-        if category.id in loan_categories():
-            return Response({"detail": LOAN_SET}, status=400)
-        if category.budget_kind != Category.BudgetKind.BILLS:
-            return Response({"detail": "Only a Bills category takes bills."}, status=400)
         try:
-            month = parse_month(request.data.get("month")) or utils.today().replace(day=1)
-        except ValueError as exc:
-            return Response({"month": str(exc)}, status=400)
-        lines = request.data.get("bills")
-        if not isinstance(lines, list):
-            return Response({"bills": "Must be a list of bills."}, status=400)
-        errors, cleaned = self._clean_bills(category, month, lines)
-        if errors:
-            return Response({"bills": errors}, status=400)
-        with transaction.atomic():
-            apply_bills(category, month, cleaned)
+            apply_bill_lines(category, request.data)
+        except Refused as exc:
+            return Response(exc.data, status=400)
         return Response(
             CategorySerializer(self.get_queryset().get(pk=category.pk), context=self.get_serializer_context()).data
         )
@@ -472,27 +525,6 @@ class CategoryViewSet(viewsets.ModelViewSet):
         return Response(
             CategorySerializer(self.get_queryset().get(pk=category.pk), context=self.get_serializer_context()).data
         )
-
-    @staticmethod
-    def _clean_bills(category, month, lines):
-        existing = {b.id for b in category.bills.all() if b.counts_in(month)}
-        errors, cleaned = [], []
-        for line in lines:
-            line = line if isinstance(line, dict) else {}
-            error = {}
-            name = str(line.get("name") or "").strip()
-            day, amount, bill_id = line.get("day"), line.get("amount_cents"), line.get("id")
-            if not name:
-                error["name"] = "A bill needs a name."
-            if not isinstance(day, int) or isinstance(day, bool) or not 1 <= day <= 31:
-                error["day"] = "Must be a day from 1 to 31."
-            if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
-                error["amount_cents"] = "Must be a whole number of cents above 0."
-            if bill_id is not None and bill_id not in existing:
-                error["id"] = "Not a bill of this category."
-            errors.append(error)
-            cleaned.append({"id": bill_id, "name": name, "day": day, "amount_cents": amount})
-        return ([e for e in errors] if any(errors) else []), cleaned
 
 
 def _format_month(value):
