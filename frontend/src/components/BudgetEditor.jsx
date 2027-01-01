@@ -2,19 +2,18 @@ import { Landmark, Plus, RotateCcw, Trash2, X } from "lucide-react";
 import { Fragment, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  getPotRemoval,
   removeCategoryBudget,
   removeCategoryLimit,
-  setCategoryBills,
   setCategoryBudget,
   setCategoryLimit,
-  updateCategory,
 } from "../api/categories";
+import { SHARES, billLine, bufferNeedsMaximum, capTooLow, toCents } from "../lib/budgetDraft";
 import { cn } from "../lib/cn";
-import { BUFFER_KINDS, KIND_HINT, KIND_LABEL, MONTHLY_KINDS, YEARLY_KINDS, money } from "../lib/envelopes";
+import { KIND_HINT, KIND_LABEL, MONTHLY_KINDS, YEARLY_KINDS, money } from "../lib/envelopes";
 import { formatMoney } from "../lib/money";
 import { currentMonth, monthLabel, monthName } from "../lib/months";
 import { defaultInEffect } from "../lib/monthlyLimits";
+import { hasRule, listed, ruleParts } from "../lib/ruleSummary";
 import { parseAmount } from "../lib/sums";
 import { formatShortMonth, historyValuesFor } from "../lib/yearlyBudgets";
 import { Button } from "./ui/Button";
@@ -39,57 +38,15 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => ({
 const selectClass =
   "h-9 rounded-md border border-border bg-surface px-2 text-sm text-ink-primary focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none";
 
-function toCents(text) {
-  return parseAmount(text) ?? NaN;
+// A buffer keeps its rule: its goal is the rule's maximum.
+function canRemove(category) {
+  return hasRule(category) && !category.is_reserve;
 }
 
-function centsText(cents) {
-  return cents == null ? "" : String(cents / 100);
-}
-
-function plural(n, one, many) {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-function listed(names) {
-  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-}
-
-// A pot with a fill rule: not a pot without one, not Income.
-function hasRule(category) {
-  const kind = category.budget_kind ?? "manual";
-  return kind !== "manual" && kind !== "income";
-}
-
-// What a category's saved rule holds, as phrases ("the €400 rule", "1
-// month amount"), for saying what switching or removing deletes.
-function ruleParts(category, removing = false) {
-  const kind = category.budget_kind ?? "manual";
-  if (MONTHLY_KINDS.has(kind)) {
-    const { default_cents: defaultCents, override_count: overrides = 0 } = category.monthly_limits ?? {};
-    return [
-      defaultCents != null && (removing ? `the ${money(defaultCents)} amount` : `the ${money(defaultCents)} monthly amount`),
-      overrides > 0 && plural(overrides, "month amount", "month amounts"),
-    ].filter(Boolean);
-  }
-  if (kind === "bills") {
-    const count = category.bills?.length ?? 0;
-    return count > 0 ? [`its ${plural(count, "bill", "bills")}`] : [];
-  }
-  if (YEARLY_KINDS.has(kind)) return category.yearly_history?.length ? ["its yearly amount and history"] : [];
-  return [];
-}
-
-// What switching rule would remove, as a sentence, or null - see
-// specs/budgets, "Switching to or from monthly drops the old amounts".
-function droppedSentence(category, kind) {
-  const from = category.budget_kind ?? "manual";
-  if (from === kind) return null;
-  if (MONTHLY_KINDS.has(from) && MONTHLY_KINDS.has(kind)) return null;
-  if (YEARLY_KINDS.has(from) && YEARLY_KINDS.has(kind)) return null;
-  const parts = ruleParts(category);
-  if (parts.length === 0) return null;
-  return `Switching ${category.name} to ${KIND_LABEL[kind]} removes ${listed(parts)}. Its fills and balance stay.`;
+/** Why an action that is saved at once waits - see specs/budget-overview,
+ * "Separate actions next to unsaved changes". */
+export function SaveFirst() {
+  return <span className="text-xs text-ink-muted">Save or cancel your changes first.</span>;
 }
 
 /**
@@ -97,12 +54,11 @@ function droppedSentence(category, kind) {
  * stays with its fills and balance; a dialog says what the rule holds that
  * goes, and a rule holding nothing goes at once, with Undo.
  */
-export function RemoveRule({ category, onSaved, className }) {
+export function RemoveRule({ category, onSaved, disabled = false, className }) {
   const [asking, setAsking] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const toast = useToast();
-  // A buffer keeps its rule: its goal is the rule's maximum.
-  if (!hasRule(category) || category.is_reserve) return null;
+  if (!canRemove(category)) return null;
   const parts = ruleParts(category, true);
   const kind = category.budget_kind;
 
@@ -135,7 +91,7 @@ export function RemoveRule({ category, onSaved, className }) {
         size="sm"
         variant="ghost"
         className={cn("text-ink-secondary hover:text-critical", className)}
-        disabled={submitting}
+        disabled={submitting || disabled}
         onClick={() => (parts.length === 0 ? remove() : setAsking(true))}
       >
         <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -162,26 +118,6 @@ export function RemoveRule({ category, onSaved, className }) {
       </Dialog>
     </>
   );
-}
-
-let nextKey = 0;
-
-function billLine(bill) {
-  nextKey += 1;
-  return bill
-    ? { key: nextKey, id: bill.id, name: bill.name, day: String(bill.day), amount: centsText(bill.amount_cents) }
-    : { key: nextKey, id: null, name: "", day: "", amount: "" };
-}
-
-const isBlank = (line) => !line.name.trim() && !line.day && !line.amount;
-
-// Why a bill line can't be saved, or null.
-function billProblem(line) {
-  const day = Number(line.day);
-  if (!line.name.trim()) return "Give each bill a name.";
-  if (!Number.isInteger(day) || day < 1 || day > 31) return "A bill's day is from 1 to 31.";
-  if (!(toCents(line.amount) > 0)) return "Give each bill an amount.";
-  return null;
 }
 
 // Bills: one line per bill - day, name, amount - edited in place, with the
@@ -277,19 +213,6 @@ function verbFor(kind, cents, month) {
   return `tops up to ${amount} in ${monthName(month)}`;
 }
 
-// The shares a pot can fill while a buffer is below its goal - see
-// specs/budget-overview, "Editing a condition in the rule editor".
-const SHARES = [
-  { value: "50", label: "Half" },
-  { value: "25", label: "A quarter" },
-  { value: "0", label: "Nothing" },
-  { value: "custom", label: "Custom" },
-];
-
-function shareOf(percent) {
-  return SHARES.some((s) => s.value === String(percent)) ? String(percent) : "custom";
-}
-
 /**
  * "While [buffer] is below its goal, fill [Half]": a monthly rule's
  * condition, saved with the rule. `value` is { reserveId, share, custom } or
@@ -359,65 +282,17 @@ function ConditionLine({ buffers, value, onChange }) {
   );
 }
 
-// The condition the line holds, as the API takes it, or undefined when its
-// percentage isn't 0-99.
-function conditionValue(line) {
-  if (line == null) return null;
-  const text = line.share === "custom" ? line.custom.trim() : line.share;
-  if (!/^\d{1,2}$/.test(text)) return undefined;
-  return { reserve_id: Number(line.reserveId), percent: Number(text) };
-}
-
 /**
- * A pot's rule: a picker of the rules, No rule and Income, and a sentence with the rule's fields - see
- * specs/fill-rules and specs/budgets. `amountCents` is the viewed month's
- * amount for the monthly rules (`ownMonth` when it is the month's own),
- * `bills` the viewed month's bills.
+ * A pot's rule: a picker of the rules, No rule and Income, and a sentence
+ * with the rule's fields - see specs/fill-rules and specs/budgets. Its
+ * fields are the sheet's draft (`form`, see useBudgetDraft), saved with the
+ * sheet's Save; `onSubmit` is Enter in a field. Remove rule and Use default
+ * are saved at once, so they wait while the sheet has unsaved changes.
+ * `amountCents` is the viewed month's amount (`ownMonth` when it is its own).
  */
-function RuleEditor({
-  category,
-  month,
-  amountCents,
-  capCents,
-  ownMonth,
-  startMonth,
-  bills,
-  buffers = [],
-  markBuffer = false,
-  onSaved,
-  onCancel,
-}) {
-  const initialKind = category.budget_kind ?? "manual";
-  // Marking a pot without a maximum as a buffer starts it on Save up to -
-  // see specs/budget-overview, "Marking a buffer in the budget sheet".
-  const startKind = markBuffer && !BUFFER_KINDS.has(initialKind) ? "save_up" : initialKind;
-  const [kind, setKind] = useState(startKind);
-  const yearlyAmount = category.yearly?.amount_cents;
-  const [amount, setAmount] = useState(
-    centsText(
-      MONTHLY_KINDS.has(initialKind) && MONTHLY_KINDS.has(startKind)
-        ? amountCents
-        : YEARLY_KINDS.has(startKind)
-          ? yearlyAmount
-          : null,
-    ),
-  );
-  const saved = category.condition;
-  const initialCondition = saved
-    ? {
-        reserveId: String(saved.reserve_id),
-        share: shareOf(saved.percent),
-        custom: shareOf(saved.percent) === "custom" ? String(saved.percent) : "",
-      }
-    : null;
-  const [condition, setCondition] = useState(initialCondition);
-  const [cap, setCap] = useState(centsText(capCents ?? category.monthly_limits?.cap_cents));
-  // A month with its own amount is edited as that month, not the default.
-  const [thisMonthOnly, setThisMonthOnly] = useState(Boolean(ownMonth) && MONTHLY_KINDS.has(initialKind));
-  const [dueDay, setDueDay] = useState(category.yearly?.due ? String(Number(category.yearly.due.slice(3))) : "");
-  const [dueMonth, setDueMonth] = useState(category.yearly?.due?.slice(0, 2) ?? "");
-  const [lines, setLines] = useState(() => (bills ?? category.bills ?? []).map(billLine));
-  const [confirming, setConfirming] = useState(null);
+function RuleEditor({ category, month, amountCents, ownMonth, startMonth, buffers = [], form, formRef, onSubmit, onSaved }) {
+  const { draft, saved, changed, update, changeKind } = form;
+  const { kind, amount, condition, cap, thisMonthOnly, dueDay, dueMonth, lines } = draft;
   const [submitting, setSubmitting] = useState(false);
   const toast = useToast();
 
@@ -426,102 +301,17 @@ function RuleEditor({
   const monthly = MONTHLY_KINDS.has(kind);
   const yearly = YEARLY_KINDS.has(kind);
   const cents = toCents(amount);
-  const capValue = toCents(cap);
-  const capTooLow = kind === "save_up" && cap !== "" && Number.isFinite(capValue) && Number.isFinite(cents) && capValue < cents;
   const startYear = startMonth ? Number(startMonth.slice(0, 4)) : null;
   const startIndex = startMonth ? Number(startMonth.slice(5, 7)) : null;
   const prorated = kind === "yearly" && startYear === thisYear && startIndex > 1 && amount !== "";
   const pastValues = viewedYear < thisYear ? historyValuesFor(category.yearly_history, viewedYear) : null;
   const februaryMax = dueMonth === "02" ? 28 : 31;
-  // A buffer's goal is its rule's maximum, so it keeps Save up to or Top up
-  // to - see specs/envelopes, "Buffer pots".
-  const bufferNeedsMaximum = category.is_reserve && !BUFFER_KINDS.has(kind);
   const offersCondition = monthly && buffers.length > 0;
-  const conditionSent = offersCondition ? conditionValue(condition) : undefined;
-  const conditionChanged =
-    offersCondition && JSON.stringify(conditionSent) !== JSON.stringify(conditionValue(initialCondition));
-
-  // Between the monthly rules the amount carries over; crossing to or from
-  // a yearly one starts from that kind's own amount.
-  function changeKind(next) {
-    if (MONTHLY_KINDS.has(next) !== MONTHLY_KINDS.has(kind) || YEARLY_KINDS.has(next) !== YEARLY_KINDS.has(kind)) {
-      const own = MONTHLY_KINDS.has(next)
-        ? MONTHLY_KINDS.has(initialKind)
-          ? amountCents
-          : null
-        : YEARLY_KINDS.has(next)
-          ? yearlyAmount
-          : null;
-      setAmount(centsText(own));
-    }
-    if (next === "bills" && lines.length === 0) setLines([billLine()]);
-    setKind(next);
-  }
-
-  async function save() {
-    setSubmitting(true);
-    try {
-      if (kind === "bills") {
-        if (initialKind !== "bills") await setCategoryBudget(category.id, { kind });
-        await setCategoryBills(
-          category.id,
-          lines
-            .filter((line) => !isBlank(line))
-            .map((line) => ({
-              ...(line.id != null && { id: line.id }),
-              name: line.name.trim(),
-              day: Number(line.day),
-              amount_cents: toCents(line.amount),
-            })),
-          month,
-        );
-      } else if (kind === "manual" || kind === "income") {
-        await setCategoryBudget(category.id, { kind });
-      } else if (monthly && thisMonthOnly) {
-        // The rule switches (Save up to with its maximum) and only the
-        // viewed month gets the amount.
-        if (kind !== initialKind || kind === "save_up") {
-          await setCategoryBudget(category.id, {
-            kind,
-            ...(kind === "save_up" && { amount_cents: amountCents ?? cents, cap_cents: capValue }),
-            condition: conditionSent,
-          });
-        } else if (conditionChanged) {
-          await setCategoryBudget(category.id, { kind, condition: conditionSent });
-        }
-        await setCategoryLimit(category.id, { month, limit_cents: cents });
-      } else if (monthly && kind === initialKind && kind !== "save_up") {
-        await setCategoryLimit(category.id, { month: null, limit_cents: cents, in_effect: month });
-        if (conditionChanged) await setCategoryBudget(category.id, { kind, condition: conditionSent });
-      } else if (monthly) {
-        await setCategoryBudget(category.id, {
-          kind,
-          amount_cents: cents,
-          cap_cents: kind === "save_up" ? capValue : undefined,
-          condition: conditionSent,
-        });
-      } else {
-        const due = kind === "target" ? `${dueMonth}-${String(dueDay).padStart(2, "0")}` : undefined;
-        await setCategoryBudget(category.id, { kind, amount_cents: cents, due });
-      }
-      if (markBuffer && BUFFER_KINDS.has(kind)) {
-        await updateCategory(category.id, { is_reserve: true });
-        onSaved(category.id, kind !== initialKind, `${category.name} is a buffer now.`);
-      } else {
-        onSaved(category.id, kind !== initialKind);
-      }
-    } catch (e) {
-      toast.error(e.data?.detail ?? (e.data ? Object.values(e.data).flat().join(" ") : e.message));
-    } finally {
-      setSubmitting(false);
-      setConfirming(null);
-    }
-  }
 
   // The viewed month's own amount goes; it falls back to the default. The
   // toast's Undo puts the month's amount back.
   const defaultCents = defaultInEffect(category, month);
-  const showUseDefault = ownMonth && MONTHLY_KINDS.has(initialKind) && kind === initialKind;
+  const showUseDefault = ownMonth && MONTHLY_KINDS.has(saved.kind) && kind === saved.kind;
   async function useDefault() {
     setSubmitting(true);
     try {
@@ -531,10 +321,10 @@ function RuleEditor({
         false,
         defaultCents == null
           ? `${category.name} has no amount in ${monthName(month)}.`
-          : `${category.name} ${verbFor(initialKind, defaultCents, month)}.`,
+          : `${category.name} ${verbFor(saved.kind, defaultCents, month)}.`,
         {
           run: () => setCategoryLimit(category.id, { month, limit_cents: amountCents }),
-          message: `${category.name} ${verbFor(initialKind, amountCents, month)} again.`,
+          message: `${category.name} ${verbFor(saved.kind, amountCents, month)} again.`,
         },
       );
     } catch (e) {
@@ -544,74 +334,12 @@ function RuleEditor({
     }
   }
 
-  async function handleSubmit(event) {
-    event.preventDefault();
-    if (kind === initialKind && (kind === "manual" || kind === "income")) {
-      onCancel?.();
-      return;
-    }
-    if (kind === "income") {
-      // Its fills go and its balance is To assign's again - see "Income
-      // categories".
-      try {
-        const removal = await getPotRemoval(category.id);
-        if (removal.fill_count > 0 || removal.balance_cents !== 0) {
-          const balance = removal.balance_cents;
-          setConfirming(
-            `Making ${category.name} Income removes its ${plural(removal.fill_count, "fill", "fills")}. ` +
-              (balance > 0
-                ? `${money(balance)} goes back to To assign.`
-                : balance < 0
-                  ? `To assign goes down by ${money(-balance)}.`
-                  : "Nothing goes back to To assign."),
-          );
-          return;
-        }
-      } catch (e) {
-        toast.error(e.data?.detail ?? e.message);
-        return;
-      }
-      save();
-      return;
-    }
-    if ((monthly || yearly) && (amount === "" || !Number.isFinite(cents) || cents < 0)) {
-      toast.error("Give the rule an amount.");
-      return;
-    }
-    if (kind === "save_up" && (cap === "" || !Number.isFinite(capValue))) {
-      toast.error("Save up to needs a maximum.");
-      return;
-    }
-    if (capTooLow || bufferNeedsMaximum) return;
-    if (offersCondition && conditionSent === undefined) {
-      toast.error("Give a percentage from 0 to 99.");
-      return;
-    }
-    if (kind === "target" && (!dueDay || !dueMonth)) {
-      toast.error("Pick the day and month it is due.");
-      return;
-    }
-    if (kind === "bills") {
-      const problem = lines.filter((line) => !isBlank(line)).map(billProblem).find(Boolean);
-      if (problem) {
-        toast.error(problem);
-        return;
-      }
-    }
-    const dropped = droppedSentence(category, kind);
-    if (dropped) {
-      setConfirming(dropped);
-      return;
-    }
-    save();
-  }
-
   const amountInput = (label = "Amount") => (
-    <Input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label={label} className="w-28" />
+    <Input inputMode="decimal" value={amount} onChange={(e) => update({ amount: e.target.value })} aria-label={label} className="w-28" />
   );
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-3" aria-label={`Rule for ${category.name}`}>
+    <form ref={formRef} onSubmit={onSubmit} className="flex flex-col gap-3" aria-label={`Rule for ${category.name}`}>
       <label className="flex flex-col gap-1 text-xs font-medium tracking-wide text-ink-muted uppercase">
         Rule
         <select className={selectClass} value={kind} onChange={(e) => changeKind(e.target.value)} aria-label="Rule">
@@ -643,10 +371,10 @@ function RuleEditor({
         {kind === "save_up" && (
           <span className="flex flex-wrap items-center gap-2">
             Add €{amountInput()} each month, up to €
-            <Input inputMode="decimal" value={cap} onChange={(e) => setCap(e.target.value)} aria-label="Maximum" className="w-28" />
+            <Input inputMode="decimal" value={cap} onChange={(e) => update({ cap: e.target.value })} aria-label="Maximum" className="w-28" />
           </span>
         )}
-        {capTooLow && <p className="-mt-2 text-xs text-critical">The maximum can&apos;t be below {money(cents)}.</p>}
+        {capTooLow(draft) && <p className="-mt-2 text-xs text-critical">The maximum can&apos;t be below {money(cents)}.</p>}
         {kind === "yearly" && (
           <span className="flex items-center gap-2">
             €{amountInput()} a year
@@ -660,11 +388,11 @@ function RuleEditor({
               min="1"
               max={februaryMax}
               value={dueDay}
-              onChange={(e) => setDueDay(e.target.value)}
+              onChange={(e) => update({ dueDay: e.target.value })}
               aria-label="Due day"
               className="w-16"
             />
-            <select className={selectClass} value={dueMonth} onChange={(e) => setDueMonth(e.target.value)} aria-label="Due month">
+            <select className={selectClass} value={dueMonth} onChange={(e) => update({ dueMonth: e.target.value })} aria-label="Due month">
               <option value="" disabled>
                 Month
               </option>
@@ -677,7 +405,7 @@ function RuleEditor({
             every year
           </span>
         )}
-        {kind === "bills" && <BillLines lines={lines} onChange={setLines} />}
+        {kind === "bills" && <BillLines lines={lines} onChange={(next) => update({ lines: next })} />}
         {kind === "bills" && (
           <p className="text-xs text-ink-muted">Changes apply from {monthLabel(month)} on; earlier months keep theirs.</p>
         )}
@@ -686,21 +414,21 @@ function RuleEditor({
         {showUseDefault && (
           <p className="-mt-2 flex items-center gap-1 text-xs text-ink-muted">
             {monthName(month)} only ·
-            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-accent" disabled={submitting} onClick={useDefault}>
+            <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-accent" disabled={submitting || changed} onClick={useDefault}>
               <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
               {defaultCents == null ? `Remove ${monthName(month)}'s amount` : `Use default (${money(defaultCents)})`}
             </Button>
           </p>
         )}
-        {offersCondition && <ConditionLine buffers={buffers} value={condition} onChange={setCondition} />}
-        {bufferNeedsMaximum && (
+        {offersCondition && <ConditionLine buffers={buffers} value={condition} onChange={(next) => update({ condition: next })} />}
+        {bufferNeedsMaximum(draft) && (
           <p className="text-xs text-warning">
             {category.name} is a buffer, which saves up to a goal. Unmark it as a buffer first.
           </p>
         )}
         {monthly && (
           <label className="flex items-center gap-1.5 whitespace-nowrap">
-            <input type="checkbox" checked={thisMonthOnly} onChange={(e) => setThisMonthOnly(e.target.checked)} />
+            <input type="checkbox" checked={thisMonthOnly} onChange={(e) => update({ thisMonthOnly: e.target.checked })} />
             Only for {monthName(month)}
           </label>
         )}
@@ -714,34 +442,12 @@ function RuleEditor({
           {pastValues && ` ${viewedYear} stays ${formatMoney(pastValues.amount_cents)}.`}
         </p>
       )}
-      <span className="flex flex-wrap items-center justify-between gap-2">
-        {hasRule(category) ? <RemoveRule category={category} onSaved={onSaved} /> : <span />}
-        <span className="flex gap-2">
-          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" disabled={submitting || capTooLow || bufferNeedsMaximum}>
-            Save
-          </Button>
-        </span>
+      <span className="flex flex-wrap items-center gap-2">
+        <RemoveRule category={category} onSaved={onSaved} disabled={changed} className="-ml-3" />
+        {changed && (showUseDefault || canRemove(category)) && <SaveFirst />}
       </span>
-
-      <Dialog open={confirming != null} onOpenChange={(open) => !open && setConfirming(null)}>
-        <DialogContent className="max-w-[calc(100vw-2rem)] sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Switch to {KIND_LABEL[kind]}?</DialogTitle>
-            <DialogDescription>{confirming}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setConfirming(null)}>
-              Cancel
-            </Button>
-            <Button disabled={submitting} onClick={save}>
-              Switch to {KIND_LABEL[kind]}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Lets Enter in a field save; the button is in the sheet's bar. */}
+      <button type="submit" hidden />
     </form>
   );
 }

@@ -8,16 +8,16 @@
 
 ## 2. One draft for the sheet (frontend)
 
-- [ ] 2.1 Add `saveCategorySheet` to `api/categories.js` and a `useBudgetDraft` hook with `changed`, `problem` and `payload`; verify with unit tests for every rule kind, "only for <Month>", conditions, bills, 400 against 400.00, and Buffer on and off again restoring the rule
-- [ ] 2.2 Make `BudgetEditor` the rule's fields and `PotSettings` two controlled checkboxes on that draft, removing their own saving, `markBuffer` and `bufferPending`; verify with component tests that ticking a toggle sends no request
-- [ ] 2.3 Lay out the sheet as header, scrolling body and bar, with the bar shown when something changed or bills are being edited, and Save and Cancel working as specified; verify with `BudgetSheet` tests for the "One Save", "saves everything or nothing" and bills scenarios
+- [x] 2.1 Add `saveCategorySheet` to `api/categories.js` and a `useBudgetDraft` hook with `changed`, `problem` and `payload`; verify with unit tests for every rule kind, "only for <Month>", conditions, bills, 400 against 400.00, and Buffer on and off again restoring the rule
+- [x] 2.2 Make `BudgetEditor` the rule's fields and `PotSettings` two controlled checkboxes on that draft, removing their own saving, `markBuffer` and `bufferPending`; verify with component tests that ticking a toggle sends no request
+- [x] 2.3 Lay out the sheet as header, scrolling body and bar, with the bar shown when something changed or bills are being edited, and Save and Cancel working as specified; verify with `BudgetSheet` tests for the "One Save", "saves everything or nothing" and bills scenarios
 
 ## 3. Questions and separate actions (frontend)
 
-- [ ] 3.1 Ask the rule switch, Income and dependent pots questions in one dialog on Save, and stop when the dependents can't be looked up; verify with tests for one question, two questions, Cancel keeping the changes, and the failed lookup
-- [ ] 3.2 Ask before discarding on close, Escape, a tap outside and the sheet's links; verify with tests for Keep editing, Discard, a followed link, and no question without changes
-- [ ] 3.3 Make Remove rule, Use default, one pot and split unavailable with unsaved changes, hide To review while bills are edited, and keep the draft through Autofill and a changed transaction category; verify with tests
-- [ ] 3.4 Update the existing Budgets page tests to the one Save; verify `npm test`, `npm run lint` and `npm run build` pass
+- [x] 3.1 Ask the rule switch, Income and dependent pots questions in one dialog on Save, and stop when the dependents can't be looked up; verify with tests for one question, two questions, Cancel keeping the changes, and the failed lookup
+- [x] 3.2 Ask before discarding on close, Escape, a tap outside and the sheet's links; verify with tests for Keep editing, Discard, a followed link, and no question without changes
+- [x] 3.3 Make Remove rule, Use default, one pot and split unavailable with unsaved changes, hide To review while bills are edited, and keep the draft through Autofill and a changed transaction category; verify with tests
+- [x] 3.4 Update the existing Budgets page tests to the one Save; verify `npm test`, `npm run lint` and `npm run build` pass
 
 ## 4. Integration check
 
