@@ -8,9 +8,9 @@
 
 ## 2. The page (frontend)
 
-- [ ] 2.1 Show Net, Into saving, Saved with its rate, and Liquidity at the end of `SpendingTable`; verify with component tests for a period with and without saving, a month without income, and a month without a liquidity figure
-- [ ] 2.2 Add Liquidity to the summary line in `ReportsPage`; verify with page tests, also without a rate or a liquidity figure
-- [ ] 2.3 Verify `npm test`, `npm run lint` and `npm run build` pass
+- [x] 2.1 Show Net, Into saving, Saved with its rate, and Liquidity at the end of `SpendingTable`; verify with component tests for a period with and without saving, a month without income, and a month without a liquidity figure
+- [x] 2.2 Add Liquidity to the summary line in `ReportsPage`; verify with page tests, also without a rate or a liquidity figure
+- [x] 2.3 Verify `npm test`, `npm run lint` and `npm run build` pass
 
 ## 3. Integration check
 

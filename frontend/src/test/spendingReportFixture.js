@@ -1,6 +1,6 @@
 const MONTHS = ["2026-08", "2026-09"];
 
-function figures(cents) {
+export function figures(cents) {
   const total_cents = cents.reduce((sum, c) => sum + c, 0);
   return { cents, total_cents, avg_cents: Math.round(total_cents / cents.length) };
 }
@@ -35,7 +35,10 @@ export function report(overrides = {}) {
     spending,
     income,
     net,
+    into_saving: figures([0, 0]),
+    saved: net,
     savings_rate: { percents: [67, 73], total: 70 },
+    liquidity: figures([150000, -30000]),
     in_out: MONTHS.map((month) => ({ month, in_cents: 300000, out_cents: 100000 })),
     ...overrides,
   };

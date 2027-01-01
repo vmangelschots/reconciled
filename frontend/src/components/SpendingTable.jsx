@@ -131,10 +131,13 @@ function SectionRow({ name, span }) {
   );
 }
 
-function SummaryRow({ name, cols, wide, value, tone, strong }) {
+function SummaryRow({ name, caption, title, cols, wide, value, tone, strong }) {
   return (
     <tr className={cn("bg-surface-2/60", strong && "font-semibold")}>
-      <td className={cn(NAME_CELL, "bg-surface-2 py-1.5 align-middle text-ink-primary")}>{name}</td>
+      <td className={cn(NAME_CELL, "bg-surface-2 py-1.5 align-middle text-ink-primary")} title={title}>
+        {name}
+        {caption && <span className="block text-[10px] font-normal text-ink-muted">{caption}</span>}
+      </td>
       {cols.map((column) => (
         <td
           key={column.kind === "month" ? column.month : column.kind}
@@ -199,7 +202,7 @@ function CategoryRows({ rows, loose, looseName, income, colors, open, onToggle, 
 
 /**
  * The profit and loss: Income and Expenses, categories by months with Total
- * and Avg, then Net and Savings rate. See specs/spending-report.
+ * and Avg, then Net, Into saving, Saved and Liquidity. See specs/spending-report.
  * - series: the chart's series, for swatches and to say which row is hovered.
  * - onHoverSeries(key | null), hoverMonth: shared with the chart.
  * - onSelect({ category, direct, income, month }): a month cell was picked.
@@ -237,11 +240,23 @@ export function SpendingTable({ report, series, wide, hoverMonth, onHoverSeries,
   }
 
   const figure = (figures) => (column) => <Figure cents={cellValue(column, figures)} />;
-  const rate = (column) => {
+  // Saved with the savings rate under it, which has no average.
+  const saved = (column) => {
     const percent = column.kind === "month" ? report.savings_rate.percents[column.index] : report.savings_rate.total;
-    return column.kind === "avg" || percent == null ? <Dash /> : `${percent}%`;
+    return (
+      <>
+        <Figure cents={cellValue(column, report.saved)} />
+        {column.kind !== "avg" && percent != null && (
+          <span className="block text-[11px] leading-tight font-normal text-ink-secondary">{percent}%</span>
+        )}
+      </>
+    );
   };
-  const netTone = (column) => (cellValue(column, report.net) > 0 ? "text-positive" : undefined);
+  const liquidity = (column) => {
+    const cents = cellValue(column, report.liquidity);
+    return cents ? formatMoneyWhole(cents, { signed: true }) : <Dash />;
+  };
+  const gain = (figures) => (column) => (cellValue(column, figures) > 0 ? "text-positive" : undefined);
   const shared = { cols, wide, hoverMonth, colors, open, onToggle: toggle, series, onHoverSeries, onSelect };
 
   return (
@@ -315,8 +330,26 @@ export function SpendingTable({ report, series, wide, hoverMonth, onHoverSeries,
           )}
         </TableBody>
         <tfoot className="border-t border-border">
-          <SummaryRow name="Net" strong cols={cols} wide={wide} value={figure(report.net)} tone={netTone} />
-          <SummaryRow name="Savings rate" cols={cols} wide={wide} value={rate} tone={() => "text-ink-secondary"} />
+          <SummaryRow name="Net" strong cols={cols} wide={wide} value={figure(report.net)} tone={gain(report.net)} />
+          {report.into_saving.cents.some((cents) => cents !== 0) && (
+            <SummaryRow
+              name="Into saving"
+              title="The part of the expenses that builds wealth: categories that count as saving, and the principal of loan payments."
+              cols={cols}
+              wide={wide}
+              value={figure(report.into_saving)}
+              tone={() => "text-ink-secondary"}
+            />
+          )}
+          <SummaryRow name="Saved" strong cols={cols} wide={wide} value={saved} tone={gain(report.saved)} />
+          <SummaryRow
+            name="Liquidity"
+            caption="Everyday + Savings"
+            title="Everyday and Savings balances, up or down. Transfers to investments count here, not in Net."
+            cols={cols}
+            wide={wide}
+            value={liquidity}
+          />
         </tfoot>
       </table>
     </div>
