@@ -1,4 +1,5 @@
 import json
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 from io import BytesIO, StringIO
 from unittest import mock
@@ -11,6 +12,7 @@ from cryptography.hazmat.primitives.serialization import Encoding, NoEncryption,
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
+from django.db import connection
 from django.test import override_settings
 from households.testing import TestCase
 from django.urls import reverse
@@ -31,7 +33,7 @@ from transactions.transfers import link_transfer
 from . import client
 from .lines import to_candidate, with_references
 from .models import BankAccountLink, BankConnection, BankCredentials, SeenBankLine
-from .sync import household_lock, next_sync_at, sync_all, sync_every_household, sync_running
+from .sync import SYNC_LOCK, household_lock, next_sync_at, sync_all, sync_every_household, sync_running
 from .views import _store_session
 
 
@@ -836,6 +838,12 @@ class TwoHouseholdSyncTests(SyncCase):
             self.assertTrue(sync_running())
             with household_context(self.default_household):
                 self.assertFalse(sync_running())
+
+    def test_a_lock_in_another_database_isnt_a_sync_here(self):
+        params = {**connection.get_connection_params(), "dbname": "postgres"}
+        with closing(connection.Database.connect(**params)) as elsewhere, elsewhere.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_lock(%s::int, %s::int)", [SYNC_LOCK, current_household().pk])
+            self.assertFalse(sync_running())
 
     def test_reconnecting_leaves_the_other_household_alone(self):
         session = {

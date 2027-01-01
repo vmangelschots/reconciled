@@ -52,10 +52,12 @@ def household_lock():
 def sync_running():
     """Whether a session holds the current household's lock: a sync, or a
     restore, is running. PostgreSQL drops the lock with its session, so this
-    can't go stale."""
+    can't go stale. pg_locks lists every database's locks, so it takes only
+    this one's."""
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted"
+            " AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
             " AND classid = %s::int::oid AND objid = %s::int::oid AND objsubid = 2)",
             [SYNC_LOCK, current_household().pk],
         )
