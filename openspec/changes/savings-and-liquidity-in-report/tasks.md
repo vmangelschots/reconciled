@@ -14,8 +14,8 @@
 
 ## 3. Integration check
 
-- [ ] 3.1 Run `python manage.py test` in `backend/` against Postgres; verify all pass
-- [ ] 3.2 With the `run-reconciled` skill, open Reports at phone and desktop width with the demo household; verify by screenshot that the closing rows are readable, and that Liquidity matches the Liquidity view for the same months
+- [x] 3.1 Run `python manage.py test` in `backend/` against Postgres; verify all pass
+- [x] 3.2 With the `run-reconciled` skill, open Reports at phone and desktop width with the demo household; verify by screenshot that the closing rows are readable, and that Liquidity matches the Liquidity view for the same months
 
 ## Workflow follow-up
 
