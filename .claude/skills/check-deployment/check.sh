@@ -5,13 +5,15 @@
 #
 # Exit codes: 0 healthy (warnings allowed), 1 problems found, 2 jumpbox
 # unreachable. Override the defaults with RECONCILED_JUMPBOX,
-# RECONCILED_NAMESPACE, RECONCILED_HOST or RECONCILED_MANIFEST_DIR.
+# RECONCILED_NAMESPACE, RECONCILED_HOST, RECONCILED_MANIFEST_DIR or
+# RECONCILED_ARGO_APP.
 set -uo pipefail
 
 JUMPBOX="${RECONCILED_JUMPBOX:-root@172.21.2.163}"
 NAMESPACE="${RECONCILED_NAMESPACE:-reconciled}"
 HOST="${RECONCILED_HOST:-reconciled.mangelschots.org}"
-MANIFEST_DIR="${RECONCILED_MANIFEST_DIR:-/root/cluster/argo/reconciled}"
+MANIFEST_DIR="${RECONCILED_MANIFEST_DIR:-/root/cluster/argo/reconciled/manifests}"
+ARGO_APP="${RECONCILED_ARGO_APP:-reconciled}"
 
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new)
 
@@ -37,12 +39,13 @@ EOF
 fi
 
 ssh "${SSH_OPTS[@]}" "$JUMPBOX" \
-    "bash -s -- $(printf '%q' "$NAMESPACE") $(printf '%q' "$HOST") $(printf '%q' "$MANIFEST_DIR") $(printf '%q' "$main")" <<'REMOTE'
+    "bash -s -- $(printf '%q' "$NAMESPACE") $(printf '%q' "$HOST") $(printf '%q' "$MANIFEST_DIR") $(printf '%q' "$main") $(printf '%q' "$ARGO_APP")" <<'REMOTE'
 set -uo pipefail
 NS=$1
 HOST=$2
 MANIFEST_DIR=$3
 EXPECTED_MAIN=$4
+ARGO_APP=$5
 
 had_problem=0
 had_warning=0
@@ -169,16 +172,19 @@ fi
 
 # ---------------------------------------------------------------------------
 section "Running versions"
-backend_version=$(kubectl -n "$NS" logs deploy/reconciled-backend --tail=-1 2>/dev/null \
-    | sed -n 's/.*reconciled-backend version \([^ ]*\).*/\1/p' | head -1)
-frontend_version=$(kubectl -n "$NS" logs deploy/reconciled-frontend --tail=-1 2>/dev/null \
-    | sed -n 's/.*reconciled-frontend version \([^ ]*\).*/\1/p' | head -1)
+# The images carry their version in APP_VERSION. The startup log line has it
+# too, but that rotates out of the log of a long-running container.
+running_version() {
+    kubectl -n "$NS" exec "deploy/$1" -c "$2" -- printenv APP_VERSION 2>/dev/null
+}
+backend_version=$(running_version reconciled-backend backend)
+frontend_version=$(running_version reconciled-frontend frontend)
 
 printf '  backend:  %s\n' "${backend_version:-unknown}"
 printf '  frontend: %s\n' "${frontend_version:-unknown}"
 
-[ -n "$backend_version" ] || problem "no version line in the backend logs"
-[ -n "$frontend_version" ] || problem "no version line in the frontend logs"
+[ -n "$backend_version" ] || problem "cannot read the version from the backend container"
+[ -n "$frontend_version" ] || problem "cannot read the version from the frontend container"
 if [ -n "$backend_version" ] && [ -n "$frontend_version" ] && [ "$backend_version" != "$frontend_version" ]; then
     warning "backend ($backend_version) and frontend ($frontend_version) versions differ"
 fi
@@ -257,18 +263,42 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+section "ArgoCD Application ($ARGO_APP)"
+argo=$(kubectl -n argocd get application "$ARGO_APP" \
+    -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision}' 2>/dev/null)
+if [ -z "$argo" ]; then
+    problem "ArgoCD Application $ARGO_APP not found"
+else
+    read -r sync_status health_status revision <<<"$argo"
+    printf '  sync: %s, health: %s, revision: %.7s\n' "$sync_status" "$health_status" "$revision"
+    [ "$sync_status" = "Synced" ] || warning "ArgoCD Application $ARGO_APP is $sync_status"
+    case "$health_status" in
+        Healthy) ;;
+        Progressing) warning "ArgoCD Application $ARGO_APP is still progressing" ;;
+        *) problem "ArgoCD Application $ARGO_APP is ${health_status:-of unknown health}" ;;
+    esac
+    conditions=$(kubectl -n argocd get application "$ARGO_APP" \
+        -o jsonpath='{range .status.conditions[*]}{.type}{": "}{.message}{"\n"}{end}' 2>/dev/null)
+    [ -z "$conditions" ] || warning "ArgoCD reports: $conditions"
+fi
+
+# ---------------------------------------------------------------------------
 section "Manifest drift ($MANIFEST_DIR vs live)"
 if [ ! -d "$MANIFEST_DIR" ]; then
     warning "manifest directory $MANIFEST_DIR not found on the jumpbox"
 else
+    # Deliberately exclude every secret: a diff of one could print its values.
     diff_files=""
-    for f in namespace.yaml configmap.yaml pvc.yaml postgres.yaml reconciled.yaml bank-sync.yaml; do
-        [ -f "$MANIFEST_DIR/$f" ] && diff_files="$diff_files $f"
+    for path in "$MANIFEST_DIR"/*.yaml; do
+        f=${path##*/}
+        [ -f "$path" ] || continue
+        case "$f" in *secret*) continue ;; esac
+        grep -Eq '^kind: *(Sealed)?Secret *$' "$path" && continue
+        diff_files="$diff_files $f"
     done
     if [ -z "$diff_files" ]; then
-        warning "no known manifest files in $MANIFEST_DIR"
+        warning "no manifest files in $MANIFEST_DIR"
     else
-        # Deliberately exclude secret.yaml: its diff would print real secrets.
         # kubectl diff here rejects several -f flags, so run it per file.
         drift_output=""
         drift_found=0
