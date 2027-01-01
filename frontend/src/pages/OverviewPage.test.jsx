@@ -773,7 +773,7 @@ describe("OverviewPage balance history", () => {
     reportsApi.getNetWorth.mockRejectedValue(new Error("boom"));
     renderPage();
     expect(await screen.findByText("Couldn't load net worth.")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Balance" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Balance" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Spending by category" })).toBeInTheDocument();
   });
 
