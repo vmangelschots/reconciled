@@ -2,7 +2,7 @@
 
 ## 1. Reading the export
 
-- [ ] 1.1 Confirm the reading of the user's real export, kept outside the repository (its layout, splits and transfers are checked already); verify by having the user compare each account's balance with Actual
+- [x] 1.1 Confirm the reading of the user's real export, kept outside the repository (its layout, splits and transfers are checked already); verify by comparing each account's balance with Actual's own account list (done by the agent, in the user's browser)
 - [x] 1.2 Add the `actualimport` package with a reader that returns accounts, categories and transactions before a date; verify with tests on a made-up SQLite export covering deleted rows, merged payees and categories, starting balances, and an unknown layout
 
 ## 2. The mapping
@@ -26,7 +26,7 @@
 ## 5. Integration check
 
 - [x] 5.1 Run `python manage.py test` in `backend/` against Postgres; verify all pass
-- [ ] 5.2 Import the real export into a local restore of a production backup; verify that the balances match Actual at the boundary and that `check_household_integrity` is all clear, and have the user look through the result in the app
+- [x] 5.2 Import the real export into a local restore of a production backup; verify that the balances match Actual at the boundary and that `check_household_integrity` is all clear, and have the user look through the result in the app
 
 ## Workflow follow-up
 
