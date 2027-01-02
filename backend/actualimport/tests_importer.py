@@ -1,13 +1,15 @@
 from datetime import date
+from unittest.mock import patch
 
-from accounts.models import Account
+from accounts.models import Account, Loan
 from budgets.models import Category
 from households.testing import TestCase
 from reports.spending import counted_transactions
+from transactions.loans import add_correction
 from transactions.models import Transaction
 
-from .importer import HALF_TRANSFERS, UNEVEN_SPLITS, Importer, ImportRefused
-from .mapping import Mapping, NewAccount, NewCategory
+from .importer import HALF_TRANSFERS, LOOSE_PAYMENTS, UNEVEN_SPLITS, Importer, ImportRefused
+from .mapping import LoanHistory, Mapping, NewAccount, NewCategory
 from .reader import read_export
 from .testing import ActualFile
 
@@ -23,13 +25,14 @@ class ImporterTestCase(TestCase):
         self.checking = self.account("Checking", "checking", 1000)
         self.accounts = {self.bank: self.checking}
         self.categories = {self.groceries: self.food}
+        self.loans = {}
 
     def account(self, name, account_type, start):
         return Account.objects.create(name=name, account_type=account_type, starting_balance_cents=start)
 
     def run_import(self):
         export = read_export(self.actual.save(), BEFORE)
-        return Importer(export, Mapping(self.accounts, self.categories), BEFORE).run()
+        return Importer(export, Mapping(self.accounts, self.categories, self.loans), BEFORE).run()
 
     def rows(self, account):
         """(date, amount, payee, category) of an account's lines, oldest first."""
@@ -275,3 +278,93 @@ class SplitTests(ImporterTestCase):
         )
         self.assertEqual(report.outcomes["split into separate rows"], 2)
         self.assertEqual(report.outcomes.total(), 7)
+
+
+class LoanScheduleTests(ImporterTestCase):
+    """1,000.00 without interest in ten installments from 15 March 2026:
+    seven before the boundary, and one after it that was posted already."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch("actualimport.importer.today", return_value=date(2026, 10, 20))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.owed = self.account("Mortgage", "loan", -30000)
+        self.loan = Loan.objects.create(
+            account=self.owed, principal_cents=100000, annual_rate=0, term_months=10,
+            first_payment_date=date(2026, 3, 15), paid_from=self.checking, setup_date=BEFORE,
+        )  # fmt: skip
+        Transaction.objects.create(account=self.checking, date=date(2026, 10, 15), amount_cents=-10000, payee="Bank")
+        self.actual_loan = self.actual.account("Loan", off_budget=True)
+        self.accounts[self.actual_loan] = self.owed
+        self.loans[self.actual_loan] = self.history = LoanHistory(self.loan, date(2026, 3, 1))
+        self.actual.opening(self.actual_loan, 20260301, -100000)
+        self.checking.starting_balance_cents = -70000
+        self.checking.save()
+
+    def pay(self, months, cents=10000):
+        for month in months:
+            self.actual.transfer(self.bank, self.actual_loan, 20260016 + month * 100, cents, self.groceries)
+
+    def principal(self):
+        return {
+            a.loan_installment: (a.date.isoformat(), a.amount_cents)
+            for a in self.loan.adjustments.filter(loan_installment__gt=0)
+        }
+
+    def test_each_month_has_its_own_payment_and_principal(self):
+        self.pay(range(3, 10))
+        # A balance set by hand in Actual, which the schedule replaces.
+        self.actual.row(self.actual_loan, 20260920, 500, "correction")
+        report = self.run_import()
+        self.assertEqual(
+            self.principal(), {n: (f"2026-{n + 2:02}-{15 if n == 8 else 16}", 10000) for n in range(1, 9)}
+        )
+        self.owed.refresh_from_db()
+        self.assertEqual((self.owed.starting_balance_cents, self.owed.current_balance_cents), (0, -20000))
+        paid = Transaction.objects.get(account=self.checking, date=date(2026, 3, 16))
+        self.assertEqual((paid.transfer_counterpart, paid.category, paid.payee), (None, self.food, "Transfer to Mortgage"))
+        self.assertEqual(report.accounts[1].installments, 7)
+        self.assertEqual(report.outcomes["replaced by the loan's schedule"], 9)
+        self.assertEqual(report.notes, {})
+
+    def test_a_correction_changes_the_payment(self):
+        self.pay([3, 4])
+        self.pay(range(5, 10), 9000)
+        self.history.corrections = [(date(2026, 5, 1), 75000, 9000)]
+        self.checking.starting_balance_cents = -65000
+        self.checking.save()
+        Transaction.objects.filter(account=self.checking).update(amount_cents=-9000)
+        # What the bank said at the boundary, and the balance it gives today.
+        self.owed.starting_balance_cents = -30000
+        self.owed.save()
+        add_correction(self.loan, date(2026, 10, 20), BEFORE, 30000, 9000)
+        self.run_import()
+        self.assertEqual([a[1] for a in self.principal().values()].count(9000), 6)
+        self.owed.refresh_from_db()
+        self.assertEqual(self.owed.current_balance_cents, -21000)
+
+    def test_links_a_payment_of_another_amount_by_hand(self):
+        self.pay([3], 10500)
+        self.pay(range(4, 10))
+        self.checking.starting_balance_cents = -70500
+        self.checking.save()
+        self.history.links = {1: date(2026, 3, 16)}
+        report = self.run_import()
+        self.assertTrue(self.loan.adjustments.get(loan_installment=1).loan_linked_by_hand)
+        self.assertEqual(report.notes, {})
+
+    def test_reports_a_payment_that_settles_nothing(self):
+        self.pay([3], 10500)
+        self.pay(range(4, 10))
+        report = self.run_import()
+        self.assertEqual(len(report.notes[LOOSE_PAYMENTS]), 1)
+
+    def test_a_link_needs_its_payment(self):
+        self.pay(range(3, 10))
+        self.history.links = {1: date(2026, 3, 1)}
+        self.assertIn("0 payments on 2026-03-01", self.refused())
+
+    def test_refuses_a_schedule_that_doesnt_fit_the_boundary(self):
+        self.pay(range(3, 9))
+        self.assertIn("Mortgage has -400.00 on 2026-09-30, not -300.00", self.refused())

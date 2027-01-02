@@ -1,6 +1,6 @@
 from datetime import date
 
-from accounts.models import Account
+from accounts.models import Account, Loan
 from budgets.models import Category
 from households.context import household_context
 from households.models import Household
@@ -105,3 +105,23 @@ class MappingTests(TestCase):
         found = self.problems(data)
         self.assertIn("exists already", found)
         self.assertIn("is not an Income category", found)
+
+    def test_reads_how_a_loans_schedule_takes_over(self):
+        bank = Account.objects.create(name="Bank", account_type="checking", starting_balance_cents=0)
+        owed = Account.objects.create(name="Mortgage", account_type="loan", starting_balance_cents=0)
+        data = self.valid()
+        entry = {"from": "2020-02-01", "corrections": [{"date": "2021-06-10", "balance_cents": 5}], "link": {"3": "2021-06-30"}}
+        data["accounts"]["house"] = {"use": owed.pk, "loan": entry}
+        self.assertIn("no loan terms", self.problems(data))
+        loan = Loan.objects.create(
+            account=owed, principal_cents=100, annual_rate=0, term_months=10,
+            first_payment_date=date(2022, 1, 1), paid_from=bank, setup_date=date(2026, 10, 1),
+        )  # fmt: skip
+        history = read_mapping(data, self.export()).loans["house"]
+        self.assertEqual((history.loan, history.start), (loan, date(2020, 2, 1)))
+        self.assertEqual(history.corrections, [(date(2021, 6, 10), 5, None)])
+        self.assertEqual(history.links, {3: date(2021, 6, 30)})
+        for broken in ({}, {"from": "x"}, {**entry, "corrections": [{"date": "2021-06-10", "balance_cents": 1.5}]}):
+            with self.subTest(broken):
+                data["accounts"]["house"]["loan"] = broken
+                self.assertIn("can't be read", self.problems(data))

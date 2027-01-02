@@ -97,6 +97,8 @@ class Command(BaseCommand):
                 f"  {a.name} -> {a.target}: {euro(a.actual_cents)} in Actual,"
                 f" starting balance {euro(a.new_start_cents)} ({start})"
             )
+            if a.installments is not None:
+                self.stdout.write(f"    Posted from its schedule instead, with {a.installments} payments matched")
             if a.gap_cents and a.valued:
                 self.stdout.write(f"    Actual's value is out of date: an adjustment of {euro(a.gap_cents)} closes it")
             elif a.gap_cents:

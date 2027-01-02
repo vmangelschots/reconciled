@@ -114,6 +114,34 @@ need `--allow-gaps`. Splits in these accounts are imported as separate rows.
 *Alternative:* import them as they are. The house alone would show its
 whole value as income in the month it was added.
 
+### 4c. A loan with a schedule gets its installments back
+Actual held loan balances that were set by hand now and then, so importing them
+shows months of repayment on one day. When the loan has its terms in Reconciled,
+its schedule knows better. The mapping entry of such an account can say:
+
+    "use": 7,
+    "loan": {
+      "from": "2020-02-01",
+      "corrections": [{"date": "2021-06-10", "balance_cents": 9000000, "payment_cents": 50000}],
+      "link": {"17": "2021-06-30"}
+    }
+
+- None of Actual's rows in the account are imported. The loan's setup day moves back
+  to `from`, the corrections are added, and the loan is posted again from its
+  schedule (`loans._repost`), which matches the imported payments as it does for
+  new ones. Each month then has its own principal and interest.
+- A payment that was a transfer to the loan becomes an ordinary payment with its
+  category, because the schedule already posts the principal. Reports count it as
+  money out with its principal as saving, as they do from the boundary on.
+- `link` ties an installment to the payment Actual has on that day, for one with
+  another amount, as "Link payment" does.
+- The schedule must come within 1.00 of what Reconciled started with at the
+  boundary, or the run is refused. The balance today must stay exactly the same, as
+  for every account. Payments to the loan that settle no installment are reported.
+
+*Alternative:* spread the jumps evenly over the months. The principal would be a
+guess and no payment would be linked.
+
 ### 5. Reading Actual
 Only `db.sqlite` is extracted, to a temporary folder, and opened read-only.
 Deleted rows are left out and merged payees and categories resolved through
@@ -142,7 +170,7 @@ Categories come in confirmed, as chosen by the user.
 ### 7. Checks before committing
 Inside the transaction, after writing, each must hold or everything rolls back:
 - each account's balance at the day before the boundary equals Actual's, plus the
-  accepted gap;
+  accepted gap (loans of decision 4c: within 1.00 of Reconciled's);
 - every existing account's current balance, every pot's balance and To assign are
   the same as before the run;
 - new accounts are at zero, and loans are matched again first (`sync_loans`), as

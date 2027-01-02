@@ -1,9 +1,10 @@
 """The mapping file: which Actual account and category becomes which one in
 Reconciled. See design.md of the import-actual-budget change, decision 4."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import date
 
-from accounts.models import VALUED_TYPES, Account
+from accounts.models import VALUED_TYPES, Account, Loan
 from budgets.envelopes import is_income
 from budgets.models import Category
 
@@ -32,11 +33,26 @@ class NewCategory:
 
 
 @dataclass
+class LoanHistory:
+    """How a loan's schedule takes over from Actual's balances: see design.md,
+    decision 4c."""
+
+    loan: Loan
+    start: date
+    # (date, balance_cents, payment_cents or None)
+    corrections: list = field(default_factory=list)
+    # {installment number: the day of its payment in Actual}
+    links: dict = field(default_factory=dict)
+
+
+@dataclass
 class Mapping:
     """By Actual id: an existing object, what to create, or None to skip."""
 
     accounts: dict
     categories: dict
+    # By Actual account id, for loans posted from their schedule.
+    loans: dict = field(default_factory=dict)
 
     def is_valued(self, account_id):
         target = self.accounts[account_id]
@@ -106,6 +122,7 @@ def read_mapping(data, export):
     categories = _read_section(
         data, "categories", used_categories(export), {c.pk: c for c in _targets()}, _new_category, problems
     )
+    loans = _read_loans(data, accounts, export, problems)
     seen = {}
     for actual_id, target in accounts.items():
         if isinstance(target, Account):
@@ -114,7 +131,39 @@ def read_mapping(data, export):
             seen[target.pk] = export.accounts[actual_id].name
     if problems:
         raise MappingError(problems)
-    return Mapping(accounts, categories)
+    return Mapping(accounts, categories, loans)
+
+
+def _read_loans(data, accounts, export, problems):
+    result = {}
+    for actual_id, target in accounts.items():
+        entry = data["accounts"][actual_id].get("loan")
+        if entry is None:
+            continue
+        where = f"accounts: {export.accounts[actual_id].name}"
+        loan = Loan.objects.filter(account=target).first() if isinstance(target, Account) else None
+        if loan is None:
+            problems.append(f'{where} has "loan", but no loan terms in Reconciled.')
+            continue
+        try:
+            result[actual_id] = LoanHistory(
+                loan,
+                date.fromisoformat(entry["from"]),
+                [
+                    (date.fromisoformat(c["date"]), _cents(c["balance_cents"]), _cents(c.get("payment_cents"), True))
+                    for c in entry.get("corrections", [])
+                ],
+                {int(number): date.fromisoformat(day) for number, day in entry.get("link", {}).items()},
+            )
+        except (AttributeError, KeyError, TypeError, ValueError) as e:
+            problems.append(f'{where}: "loan" can\'t be read ({e!r}).')
+    return result
+
+
+def _cents(value, optional=False):
+    if type(value) is int and value > 0 or optional and value is None:
+        return value
+    raise ValueError(f"{value!r} is not a positive number of cents")
 
 
 def _read_section(data, section, wanted, existing, read_new, problems):

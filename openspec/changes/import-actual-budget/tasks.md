@@ -16,6 +16,7 @@
 - [x] 3.2 Turn value changes in valued accounts into value adjustments (design decision 4b); verify with tests for an opening value, two changes on one day, a value that differs from Reconciled's at the boundary, a loan with transfers in between, and that the spending report counts none of them
 - [x] 3.3 Link transfers; verify with tests for two same-amount transfers close together, an external transfer keeping its category, and half a transfer
 - [x] 3.4 Import splits; verify with tests for an ordinary split, a transfer part, a zero part, parts that don't add up, and mixed signs
+- [x] 3.5 Post a loan with a schedule from its own terms (design decision 4c); verify with tests for payments matched per month, a correction, a payment linked by hand, a schedule that doesn't fit the boundary, and a mapping entry for an account without loan terms
 
 ## 4. The command
 

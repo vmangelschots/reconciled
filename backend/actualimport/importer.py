@@ -9,22 +9,25 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import timedelta
 
+from django.db import IntegrityError
 from django.db.models import Sum
 
-from accounts.models import VALUED_TYPES, Account
+from accounts.models import VALUED_TYPES, Account, LoanCorrection
 from budgets.envelopes import has_pot, outflow_by_pot, pot_of, to_assign
 from budgets.models import BudgetSettings, Category, PotFill
 from budgets.summary import budgeted_categories
 from budgets.utils import today
-from transactions import splits, transfers
+from transactions import loans, splits, transfers
 from transactions.adjustments import ADJUSTMENT_PAYEE, recompute_adjustments
-from transactions.loans import sync_loans
 from transactions.models import Transaction
 
 from .mapping import NewAccount, NewCategory
 from .reader import Row
 
 NO_PAYEE = "No payee"
+# How far a loan's schedule may be from Reconciled at the boundary.
+SCHEDULE_MARGIN_CENTS = 100
+LOOSE_PAYMENTS = "Payments to a loan that settle no installment"
 HALF_TRANSFERS = "Transfers whose other side isn't imported"
 UNEVEN_SPLITS = "Splits whose parts don't add up; the rest is uncategorized"
 
@@ -52,6 +55,9 @@ class AccountResult:
     gap_cents: int = 0
     # The gap was settled by a value adjustment.
     valued: bool = False
+    # How many payments were matched to the loan's schedule, which replaces
+    # Actual's balances; None for any other account.
+    installments: int | None = None
 
 
 @dataclass
@@ -139,6 +145,7 @@ class Importer:
             written += self._write_account(actual_id, account, old_starts.get(account.pk))
         self._write(written)
         self._link_transfers()
+        self._post_loans()
         self._archive_closed()
         self._check(before)
         return self.report
@@ -148,7 +155,7 @@ class Importer:
     def _snapshot(self):
         """What the import must leave as it is."""
         # As the Budgets page does: matching loan payments posts installments.
-        sync_loans(today())
+        loans.sync_loans(today())
         figures = {f"the balance of {a.name} ({a.pk})": a.current_balance_cents for a in Account.objects.all()}
         start = BudgetSettings.load().start_month
         if start is not None:
@@ -234,6 +241,9 @@ class Importer:
         other = self.leaves.get(row.transfer) if row.transfer else None
         if other is None or other.transfer != row.id or other.cents != -row.cents or not row.cents:
             return None
+        # A loan's schedule posts the principal; its payment is no transfer.
+        if {row.account, other.account} & self.mapping.loans.keys():
+            return None
         return other if self.accounts.get(other.account) else None
 
     def _write_account(self, actual_id, account, old_start):
@@ -246,6 +256,13 @@ class Importer:
             self.export.accounts[actual_id].name, account.name, actual_cents, old_start, valued=valued
         )
         self.report.accounts.append(result)
+        if actual_id in self.mapping.loans:
+            for row in rows:
+                self._count("replaced by the loan's schedule", row)
+            result.target_cents, result.installments = old_start, 0
+            account.starting_balance_cents = 0
+            account.save(update_fields=["starting_balance_cents", "updated_at"])
+            return []
         opening = imported = balance = 0
         values, written = {}, []
         for row in rows:
@@ -359,6 +376,8 @@ class Importer:
             row = self.leaves.get(actual_id)
             if row is None or not row.transfer or actual_id in done:
                 continue
+            if row.transfer_account in self.mapping.loans:
+                continue
             other = self._other_side(row)
             if other is None:
                 self.report.note(HALF_TRANSFERS, self._describe(row))
@@ -375,6 +394,39 @@ class Importer:
                 else:
                     self.report.note("Transfers that lost their category", self._describe(side))
 
+    def _post_loans(self):
+        """Posts each loan of the mapping again, from its first day in Actual."""
+        results = dict(zip(self.accounts, self.report.accounts, strict=True))
+        for actual_id, history in self.mapping.loans.items():
+            loan = history.loan
+            payments = [
+                (row, self.written[row.id])
+                for row in self.leaves.values()
+                if row.transfer_account == actual_id and row.id in self.written
+            ]
+            try:
+                for day, balance_cents, payment_cents in history.corrections:
+                    LoanCorrection.objects.create(
+                        loan=loan, date=day, balance_cents=balance_cents, payment_cents=payment_cents
+                    )
+                loan.setup_date = history.start
+                loan.save(update_fields=["setup_date", "updated_at"])
+                loans._repost(loan, today())
+                for number, day in history.links.items():
+                    found = [t for row, t in payments if row.date == day]
+                    if len(found) != 1:
+                        raise ImportRefused([f"{loan.account.name}: {len(found)} payments on {day} to link."])
+                    loans.link_payment(loan, number, found[0])
+            except (loans.LoanError, IntegrityError) as e:
+                raise ImportRefused([f"{loan.account.name}: {e}"]) from e
+            posted = set(loan.adjustments.filter(loan_payment__isnull=False).values_list("loan_payment", flat=True))
+            results[actual_id].installments = loan.adjustments.filter(
+                loan_payment__isnull=False, loan_payment__date__lt=self.before
+            ).count()
+            for row, payment in payments:
+                if payment.pk not in posted:
+                    self.report.note(LOOSE_PAYMENTS, self._describe(row))
+
     def _archive_closed(self):
         for actual_id, account in self.accounts.items():
             if isinstance(self.mapping.accounts[actual_id], NewAccount) and self.export.accounts[actual_id].closed:
@@ -389,7 +441,8 @@ class Importer:
             account = Account.objects.get(pk=account.pk)
             rows = account.transactions.ledger_rows().filter(date__lt=self.before).exclude(pk__in=self.allowed_ids)
             balance = account.starting_balance_cents + (rows.aggregate(total=Sum("amount_cents"))["total"] or 0)
-            if balance != result.target_cents:
+            margin = 0 if result.installments is None else SCHEDULE_MARGIN_CENTS
+            if abs(balance - result.target_cents) > margin:
                 problems.append(f"{account.name} has {euro(balance)} on {self.eve}, not {euro(result.target_cents)}.")
         after = self._snapshot()
         for name, cents in after.items():
