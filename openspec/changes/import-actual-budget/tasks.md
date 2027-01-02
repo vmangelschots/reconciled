@@ -12,10 +12,10 @@
 
 ## 3. The import
 
-- [ ] 3.1 Create accounts, categories and plain transactions and adjust starting balances; verify with tests for an existing account, a gap with and without `--allow-gaps`, an account with value adjustments, a closed account, and a new account that doesn't end at zero
-- [ ] 3.2 Turn value changes in valued accounts into value adjustments (design decision 4b); verify with tests for an opening value, two changes on one day, a value that differs from Reconciled's at the boundary, a loan with transfers in between, and that the spending report counts none of them
-- [ ] 3.3 Link transfers; verify with tests for two same-amount transfers close together, an external transfer keeping its category, and half a transfer
-- [ ] 3.4 Import splits; verify with tests for an ordinary split, a transfer part, a zero part, parts that don't add up, and mixed signs
+- [x] 3.1 Create accounts, categories and plain transactions and adjust starting balances; verify with tests for an existing account, a gap with and without `--allow-gaps`, an account with value adjustments, a closed account, and a new account that doesn't end at zero
+- [x] 3.2 Turn value changes in valued accounts into value adjustments (design decision 4b); verify with tests for an opening value, two changes on one day, a value that differs from Reconciled's at the boundary, a loan with transfers in between, and that the spending report counts none of them
+- [x] 3.3 Link transfers; verify with tests for two same-amount transfers close together, an external transfer keeping its category, and half a transfer
+- [x] 3.4 Import splits; verify with tests for an ordinary split, a transfer part, a zero part, parts that don't add up, and mixed signs
 
 ## 4. The command
 
