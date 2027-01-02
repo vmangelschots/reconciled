@@ -7,8 +7,8 @@
 
 ## 2. The mapping
 
-- [ ] 2.1 Write the mapping file with suggestions (`--write-mapping`); verify with tests for a name match, a new account and category, an income group, and a category no imported row uses
-- [ ] 2.2 Read and check a mapping; verify with tests that a missing entry, a tab or tab group, and an id from another household each stop the run
+- [x] 2.1 Write the mapping file with suggestions (`--write-mapping`); verify with tests for a name match, a new account and category, an income group, and a category no imported row uses
+- [x] 2.2 Read and check a mapping; verify with tests that a missing entry, a tab or tab group, and an id from another household each stop the run
 
 ## 3. The import
 
