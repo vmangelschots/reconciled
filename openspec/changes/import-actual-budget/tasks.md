@@ -19,12 +19,12 @@
 
 ## 4. The command
 
-- [ ] 4.1 Add `import_actual` with its dry run, `--commit`, the boundary checks and the sync lock; verify with tests that a dry run changes nothing, a second commit is refused, a boundary after the start month is refused, a row before the boundary is refused unless named with `--allow-before`, and a running sync stops it
-- [ ] 4.2 Add the checks of design decision 7 and the report; verify with tests that a failed check rolls everything back and that balances, pots and To assign are the same after a commit
+- [x] 4.1 Add `import_actual` with its dry run, `--commit`, the boundary checks and the sync lock; verify with tests that a dry run changes nothing, a second commit is refused, a boundary after the start month is refused, a row before the boundary is refused unless named with `--allow-before`, and a running sync stops it
+- [x] 4.2 Add the checks of design decision 7 and the report; verify with tests that a failed check rolls everything back and that balances, pots and To assign are the same after a commit
 
 ## 5. Integration check
 
-- [ ] 5.1 Run `python manage.py test` in `backend/` against Postgres; verify all pass
+- [x] 5.1 Run `python manage.py test` in `backend/` against Postgres; verify all pass
 - [ ] 5.2 Import the real export into a local restore of a production backup; verify that the balances match Actual at the boundary and that `check_household_integrity` is all clear, and have the user look through the result in the app
 
 ## Workflow follow-up
