@@ -3,7 +3,7 @@
 ## 1. Reading the export
 
 - [ ] 1.1 Confirm the reading of the user's real export, kept outside the repository (its layout, splits and transfers are checked already); verify by having the user compare each account's balance with Actual
-- [ ] 1.2 Add the `actualimport` package with a reader that returns accounts, categories and transactions before a date; verify with tests on a made-up SQLite export covering deleted rows, merged payees and categories, starting balances, and an unknown layout
+- [x] 1.2 Add the `actualimport` package with a reader that returns accounts, categories and transactions before a date; verify with tests on a made-up SQLite export covering deleted rows, merged payees and categories, starting balances, and an unknown layout
 
 ## 2. The mapping
 

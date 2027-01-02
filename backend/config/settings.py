@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     "reports",
     "backup",
     "banksync",
+    "actualimport",
     "mcpserver",
     "sso",
 ]
